@@ -8636,7 +8636,7 @@ function cmdVerifyDependencyStability(cwd, phaseArg, raw) {
     const phaseStart = roadmapContent.search(phaseHeaderRe);
     if (phaseStart !== -1) {
       const sectionRest = roadmapContent.slice(phaseStart, phaseStart + 2000);
-      const depsMatch = sectionRest.match(/\*\*Depends on:\*\*\s*([^\n]+)/i);
+      const depsMatch = sectionRest.match(/\*\*Depends on:?\*\*:?\s*([^\n]+)/i);
       if (depsMatch) {
         const depsText = depsMatch[1].trim();
         if (!depsText.toLowerCase().includes('nothing')) {
@@ -8815,7 +8815,7 @@ function parseRoadmapPhases(content, phasesDir, options) {
     const goalMatch = section.match(ROADMAP_GOAL_RE);
     const goal = goalMatch ? goalMatch[1].trim() : null;
 
-    const dependsMatch = section.match(/\*\*Depends on:\*\*\s*([^\n]+)/i);
+    const dependsMatch = section.match(/\*\*Depends on:?\*\*:?\s*([^\n]+)/i);
     const depends_on = dependsMatch ? dependsMatch[1].trim() : null;
 
     const normalized = normalizePhaseName(phaseNum);

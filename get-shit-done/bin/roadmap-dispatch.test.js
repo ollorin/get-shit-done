@@ -276,3 +276,17 @@ describe('roadmap next --exclude is gated by workflow.parallel_phases', () => {
     assert.strictEqual(second({}), '1');
   });
 });
+
+describe('roadmap next honours "**Depends on**:" (colon outside the bold) like "**Depends on:**"', () => {
+  const { makeProject, gsd } = require('../../tests/helpers/roadmap-fixture.js');
+  test('a phase whose dependency is not done is not offered, even with --exclude', () => {
+    const fs = require('fs');
+    const dir = makeProject([{ n: '1', name: 'one' }, { n: '2', name: 'two', deps: 'Phase 1' }], { workflow: { parallel_phases: true } });
+    try {
+      const roadmap = require('path').join(dir, '.planning', 'ROADMAP.md');
+      fs.writeFileSync(roadmap, fs.readFileSync(roadmap, 'utf-8').replace(/\*\*Depends on:\*\*/g, '**Depends on**:'));
+      gsd(dir, ['roadmap', 'next']);
+      assert.strictEqual(gsd(dir, ['roadmap', 'next', '--exclude', '1']).json.action, 'nothing_ready');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
