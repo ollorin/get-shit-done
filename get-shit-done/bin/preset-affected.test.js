@@ -122,6 +122,28 @@ describe('affected buckets', () => {
   });
 });
 
+describe('ignore list', () => {
+  const cfg = { ...TESTS, ignore: ['^\\.planning/', '\\.md$'] };
+
+  test('an ignored path affects no test and does not force a full run', async () => {
+    const r = await select(cfg, ALL_TESTS, ['.planning/STATE.md', 'README.md', 'tests/unit/a.test.ts']);
+    assert.strictEqual(r.full, false);
+    assert.deepStrictEqual(r.files, ['tests/scan-sources.test.ts', 'tests/unit/a.test.ts']);
+  });
+
+  test('a fallback match beats ignore, and a non-ignored unmapped path is still full', async () => {
+    const both = { ...cfg, fallback: ['^docs/gate\\.md$'] };
+    assert.strictEqual((await select(both, ALL_TESTS, ['docs/gate.md'])).full, true);
+    assert.strictEqual((await select(cfg, ALL_TESTS, ['src/x.ts'])).full, true);
+  });
+
+  test('a malformed ignore list is a config error', async () => {
+    const { parseSelectorConfig } = await load();
+    assert.strictEqual(parseSelectorConfig({ ...TESTS, ignore: ['['] }, 'k').ok, false);
+    assert.strictEqual(parseSelectorConfig({ ...TESTS, ignore: 'x' }, 'k').ok, false);
+  });
+});
+
 describe('selector config validation', () => {
   test('missing config, a bad regex and a malformed map are error values', async () => {
     const { parseSelectorConfig } = await load();

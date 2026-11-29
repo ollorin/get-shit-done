@@ -3,7 +3,8 @@
 // The config (.planning/config.json, stack.affected.specs / stack.affected.tests) is the project's:
 //   file_pattern  regex: which tracked files are candidates (specs or tests)
 //   always_run    paths always selected
-//   fallback      regexes: a changed path matching one selects every candidate
+//   fallback      regexes: a changed path matching one selects every candidate (checked first, beats ignore)
+//   ignore        regexes: a changed path matching one affects no test (docs, planning files): never unmapped
 //   map           [{ match: regex, files: [path templates, $1..$9 from the match], buckets: [names] }]: a changed path
 //                 selects the files and the buckets (either list may be empty, not both); a bucket name is only printed
 // A changed candidate selects itself. Failures are { ok: false, error } values; nothing here throws.
@@ -35,8 +36,10 @@ function compileAll(sources, what) {
 
 export function parseSelectorConfig(raw, key) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return fail(`${key} is not configured`);
-  const { file_pattern: pattern, always_run: always = [], fallback = [], map = [] } = raw;
-  if (!isStrings(always) || !isStrings(fallback)) return fail(`${key}.always_run and ${key}.fallback must be arrays of strings`);
+  const { file_pattern: pattern, always_run: always = [], fallback = [], ignore = [], map = [] } = raw;
+  if (!isStrings(always) || !isStrings(fallback) || !isStrings(ignore)) {
+    return fail(`${key}.always_run, ${key}.fallback and ${key}.ignore must be arrays of strings`);
+  }
   if (!Array.isArray(map) || !map.every(isEntry)) {
     return fail(`${key}.map must be an array of { match, files, buckets } with files or buckets non-empty`);
   }
@@ -45,13 +48,15 @@ export function parseSelectorConfig(raw, key) {
   }
   const filePattern = compile(pattern, `${key}.file_pattern`);
   const fallbackRes = compileAll(fallback, `${key}.fallback`);
+  const ignoreRes = compileAll(ignore, `${key}.ignore`);
   const mapRes = compileAll(map.map((m) => m.match), `${key}.map.match`);
-  const bad = [filePattern, fallbackRes, mapRes].find((r) => !r.ok);
+  const bad = [filePattern, fallbackRes, ignoreRes, mapRes].find((r) => !r.ok);
   if (bad) return bad;
   return done({
     filePattern: filePattern.value,
     always,
     fallback: fallbackRes.value,
+    ignore: ignoreRes.value,
     map: map.map((m, i) => ({ re: mapRes.value[i], files: m.files ?? [], buckets: m.buckets ?? [] })),
   });
 }
@@ -72,15 +77,17 @@ export function selectAffected({ changed, all, config }) {
     return match ? m.files.map((t) => expand(t, match)).filter((f) => known.has(f)) : [];
   });
   const bucketsFor = (p) => config.map.flatMap((m) => (m.re.test(p) ? m.buckets : []));
-  const unmapped = changed.find((p) => !config.filePattern.test(p) && mappedFor(p).length === 0 && bucketsFor(p).length === 0);
+  const unmapped = changed.find((p) => !config.ignore.some((re) => re.test(p)) && !config.filePattern.test(p) && mappedFor(p).length === 0 && bucketsFor(p).length === 0);
   if (unmapped !== undefined) return { full: true, files: unique(candidates), buckets: [], reason: `unmapped path ${unmapped}` };
   const files = unique([...config.always, ...changed.filter((p) => known.has(p)), ...changed.flatMap(mappedFor)]);
   const buckets = unique(changed.flatMap(bucketsFor));
   return { full: false, files, buckets, reason: changed.length === 0 ? 'no changes: always-run set' : 'changed paths mapped' };
 }
 
+// A large repository lists more than Node's 1 MiB spawnSync default (ENOBUFS would fail every run closed).
+const GIT_MAX_BUFFER = 256 * 1024 * 1024;
 const gitRaw = (args, cwd) => {
-  const r = spawnSync('git', args, { encoding: 'utf8', cwd });
+  const r = spawnSync('git', args, { encoding: 'utf8', cwd, maxBuffer: GIT_MAX_BUFFER });
   if (r.error || r.status !== 0) return fail(`git ${args[0]} failed`);
   return done(r.stdout);
 };
