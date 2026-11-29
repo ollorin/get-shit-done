@@ -38,7 +38,7 @@ async function select(raw, all, changed) {
 describe('affected-specs selection', () => {
   test('a changed spec selects itself and the always-run set', async () => {
     const r = await select(SPECS, ALL_SPECS, ['e2e/login.spec.ts']);
-    assert.deepStrictEqual(r, { full: false, files: ['e2e/login.spec.ts', 'e2e/smoke.spec.ts'], reason: 'changed paths mapped' });
+    assert.deepStrictEqual(r, { full: false, files: ['e2e/login.spec.ts', 'e2e/smoke.spec.ts'], buckets: [], reason: 'changed paths mapped' });
   });
 
   test('a route pattern maps a changed page to its spec; a path that expands to no known file, or matches nothing, selects the full suite', async () => {
@@ -73,7 +73,7 @@ describe('affected-specs selection', () => {
 describe('affected-tests selection', () => {
   test('no-diff base returns the always-run set', async () => {
     const r = await select(TESTS, ALL_TESTS, []);
-    assert.deepStrictEqual(r, { full: false, files: ['tests/scan-sources.test.ts'], reason: 'no changes: always-run set' });
+    assert.deepStrictEqual(r, { full: false, files: ['tests/scan-sources.test.ts'], buckets: [], reason: 'no changes: always-run set' });
   });
 
   test('a fallback path selects the full suite', async () => {
@@ -90,6 +90,35 @@ describe('affected-tests selection', () => {
   test('a changed source-scanning test selects itself', async () => {
     const r = await select(TESTS, ALL_TESTS, ['tests/unit/scan-b.test.ts']);
     assert.deepStrictEqual(r.files, ['tests/scan-sources.test.ts', 'tests/unit/scan-b.test.ts']);
+  });
+});
+
+describe('affected buckets', () => {
+  const BUCKETED = { ...TESTS, map: [...TESTS.map, { match: '^src/pay/', files: [], buckets: ['db', 'pay'] }, { match: '^src/pay/fx', buckets: ['fx'] }, { match: '^src/fx/', buckets: ['fx'] }] };
+
+  test('buckets are the sorted unique union over the entries the changed paths match', async () => {
+    const r = await select(BUCKETED, ALL_TESTS, ['src/pay/fx.ts', 'src/fx/rate.ts', 'db/migrations/m.sql']);
+    assert.deepStrictEqual(r, { full: false, files: ['tests/db/cycle.test.ts', 'tests/scan-sources.test.ts'], buckets: ['db', 'fx', 'pay'], reason: 'changed paths mapped' });
+  });
+
+  test('a path matched only by a buckets entry counts as mapped', async () => {
+    const r = await select(BUCKETED, ALL_TESTS, ['src/fx/rate.ts']);
+    assert.strictEqual(r.full, false);
+    assert.deepStrictEqual(r.buckets, ['fx']);
+  });
+
+  test('full: true returns no buckets', async () => {
+    const r = await select(BUCKETED, ALL_TESTS, ['src/fx/rate.ts', 'package.json']);
+    assert.strictEqual(r.full, true);
+    assert.deepStrictEqual(r.buckets, []);
+  });
+
+  test('a shell-shaped, empty or overlong bucket name, and an entry with neither files nor buckets, are error values', async () => {
+    const { parseSelectorConfig } = await load();
+    for (const bad of ['a;rm -rf /', '--all', '', 'x y', '$(id)', 'a'.repeat(65)]) {
+      assert.strictEqual(parseSelectorConfig({ file_pattern: 'x', map: [{ match: 'a', buckets: [bad] }] }, 'k').ok, false, bad);
+    }
+    assert.strictEqual(parseSelectorConfig({ file_pattern: 'x', map: [{ match: 'a', files: [], buckets: [] }] }, 'k').ok, false);
   });
 });
 

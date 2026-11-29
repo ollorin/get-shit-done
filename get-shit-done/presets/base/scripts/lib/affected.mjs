@@ -4,7 +4,8 @@
 //   file_pattern  regex: which tracked files are candidates (specs or tests)
 //   always_run    paths always selected
 //   fallback      regexes: a changed path matching one selects every candidate
-//   map           [{ match: regex, files: [path templates, $1..$9 from the match] }]: a changed path selects the files
+//   map           [{ match: regex, files: [path templates, $1..$9 from the match], buckets: [names] }]: a changed path
+//                 selects the files and the buckets (either list may be empty, not both); a bucket name is only printed
 // A changed candidate selects itself. Failures are { ok: false, error } values; nothing here throws.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -13,6 +14,13 @@ import path from 'node:path';
 const fail = (error) => ({ ok: false, error });
 const done = (value) => ({ ok: true, value });
 const isStrings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string');
+// A bucket name reaches a shell as --bucket=<name>: a positive rule, no separators or metacharacters.
+const BUCKET_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const isEntry = (m) => {
+  if (!m || typeof m.match !== 'string') return false;
+  const { files = [], buckets = [] } = m;
+  return isStrings(files) && isStrings(buckets) && files.length + buckets.length > 0;
+};
 
 function compile(source, what) {
   if (typeof source !== 'string') return fail(`${what} must be a string`);
@@ -29,8 +37,11 @@ export function parseSelectorConfig(raw, key) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return fail(`${key} is not configured`);
   const { file_pattern: pattern, always_run: always = [], fallback = [], map = [] } = raw;
   if (!isStrings(always) || !isStrings(fallback)) return fail(`${key}.always_run and ${key}.fallback must be arrays of strings`);
-  if (!Array.isArray(map) || !map.every((m) => m && typeof m.match === 'string' && isStrings(m.files))) {
-    return fail(`${key}.map must be an array of { match, files }`);
+  if (!Array.isArray(map) || !map.every(isEntry)) {
+    return fail(`${key}.map must be an array of { match, files, buckets } with files or buckets non-empty`);
+  }
+  if (!map.every((m) => (m.buckets ?? []).every((b) => BUCKET_RE.test(b)))) {
+    return fail(`${key}.map bucket names must match ${BUCKET_RE.source}`);
   }
   const filePattern = compile(pattern, `${key}.file_pattern`);
   const fallbackRes = compileAll(fallback, `${key}.fallback`);
@@ -41,7 +52,7 @@ export function parseSelectorConfig(raw, key) {
     filePattern: filePattern.value,
     always,
     fallback: fallbackRes.value,
-    map: map.map((m, i) => ({ re: mapRes.value[i], files: m.files })),
+    map: map.map((m, i) => ({ re: mapRes.value[i], files: m.files ?? [], buckets: m.buckets ?? [] })),
   });
 }
 
@@ -55,15 +66,17 @@ export function selectAffected({ changed, all, config }) {
   const candidates = all.filter((f) => config.filePattern.test(f));
   const known = new Set(candidates);
   const fallbackHit = changed.find((p) => config.fallback.some((re) => re.test(p)));
-  if (fallbackHit !== undefined) return { full: true, files: unique(candidates), reason: `fallback path ${fallbackHit}` };
+  if (fallbackHit !== undefined) return { full: true, files: unique(candidates), buckets: [], reason: `fallback path ${fallbackHit}` };
   const mappedFor = (p) => config.map.flatMap((m) => {
     const match = m.re.exec(p);
     return match ? m.files.map((t) => expand(t, match)).filter((f) => known.has(f)) : [];
   });
-  const unmapped = changed.find((p) => !config.filePattern.test(p) && mappedFor(p).length === 0);
-  if (unmapped !== undefined) return { full: true, files: unique(candidates), reason: `unmapped path ${unmapped}` };
+  const bucketsFor = (p) => config.map.flatMap((m) => (m.re.test(p) ? m.buckets : []));
+  const unmapped = changed.find((p) => !config.filePattern.test(p) && mappedFor(p).length === 0 && bucketsFor(p).length === 0);
+  if (unmapped !== undefined) return { full: true, files: unique(candidates), buckets: [], reason: `unmapped path ${unmapped}` };
   const files = unique([...config.always, ...changed.filter((p) => known.has(p)), ...changed.flatMap(mappedFor)]);
-  return { full: false, files, reason: changed.length === 0 ? 'no changes: always-run set' : 'changed paths mapped' };
+  const buckets = unique(changed.flatMap(bucketsFor));
+  return { full: false, files, buckets, reason: changed.length === 0 ? 'no changes: always-run set' : 'changed paths mapped' };
 }
 
 const gitRaw = (args, cwd) => {
