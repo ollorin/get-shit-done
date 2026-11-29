@@ -21,7 +21,7 @@ Applies when two lanes (agents, phases or worktrees) could use the same local st
 
 - While one phase holds the stack, the other phases run code-only in their own worktree: `git worktree add -b wt/<phase> .tmp/wt-<phase> HEAD`. A lane writes code, migrations, unit tests and reviews there and does not use the stack.
 - Give each worktree lane its own range of migration timestamps, so two lanes never create the same file name.
-- Fix loops run only the affected test files, once. The full gate runs once, on the final tree.
+- Fix loops run only the affected test files, once. The phase-end gate runs once, on the final tree.
 - A lane whose migrations exist asks for a lock turn for a real-database pass then, not at the end. A phase that leaves all SQL to the final joint run finds its defects late; text and contract tests do not prove a database decision.
 - Before a database reset from a worktree, copy the git-ignored local-stack version pins from the main checkout. Never copy a remote project link into a worktree. Run every stack command from the project directory that owns the stack, not from the worktree root.
 - A worktree lane runs only the real-stack tests that do not depend on a runtime served from the main checkout.

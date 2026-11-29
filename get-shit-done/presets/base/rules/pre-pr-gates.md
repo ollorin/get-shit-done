@@ -23,9 +23,10 @@ The "before claiming done" checklist (check, lint, format, style gate, type chec
 The PR-time requirement above is unchanged. Earlier in a phase, cost is bounded:
 
 1. **Inside a plan and in fix loops:** run only the affected test files (`stack.commands.test_file`, with the `{file}` placeholder), once. No full pre-PR gate inside a plan.
-2. **One full pre-PR gate per phase**, on the final phase tree, before the final phase review. After fixing its findings, rerun only what the fixes touch.
-3. **The one green full gate per phase is also the PR gate**: all suites run once, at phase end or before the PR, not per plan.
-4. **Cheap gates run on their own, early:** the type check, lint, formatting and the style gate. The phase-final full run stays mandatory: it catches cross-module breakage (a formatting rule against a pinned test, a contract change against another plan's test).
+2. **One gate run per phase**, on the final phase tree, before the final phase review: the static checks plus only the tests and UI specs the phase diff affects (`scripts/affected-tests.mjs` and `scripts/affected-specs.mjs` with the phase base; maps in `stack.affected.tests` and `stack.affected.specs`). On `full: false` run the printed files and, when `buckets` is non-empty and the test runner takes `--bucket=`, each printed bucket instead of the full run. After fixing its findings, rerun only what the fixes touch.
+3. **That run is full** (every `stack.gates[]` entry plus the full test suite, run by the phase coordinator; it writes no pre-PR marker) when a selector answers `full: true` (an unmapped or fallback path), when the phase touches a risk-domain path (the `fallback` lists are the only mechanism: list every risk-domain path in both; such a phase always gets the full run), and at every 4th completed phase of a milestone.
+4. **The milestone PR runs the full pre-PR gate**, once, on the final tree. It is mandatory and is the only run that writes the pre-PR marker.
+5. **Cheap gates run on their own, early:** the type check, lint, formatting and the style gate. The phase-end run stays mandatory; the periodic and PR full runs catch the cross-module breakage a diff map misses (a formatting rule against a pinned test, a contract change against another plan's test).
 
 Why: each full gate run holds the shared stack lock for a long time. Five full runs in one phase starved a parallel phase for about an hour.
 

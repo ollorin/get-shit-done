@@ -603,7 +603,7 @@ A task that builds behaviour carries `<acceptance>` rows written by the planner;
 
 ## Post-Plan Test Suite Gate
 
-After ALL tasks in the plan complete, run the plan's affected test files plus their single bucket, once, as a final quality gate before creating SUMMARY.md; the full suite runs once per phase in `mechanical_gates` per `test_cost_rule`.
+After ALL tasks in the plan complete, run the plan's affected test files plus their single bucket, once, as a final quality gate before creating SUMMARY.md; the phase-end tests run once in `mechanical_gates` per `test_cost_rule`.
 **Test cost:** no full pre-PR gate run inside a plan. See gsd-test-protocol.md `test_cost_rule`.
 
 **SUMMARY.md creation is BLOCKED if:**

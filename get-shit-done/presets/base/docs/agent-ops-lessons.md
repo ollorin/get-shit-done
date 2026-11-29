@@ -27,7 +27,7 @@ Each lesson is two sentences or less, followed by its incident. A rule that the 
 - Before a command that can raise an OS dialog (keychain, image pull), explain it and ask; check the local image tags first. Incident: a stack start hung about fifteen minutes on a keychain prompt during an unattended run. [incident: <project incident id>]
 - Run tests only through the project's documented task shapes: no inline environment variables, pipes or chained commands. A prompt that appears is reported verbatim, not reshaped. Incident: the owner hand-approved live test runs because the allow list matches command shapes. [incident: <project incident id>]
 - Read the settings file before asking for a permission rule. A classifier denial concerns command shape, not a missing rule. Incident: the same allow rules were requested repeatedly though they already existed. [incident: <project incident id>]
-- Inside a plan, run only the affected test files, once. Run one full pre-PR gate per phase, on the final tree. Incident: one phase ran the full gate five times and starved a parallel phase of the shared stack for about an hour. [incident: <project incident id>]
+- Inside a plan, run only the affected test files, once. Run one gate per phase, on the final tree, full only when the pre-PR rule says so. Incident: one phase ran the full gate five times and starved a parallel phase of the shared stack for about an hour. [incident: <project incident id>]
 
 ## Cost and reporting
 

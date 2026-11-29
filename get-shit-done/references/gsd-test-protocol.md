@@ -144,16 +144,17 @@ If infrastructure prevents running tests (e.g., the database service in `stack.s
 
 <test_cost_rule>
 
-## Test cost: where the full pre-PR gate run happens
+## Test cost: where the affected and the full runs happen
 
 Canonical statement; agents point here. Project rules name the exact commands.
 
 1. Inside a plan and in fix loops run only the affected test files (the `test_file` command from `stack_commands`) plus the single bucket containing them (the integration gate in `stack.gates[]`), once. No full pre-PR gate run inside a plan.
-2. ONE full run per phase (the `mechanical_gates` step of `execute-phase.md`: every `stack.gates[]` entry plus the full test run, output in `{phase_dir}/captures/gates.txt`), on the final phase tree, before the final review. The final review reads that capture and do not re-run the suite. After fixing its findings, rerun only the touched test files (and their bucket when the project defines buckets), appended to the capture.
-3. There is no "tests green twice" pass: the phase's one full green gate over all buckets is the PR gate, run once per phase and never per plan.
-4. Cheap gates run on their own and early: test coverage for touched libs, type check, lint, format, and every gate in `stack.gates[]`. The phase-final full pre-PR gate run stays mandatory: it catches cross-module breakage (fmt vs a pin test, a contract change vs another plan's test).
+2. ONE affected run per phase (the `mechanical_gates` step of `execute-phase.md`, output in `{phase_dir}/captures/gates.txt`), on the final phase tree, before the final review: the type check, lint and every `stack.gates[]` entry that runs no test or UI suite, then only the files `node scripts/affected-tests.mjs {phase base}` and `node scripts/affected-specs.mjs {phase base}` print (config `stack.affected.tests` / `stack.affected.specs`), through `test_file` and the UI QA gate's command; when `buckets` is non-empty and the project's runner takes `--bucket=`, also each printed bucket (`--bucket=<name>`) instead of the full run. The final review reads that capture and does not re-run the suite. After fixing its findings, rerun only the touched test files (and their bucket when the project defines buckets), appended to the capture.
+3. That run is FULL instead (every `stack.gates[]` entry plus `test_all`) when a selector prints `full: true` or exits non-zero (an unmapped or fallback path, no config), when the phase diff touches a risk-domain path (such a phase always gets the full run; the selectors' `fallback` lists are the only mechanism, so a project lists every `risk_domains` path in both), or when the phase is the 4th, 8th, ... of its milestone to complete (`gsd-tools roadmap analyze`: `completed_phases` + 1 is a multiple of 4). The capture names the reason and holds the selector output.
+4. The milestone PR always runs the full pre-PR gate (`stack.commands.pre_pr_gate`) once on the final tree; it alone writes the push marker. There is no "tests green twice" pass, and no full run per plan.
+5. Cheap gates run on their own and early: test coverage for touched libs, type check, lint, format, and every gate in `stack.gates[]`. The phase-end run stays mandatory; the periodic and PR full runs catch the cross-module breakage a diff map misses (fmt vs a pin test, a contract change vs another plan's test).
 
-Reason: a full pre-PR gate run is 25+ min under the shared stack lock; repeating it per plan starves parallel phases.
+Reason: a full pre-PR gate run is 25+ min under the shared stack lock (a full UI suite far longer); running it every phase starves parallel phases.
 
 </test_cost_rule>
 

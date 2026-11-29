@@ -322,7 +322,7 @@ If the services will not start after the project's startup recipe: Auto (auto_mo
 
 **5b. Cross-phase integration checkpoint (every phase, no condition):**
 
-1. Run the unit and integration tests through the profile's commands (`stack_commands.test_all`, `stack_commands.test_file` on each integration test file the phase touched).
+1. Run the unit and integration tests through the profile's commands, in the scope of the phase's `mechanical_gates` (`test_cost_rule`): `stack_commands.test_all` only when that scope was full, else `stack_commands.test_file` on each test file the selector output in `{phase_dir}/captures/gates.txt` lists; plus `stack_commands.test_file` on each integration test file the phase touched.
 2. If the phase touched frontend files: `stack_commands.frontend_test` and `stack_commands.build`.
 3. Every entry of `stack.gates[]` that needs no extra running stack.
 
@@ -372,7 +372,7 @@ Reached when `roadmap next` returns `integration_gate`, `pr` or `done`.
 ```bash
 GATE_RESULT=$(node ~/.claude/get-shit-done/bin/gsd-tools.js gate pre-pr)
 ```
-Parse the JSON. If `action_required` is true: run EVERY check listed in `checks`; each must exit 0; run the full suite ONCE and it must be green (within phases one full run of every gate in `stack.gates[]` and `stack.commands.pre_pr_gate` per phase on the final tree; see gsd-test-protocol.md `test_cost_rule`). Then mark the gate:
+Parse the JSON. If `action_required` is true: run EVERY check listed in `checks`; each must exit 0; run the full suite ONCE and it must be green (the milestone PR's full `stack.commands.pre_pr_gate` run on the final tree, mandatory even when phases ran affected-only gates; see gsd-test-protocol.md `test_cost_rule`). Then mark the gate:
 ```bash
 node ~/.claude/get-shit-done/bin/gsd-tools.js gate pre-pr --mark-passed
 ```

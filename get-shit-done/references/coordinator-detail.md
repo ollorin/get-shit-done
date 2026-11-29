@@ -140,7 +140,7 @@ Executors and verifiers are spawned by execute-phase, which assembles the fixed 
 </execution_cycle>
 
 <cost_and_test_commands>
-**Test cost:** exactly one full run per phase (every gate in `stack.gates[]` plus the full tests, into `captures/gates.txt`), on the final tree before any review (after a fix rerun only the failed bucket (`--bucket=<failed>`) or the touched test files, never the full run again before the milestone); there is no twice-green pass. Executors and fix loops run affected files plus one bucket. See gsd-test-protocol.md `test_cost_rule`.
+**Test cost:** exactly one gate run per phase, into `captures/gates.txt`, on the final tree before any review: the static gates plus only the tests and specs `scripts/affected-tests.mjs` / `scripts/affected-specs.mjs` select (on `full: false` the printed files, plus each printed bucket as `--bucket=<name>` when `buckets` is non-empty and the runner takes it); FULL (every gate in `stack.gates[]` plus the full tests) when a selector answers `full: true`, the phase touches a risk domain, or it is the milestone's 4th, 8th, ... phase to complete (after a fix rerun only the failed bucket (`--bucket=<failed>`) or the touched test files, never the full run again before the milestone); the milestone PR runs the full pre-PR gate; there is no twice-green pass. Executors and fix loops run affected files plus one bucket. See gsd-test-protocol.md `test_cost_rule`.
 
 **Context and reporting cost:** the executor tier is cheaper with context under ~100k tokens: size each executor task small (one plan task / one finding batch), read line ranges not whole files, save test logs to `.tmp/` and read only failing lines, fresh agent per task. All agents report answer-first, up to 10 lines.
 

@@ -92,7 +92,7 @@ Only when your prompt names `templates/summary.md`: after the task's commit,
 4. State: `gsd-tools state advance-plan`, `state update-progress`, `state record-metric --phase --plan --duration --tasks --files`, `roadmap update-plan-progress {phase}`, `requirements mark-complete {ids}` (skip with no requirement ids).
 5. Commit SUMMARY.md, STATE.md, ROADMAP.md and REQUIREMENTS.md with `gsd-tools commit "docs({phase}-{plan}): complete {plan name} plan" --files ...`.
 
-Stack gates, the docs update and the full suite are the coordinator's, once per phase; do not run them.
+Stack gates, the docs update and the phase-end tests are the coordinator's, once per phase; do not run them.
 
 ## Return (at most 10 lines)
 
