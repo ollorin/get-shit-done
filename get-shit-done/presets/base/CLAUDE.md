@@ -88,7 +88,7 @@ executed-mutation evidence; trim restatement, hedging and throat-clearing.
 There is no "push anyway."** Deterministic gates green once + tests green once = ready; anything
 else = not ready. The gate takes no flags; its checks and the rationale are in `.claude/rules/pre-pr-gates.md`
 (read it before running the gate or opening a PR). A phase ends with one gate run on the final
-tree, not per plan: affected tests only unless the rule names a full run.
+tree, not per plan: named test sets only; the milestone PR's gate is the only full run.
 
 **Before any plan, fix or SUMMARY claims done:** tests green is not done. On the final tree run the
 `typecheck` and `lint` commands of the stack profile, then the `format` command and lint again

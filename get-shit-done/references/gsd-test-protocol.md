@@ -144,17 +144,17 @@ If infrastructure prevents running tests (e.g., the database service in `stack.s
 
 <test_cost_rule>
 
-## Test cost: where the affected and the full runs happen
+## Test cost: one full run per milestone, named sets everywhere else
 
 Canonical statement; agents point here. Project rules name the exact commands.
 
 1. Inside a plan and in fix loops run only the affected test files (the `test_file` command from `stack_commands`) plus the single bucket containing them (the integration gate in `stack.gates[]`), once. No full pre-PR gate run inside a plan.
-2. ONE run per phase (`mechanical_gates` of `execute-phase.md`, into `{phase_dir}/captures/gates.txt`) on the final tree before the final review: the static gates, then only the tests and specs `node scripts/affected-tests.mjs {phase base}` and `node scripts/affected-specs.mjs {phase base}` print (configs `stack.affected.tests` / `stack.affected.specs`; each printed bucket runs as `--bucket=<name>`). The final review reads that capture and re-runs nothing.
-3. That run is FULL (every `stack.gates[]` entry plus `test_all`) when a selector prints `full: true` or exits non-zero, the phase touches a risk-domain path (the only mechanism: each `risk_domains` path is in both selectors' `fallback`), or it is the milestone's 4th, 8th, ... phase to complete (`completed_phases` + 1 of `gsd-tools roadmap analyze` is a multiple of 4). The capture names the scope and its reason.
-4. After a fix, rerun only the failed bucket (`--bucket=<failed>`) or the touched test files, appended to the capture; never the full run again before the milestone PR, which runs the full pre-PR gate (`stack.commands.pre_pr_gate`) once on the final tree and alone writes the push marker. There is no "tests green twice" pass.
-5. Cheap gates run on their own and early: test coverage for touched libs, type check, lint, format, and every gate in `stack.gates[]`. The periodic and PR full runs catch the cross-module breakage a diff map misses (fmt vs a pin test, a contract change vs another plan's test).
+2. ONE run per phase (`mechanical_gates` of `execute-phase.md`, into `{phase_dir}/captures/gates.txt`) on the final tree before the final review: the static gates (type check, lint, format, style gate and every `stack.gates[]` entry that runs no test or UI suite), then the test files and specs `node scripts/affected-tests.mjs {phase base}` and `node scripts/affected-specs.mjs {phase base}` print (the always-run set, every test or spec the phase diff added or changed, and the files the map selects; each printed bucket runs as `--bucket=<name>`), plus each existing test file the phase plans' `<acceptance>` rows cite. The final review reads that capture and re-runs nothing.
+3. That phase run is never the full suite. `full: true` (a fallback or unmapped path, `scripts/lib/affected.mjs` `selectAffected`) still prints only that set; it means the set is no regression net for the diff, and the capture and the SUMMARY say so in one line. A selector that exits non-zero is a failed gate: fix its config or base and rerun it, never fall back to the full suite. Trade-off, accepted by the owner: a regression outside the named sets, on a risk-domain path (authentication, security and every risk domain of the brief) included, is caught only by the milestone's full run; a risk-domain phase's own tests (its changed tests and its acceptance rows) always run.
+4. After a fix, rerun only the failed file or bucket (`--bucket=<failed>`), appended to the capture. The milestone PR runs the full pre-PR gate (`stack.commands.pre_pr_gate`) once on the final tree; it is the only full run and alone writes the push marker. There is no "tests green twice" pass.
+5. Cheap gates run on their own and early: test coverage for touched libs, type check, lint, format, and every gate in `stack.gates[]` that runs no test suite.
 
-Reason: a full pre-PR gate run is 25+ min under the shared stack lock (a full UI suite far longer); running it every phase starves parallel phases.
+Reason: a full pre-PR gate run is 25+ min under the shared stack lock (a full UI suite far longer), and the selector printed `full: true` on every phase of a milestone whose diffs all touch migrations, risk paths or test helpers.
 
 </test_cost_rule>
 

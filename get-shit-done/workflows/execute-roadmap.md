@@ -322,7 +322,7 @@ If the services will not start after the project's startup recipe: Auto (auto_mo
 
 **5b. Cross-phase integration checkpoint (every phase, no condition):**
 
-1. Run the unit and integration tests through the profile's commands, in the scope of the phase's `mechanical_gates` (`test_cost_rule`): `stack_commands.test_all` only when that scope was full, else `stack_commands.test_file` on each test file the selector output in `{phase_dir}/captures/gates.txt` lists; plus `stack_commands.test_file` on each integration test file the phase touched.
+1. Run the unit and integration tests through the profile's commands, in the scope of the phase's `mechanical_gates` (`test_cost_rule`): `stack_commands.test_file` on each test file the selector output in `{phase_dir}/captures/gates.txt` lists, never `test_all`; plus `stack_commands.test_file` on each integration test file the phase touched.
 2. If the phase touched frontend files: `stack_commands.frontend_test` and `stack_commands.build`.
 3. Every entry of `stack.gates[]` that needs no extra running stack.
 

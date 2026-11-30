@@ -41,7 +41,7 @@ describe('affected-specs selection', () => {
     assert.deepStrictEqual(r, { full: false, files: ['e2e/login.spec.ts', 'e2e/smoke.spec.ts'], buckets: [], reason: 'changed paths mapped' });
   });
 
-  test('a route pattern maps a changed page to its spec; a path that expands to no known file, or matches nothing, selects the full suite', async () => {
+  test('a route pattern maps a changed page to its spec; a path that expands to no known file, or matches nothing, is full: true with only the always-run set', async () => {
     assert.deepStrictEqual((await select(SPECS, ALL_SPECS, ['app/cart/page.tsx'])).files, ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts']);
     const noSpec = await select(SPECS, ALL_SPECS, ['app/nowhere/page.tsx']);
     assert.strictEqual(noSpec.full, true);
@@ -49,7 +49,7 @@ describe('affected-specs selection', () => {
     const wallet = await select(TESTS, ALL_TESTS, ['src/wallet.ts']);
     assert.strictEqual(wallet.full, true);
     assert.strictEqual(wallet.reason, 'unmapped path src/wallet.ts');
-    assert.deepStrictEqual(wallet.files, ALL_TESTS.slice().sort());
+    assert.deepStrictEqual(wallet.files, ['tests/scan-sources.test.ts']);
   });
 
   test('a deleted candidate (in no file list) is a candidate itself, not an unmapped path', async () => {
@@ -61,11 +61,11 @@ describe('affected-specs selection', () => {
     assert.deepStrictEqual((await select(SPECS, ALL_SPECS, [])).files, ['e2e/smoke.spec.ts']);
   });
 
-  test('every fallback path selects the full suite', async () => {
+  test('every fallback path marks full: true and keeps the mapped selection', async () => {
     for (const p of ['app/layout.tsx', 'styles/a.css', 'e2e/helpers/x.ts', 'playwright.config.ts', 'db/seed.sql']) {
       const r = await select(SPECS, ALL_SPECS, ['app/cart/page.tsx', p]);
       assert.strictEqual(r.full, true, p);
-      assert.deepStrictEqual(r.files, ['e2e/cart.spec.ts', 'e2e/login.spec.ts', 'e2e/smoke.spec.ts']);
+      assert.deepStrictEqual(r.files, ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts']);
     }
   });
 });
@@ -76,10 +76,10 @@ describe('affected-tests selection', () => {
     assert.deepStrictEqual(r, { full: false, files: ['tests/scan-sources.test.ts'], buckets: [], reason: 'no changes: always-run set' });
   });
 
-  test('a fallback path selects the full suite', async () => {
-    const r = await select(TESTS, ALL_TESTS, ['package.json']);
+  test('a fallback path marks full: true but selects only the always-run, changed and mapped files', async () => {
+    const r = await select(TESTS, ALL_TESTS, ['package.json', 'tests/unit/a.test.ts', 'db/migrations/m.sql']);
     assert.strictEqual(r.full, true);
-    assert.deepStrictEqual(r.files, ALL_TESTS.slice().sort());
+    assert.deepStrictEqual(r.files, ['tests/db/cycle.test.ts', 'tests/scan-sources.test.ts', 'tests/unit/a.test.ts']);
   });
 
   test('a changed migration selects the cycle test', async () => {
@@ -107,10 +107,10 @@ describe('affected buckets', () => {
     assert.deepStrictEqual(r.buckets, ['fx']);
   });
 
-  test('full: true returns no buckets', async () => {
+  test('full: true keeps the mapped buckets', async () => {
     const r = await select(BUCKETED, ALL_TESTS, ['src/fx/rate.ts', 'package.json']);
     assert.strictEqual(r.full, true);
-    assert.deepStrictEqual(r.buckets, []);
+    assert.deepStrictEqual(r.buckets, ['fx']);
   });
 
   test('a shell-shaped, empty or overlong bucket name, and an entry with neither files nor buckets, are error values', async () => {

@@ -140,7 +140,7 @@ Executors and verifiers are spawned by execute-phase, which assembles the fixed 
 </execution_cycle>
 
 <cost_and_test_commands>
-**Test cost:** one run per phase, into `captures/gates.txt`, before any review: only what `scripts/affected-tests.mjs` / `scripts/affected-specs.mjs` select; FULL on a selector `full: true` or non-zero exit, a risk-domain path, or every 4th completed phase; after a fix only the failed bucket or the touched test files; the milestone PR runs the full pre-PR gate. Executors and fix loops run affected files plus one bucket. Rule: gsd-test-protocol.md `test_cost_rule`.
+**Test cost:** one run per phase, into `captures/gates.txt`, before any review: the static gates plus the tests and specs `scripts/affected-tests.mjs` / `scripts/affected-specs.mjs` print and the test files the plans' acceptance rows cite; never the full suite, also on `full: true` (the capture and SUMMARY then say the set is no regression net); after a fix only the failed file or bucket; the milestone PR's full pre-PR gate is the only full run. Executors and fix loops run affected files plus one bucket. Rule: gsd-test-protocol.md `test_cost_rule`.
 
 **Context and reporting cost:** the executor tier is cheaper with context under ~100k tokens: size each executor task small (one plan task / one finding batch), read line ranges not whole files, save test logs to `.tmp/` and read only failing lines, fresh agent per task. All agents report answer-first, up to 10 lines.
 

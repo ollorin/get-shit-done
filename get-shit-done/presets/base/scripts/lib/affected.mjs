@@ -3,7 +3,7 @@
 // The config (.planning/config.json, stack.affected.specs / stack.affected.tests) is the project's:
 //   file_pattern  regex: which tracked files are candidates (specs or tests)
 //   always_run    paths always selected
-//   fallback      regexes: a changed path matching one selects every candidate (checked first, beats ignore)
+//   fallback      regexes: a changed path matching one marks the result full: true (checked first, beats ignore)
 //   ignore        regexes: a changed path matching one affects no test (docs, planning files): never unmapped
 //   map           [{ match: regex, files: [path templates, $1..$9 from the match], buckets: [names] }]: a changed path
 //                 selects the files and the buckets (either list may be empty, not both); a bucket name is only printed
@@ -66,21 +66,21 @@ export function parseSelectorConfig(raw, key) {
 const expand = (template, match) => template.replace(/\$(\d)/g, (_, i) => match[Number(i)] ?? '');
 const unique = (list) => [...new Set(list)].sort();
 
-// Fail closed: a changed path that is not a candidate and expands (through the map) to no known file selects the full suite.
+// full: true marks a diff the map does not cover (a fallback or unmapped path); the files are still only the
+// always-run, changed and mapped ones: regression outside them is left to the milestone's full pre-PR gate.
 export function selectAffected({ changed, all, config }) {
-  const candidates = all.filter((f) => config.filePattern.test(f));
-  const known = new Set(candidates);
-  const fallbackHit = changed.find((p) => config.fallback.some((re) => re.test(p)));
-  if (fallbackHit !== undefined) return { full: true, files: unique(candidates), buckets: [], reason: `fallback path ${fallbackHit}` };
+  const known = new Set(all.filter((f) => config.filePattern.test(f)));
   const mappedFor = (p) => config.map.flatMap((m) => {
     const match = m.re.exec(p);
     return match ? m.files.map((t) => expand(t, match)).filter((f) => known.has(f)) : [];
   });
   const bucketsFor = (p) => config.map.flatMap((m) => (m.re.test(p) ? m.buckets : []));
-  const unmapped = changed.find((p) => !config.ignore.some((re) => re.test(p)) && !config.filePattern.test(p) && mappedFor(p).length === 0 && bucketsFor(p).length === 0);
-  if (unmapped !== undefined) return { full: true, files: unique(candidates), buckets: [], reason: `unmapped path ${unmapped}` };
   const files = unique([...config.always, ...changed.filter((p) => known.has(p)), ...changed.flatMap(mappedFor)]);
   const buckets = unique(changed.flatMap(bucketsFor));
+  const fallbackHit = changed.find((p) => config.fallback.some((re) => re.test(p)));
+  if (fallbackHit !== undefined) return { full: true, files, buckets, reason: `fallback path ${fallbackHit}` };
+  const unmapped = changed.find((p) => !config.ignore.some((re) => re.test(p)) && !config.filePattern.test(p) && mappedFor(p).length === 0 && bucketsFor(p).length === 0);
+  if (unmapped !== undefined) return { full: true, files, buckets, reason: `unmapped path ${unmapped}` };
   return { full: false, files, buckets, reason: changed.length === 0 ? 'no changes: always-run set' : 'changed paths mapped' };
 }
 

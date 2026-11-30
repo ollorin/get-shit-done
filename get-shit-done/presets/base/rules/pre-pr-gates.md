@@ -23,10 +23,10 @@ The "before claiming done" checklist (check, lint, format, style gate, type chec
 The PR-time requirement above is unchanged. Earlier in a phase, cost is bounded:
 
 1. **Inside a plan and in fix loops:** run only the affected test files (`stack.commands.test_file`, with the `{file}` placeholder), once. No full pre-PR gate inside a plan.
-2. **One gate run per phase**, on the final phase tree, before the final phase review: the static checks plus only the tests and UI specs that `scripts/affected-tests.mjs` and `scripts/affected-specs.mjs` print for the phase base (configs `stack.affected.tests` and `stack.affected.specs`). After a fix, rerun only the failed bucket or the touched test files.
-3. **That run is full** (every `stack.gates[]` entry plus the full test suite; it writes no pre-PR marker) when a selector prints `full: true` or fails, when the phase touches a risk-domain path (list each one in both selectors' `fallback`), and at every 4th completed phase of a milestone.
-4. **The milestone PR runs the full pre-PR gate**, once, on the final tree. It is mandatory and is the only run that writes the pre-PR marker.
-5. **Cheap gates run on their own, early:** the type check, lint, formatting and the style gate. The phase-end run stays mandatory; the periodic and PR full runs catch the cross-module breakage a diff map misses (a formatting rule against a pinned test, a contract change against another plan's test).
+2. **One gate run per phase**, on the final phase tree, before the final phase review: the static checks plus only the tests and UI specs that `scripts/affected-tests.mjs` and `scripts/affected-specs.mjs` print for the phase base (configs `stack.affected.tests` and `stack.affected.specs`: the always-run set, every test or spec the phase added or changed, and the mapped files) and the existing test files the plans' acceptance rows cite. After a fix, rerun only the failed file or bucket.
+3. **That run is never the full suite.** A selector `full: true` (a fallback or unmapped path) prints the same narrow set; it means the set is no regression net for the diff, and the phase SUMMARY says so. A selector that fails is a failed gate to fix, not a reason to run everything. Accepted trade-off: a regression outside the named sets, on an authentication, security or other risk-domain path included, is caught only at the milestone PR; a risk-domain phase's own tests always run.
+4. **The milestone PR runs the full pre-PR gate**, once, on the final tree. It is mandatory, it is the only full run, and it is the only run that writes the pre-PR marker.
+5. **Cheap gates run on their own, early:** the type check, lint, formatting and the style gate.
 
 Why: each full gate run holds the shared stack lock for a long time. Five full runs in one phase starved a parallel phase for about an hour.
 
