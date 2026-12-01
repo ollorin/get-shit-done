@@ -84,9 +84,6 @@
       "deno": 2,
       "owner": 1
     },
-    "get-shit-done/bin/hooks/gsd-ui-qa-lock.js": {
-      "charlotte": 1
-    },
     "get-shit-done/bin/hooks/lib/ui-qa-legacy-lane.js": {
       "charlotte": 1,
       "deno": 2,
