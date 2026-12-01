@@ -119,7 +119,7 @@ function parse(src, start, closer, depth, ctx) {
       if (!op) return null;
       pendingHeredocs = [...pendingHeredocs, op.spec];
       i = op.end;
-    } else if (c === '#' && word === '' && (i === start || /[\s;&|()]/.test(src[i - 1]))) {
+    } else if (c === '#' && word === '' && ((i === start && closer !== '}') || /[\s;&|()]/.test(src[i - 1]))) { // `${#VAR}` is the length operator, not a comment
       while (i < src.length && src[i] !== '\n') i += 1;
     } else {
       word += c;

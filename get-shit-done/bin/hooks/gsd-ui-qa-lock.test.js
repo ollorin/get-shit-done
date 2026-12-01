@@ -108,6 +108,13 @@ describe('matchesResetPattern (fixture literals)', () => {
     test(`allows: ${JSON.stringify(cmd)}`, () => assert.strictEqual(matchesResetPattern(cmd, FIXTURE), false));
   }
 
+  test('a plain curl with a ${#VAR} length expansion is allowed; a reset after it stays blocked', () => {
+    const curl = 'TOKEN=x && echo "token_len=${#TOKEN}" && curl -s -X POST http://127.0.0.1:54321/functions/v1/payments/deposits -H "Authorization: Bearer $TOKEN" -d "{\\"amount\\":1000}"';
+    assert.strictEqual(matchesResetPattern(curl, FIXTURE), false);
+    assert.strictEqual(matchesResetPattern('echo ${#TOKEN}', FIXTURE), false);
+    assert.strictEqual(matchesResetPattern(`${curl} && supabase db reset`, FIXTURE), true);
+    assert.strictEqual(matchesResetPattern('echo ${#TOKEN}; supabase db reset', FIXTURE), true);
+  });
   test('m3: a literal dot matches only a dot (preflight.sh does not match preflightXsh)', () => {
     assert.strictEqual(matchesResetPattern('scripts/preflightXsh --all', FIXTURE), false);
     assert.strictEqual(matchesResetPattern('npm run preflightXsh', FIXTURE), false);
@@ -624,8 +631,8 @@ describe('handle', () => {
     assert.strictEqual(JSON.parse(fs.readFileSync(lockFile, 'utf8')).source, 'subagent');
   });
 
-  test('Charlotte MCP call takes the lock with holder pid and TTL', () => {
-    const r = handle({ hook_event_name: 'PreToolUse', tool_name: 'mcp__charlotte__charlotte_navigate', cwd: root, agent_id: 'a1' }, deps({ env: { GSD_CHARLOTTE_LOCK_TTL_SEC: '120' } }));
+  test('a driver MCP call takes the lock with holder pid and TTL', () => {
+    const r = handle({ hook_event_name: 'PreToolUse', tool_name: 'mcp__charlotte__charlotte_navigate', cwd: root, agent_id: 'a1' }, deps({ env: { GSD_UI_QA_LOCK_TTL_SEC: '120' } }));
     assert.strictEqual(r.exitCode, 0);
     const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
     assert.strictEqual(lock.pid, 4242);
@@ -839,14 +846,14 @@ describe('handle', () => {
       assert.deepStrictEqual(fs.readdirSync(`${lockFile}.roles`), ['live.json']);
     });
 
-    test('GSD_UI_QA_LOCK_TTL_SEC sets the TTL; the old GSD_CHARLOTTE_LOCK_TTL_SEC is a fallback; the new name wins', () => {
+    test('GSD_UI_QA_LOCK_TTL_SEC sets the TTL; a driver-named variable is ignored', () => {
       const ttl = (env) => {
         fs.rmSync(lockFile, { force: true });
         handle({ hook_event_name: 'PreToolUse', tool_name: 'mcp__charlotte__charlotte_navigate', cwd: root, agent_id: 'a1' }, deps({ env }));
         return (Date.parse(JSON.parse(fs.readFileSync(lockFile, 'utf8')).expires_at) - NOW) / 1000;
       };
       assert.strictEqual(ttl({ GSD_UI_QA_LOCK_TTL_SEC: '90' }), 90);
-      assert.strictEqual(ttl({ GSD_CHARLOTTE_LOCK_TTL_SEC: '70' }), 70);
+      assert.strictEqual(ttl({ GSD_CHARLOTTE_LOCK_TTL_SEC: '70' }), 1800);
       assert.strictEqual(ttl({ GSD_UI_QA_LOCK_TTL_SEC: '90', GSD_CHARLOTTE_LOCK_TTL_SEC: '70' }), 90);
     });
   });

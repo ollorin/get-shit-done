@@ -66,7 +66,7 @@ function readCapability(cwd) {
 }
 
 function ttlSeconds(env) {
-  const n = Number(env.GSD_UI_QA_LOCK_TTL_SEC ?? env.GSD_CHARLOTTE_LOCK_TTL_SEC);
+  const n = Number(env.GSD_UI_QA_LOCK_TTL_SEC);
   return Number.isFinite(n) && n > 0 ? n : DEFAULT_TTL_SEC;
 }
 
