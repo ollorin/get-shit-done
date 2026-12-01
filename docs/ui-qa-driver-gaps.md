@@ -10,7 +10,7 @@ Ops that map one to one (for example `navigate` to `act action=navigate`) are no
 
 | Op | Equivalence | Workaround |
 |---|---|---|
-| `configure` | none | No per-call configuration. Set the server environment before the MCP server starts (see recording.env and the driver notes): BLADE_HEADLESS=1, BLADE_PACE=off, BLADE_NO_WARMING=1, BLADE_NO_ACTIVATE=1, BLADE_HOME=<scratch dir>. Screenshot directory: the path printed by the screenshot call is used as is. Video directory: BLADE_RECORD=<absolute dir>. |
+| `configure` | none | No per-call configuration. Set the server environment before the MCP server starts (see recording.env and the driver notes): BLADE_HEADLESS=1, BLADE_PACE=off, BLADE_NO_WARMING=1, BLADE_CONSENT=off, BLADE_NO_ACTIVATE=1 (only with BLADE_HEADLESS=1), BLADE_HOME=<fresh dir per run>, BLADE_FRESH=1. Screenshot directory: the path printed by the screenshot call is used as is. Video directory: BLADE_RECORD=<absolute dir>. |
 | `diff` | partial | partial: model delta since the last capture, not a two-snapshot diff |
 | `screenshot_get` | none | Not needed: the vision call returns the image in its own result. To re-read a saved shot, Read the PNG path it printed. |
 | `screenshot_delete` | none | Delete the printed PNG path with the shell (rm). |
@@ -21,9 +21,9 @@ Ops that map one to one (for example `navigate` to `act action=navigate`) are no
 | `drag` | none | No equivalent. Use evaluate to dispatch pointer events on the source and target, or test the same outcome through the keyboard or the app's own controls. |
 | `dev_serve` | none | Start the project's dev server with its stack.services launch command (shell), not through the driver. |
 | `dev_inject` | none | Use evaluate to run the injected script in the page. |
-| `instance_launch` | none | One daemon per BLADE_HOME: start a separate MCP server with the env `ui-qa instance-env --instance <id>` prints (see Per-instance environment). |
+| `instance_launch` | none | Each MCP server launches its own Chrome; BLADE_HOME only shares the template profile, logins.json, knowledge and artifacts. Start a separate MCP server with the env `ui-qa instance-env --instance <id>` prints (isolation.env: a fresh BLADE_HOME and BLADE_FRESH=1) for a second isolated browser (see Per-instance environment). |
 | `instance_kill` | none | Stop the daemon with the shell (bladebro stop). |
-| `instance_list` | none | No equivalent; the daemon is one per BLADE_HOME. |
+| `instance_list` | none | No equivalent; each MCP server owns one Chrome. |
 
 ## Behaviour differences on mapped ops
 
@@ -33,8 +33,8 @@ Ops that map one to one (for example `navigate` to `act action=navigate`) are no
 - `screencast_start` / `screencast_stop`: need `BLADE_RECORD` set in the MCP server environment and ffmpeg on `PATH`;
   `format` and `fps` are `BLADE_RECORD_FORMAT` and `BLADE_RECORD_FPS`, fixed when the server starts, not per call.
   Charlotte's 5 minute auto-stop is a Charlotte property; Bladebro's recording limit is unverified.
-- `configure`: server environment only (`BLADE_HEADLESS`, `BLADE_PACE=off`, `BLADE_NO_ACTIVATE=1`, `BLADE_HOME`,
-  `BLADE_RECORD=<dir>`). `BLADE_NO_ACTIVATE=1` stops the page being raised over the person's windows (bladebro 4.6.9+).
+- `configure`: server environment only (`BLADE_HEADLESS`, `BLADE_PACE=off`, `BLADE_NO_WARMING=1`, `BLADE_CONSENT=off`, `BLADE_NO_ACTIVATE=1`, `BLADE_HOME`, `BLADE_FRESH=1`,
+  `BLADE_RECORD=<dir>`). `BLADE_NO_ACTIVATE=1` stops the page being raised over the person's windows (bladebro 4.6.9+) and is only safe with `BLADE_HEADLESS=1`: headed, a hidden tab is never activated.
   The daemon reads its environment once, so a changed value needs `bladebro stop` and a new MCP server.
 - `observe`: `detail: summary` has no counterpart; `see mode=model` lists interactive refs, `mode=content` is page text.
 - `wait_for`: `act action=wait` needs `condition` plus the match value it names: `text` for element, title, url and text, `selector` for selector, `js` for js; only settle, network and network-idle take none. The adapter `args` carry `action`, `condition` and `timeout` only; the caller adds the one match key from the note.
@@ -42,8 +42,7 @@ Ops that map one to one (for example `navigate` to `act action=navigate`) are no
 - `toggle` and `submit` are both `act action=fill`; `submit` is the `submit` field of the same call.
 - `clear_cookies`: one cookie per `state op=del-cookie`; no clear-all (unverified: call `state op=cookies` first and
   delete each).
-- `network` is `see logs=network` (current navigation only). `requests` is `see logs=xhr`, the deduplicated API/fetch
-  ring with method and status (bladebro 4.6.10+; older servers reject `logs=xhr`).
+- `network` is `see logs=network` (current navigation only). `requests` is `see logs=xhr`, the API/fetch ring, one entry per method + url with its status, kept across navigation (bladebro 4.6.10 keyed it by path only and wiped it on every navigation; older servers reject `logs=xhr`).
 
 ## Bladebro ops with no Charlotte equivalent
 
@@ -81,7 +80,7 @@ Source of truth: `get-shit-done/presets/drivers/charlotte.json` (an op with `"to
   `see extract=json template=...` runs bladebro's own extraction script, not caller JS (`see.rs`, `extract.rs`: no `js` argument), so it is not listed.
   Charlotte: `charlotte_evaluate` and `charlotte_wait_for` with a `js` argument (`composite.js_guards`).
 - Per-instance environment: adapter key `isolation`. Bladebro: `isolation.env` (`BLADE_HOME=.tmp/bladebro/{instance}`);
-  `gsd-tools ui-qa instance-env --instance <id> [--driver d] [--root dir]` renders it, one daemon (and so one browser) per value. Keys listed in `isolation.path_env` (Bladebro `["BLADE_HOME"]`) render as absolute paths resolved against the project root (`--root`, else the cwd); other values render verbatim. Charlotte:
+  `gsd-tools ui-qa instance-env --instance <id> [--driver d] [--root dir]` renders it, one MCP server (and so one browser) per value; the fresh `BLADE_HOME` plus `BLADE_FRESH=1` keep a run from inheriting another run's cookies. Keys listed in `isolation.path_env` (Bladebro `["BLADE_HOME"]`) render as absolute paths resolved against the project root (`--root`, else the cwd); other values render verbatim. Charlotte:
   `isolation.launch_op: "instance_launch"`, rendered as `launch.tool` (`mcp__charlotte__charlotte_instance_launch`); its tools
   then take the returned `instance_id`.
 - `wait_for.match` maps each condition to the one argument that carries its match value, so args are built mechanically. Bladebro

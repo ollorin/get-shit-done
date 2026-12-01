@@ -31,6 +31,7 @@
       "BLADE_RECORD": "1",
       "BLADE_RECORD_FORMAT": "{format}",
       "BLADE_RECORD_FPS": "{fps}",
+      "BLADE_HEADLESS": "1",
       "BLADE_NO_ACTIVATE": "1"
     },
     "requires": [
@@ -41,7 +42,8 @@
     "home_env": "BLADE_HOME",
     "record_dir_env": "BLADE_RECORD",
     "env": {
-      "BLADE_HOME": ".tmp/bladebro/{instance}"
+      "BLADE_HOME": ".tmp/bladebro/{instance}",
+      "BLADE_FRESH": "1"
     },
     "path_env": ["BLADE_HOME"]
   },
@@ -96,11 +98,12 @@
   "ops": {
     "configure": {
       "tool": null,
-      "workaround": "No per-call configuration. Set the server environment before the MCP server starts (see recording.env and the driver notes): BLADE_HEADLESS=1, BLADE_PACE=off, BLADE_NO_WARMING=1, BLADE_NO_ACTIVATE=1, BLADE_HOME=<scratch dir>. Screenshot directory: the path printed by the screenshot call is used as is. Video directory: BLADE_RECORD=<absolute dir>.",
+      "workaround": "No per-call configuration. Set the server environment before the MCP server starts (see recording.env and the driver notes): BLADE_HEADLESS=1, BLADE_PACE=off, BLADE_NO_WARMING=1, BLADE_CONSENT=off, BLADE_NO_ACTIVATE=1 (only with BLADE_HEADLESS=1), BLADE_HOME=<fresh dir per run>, BLADE_FRESH=1. Screenshot directory: the path printed by the screenshot call is used as is. Video directory: BLADE_RECORD=<absolute dir>.",
       "env": {
         "BLADE_HEADLESS": "1",
         "BLADE_PACE": "off",
         "BLADE_NO_WARMING": "1",
+        "BLADE_CONSENT": "off",
         "BLADE_NO_ACTIVATE": "1",
         "BLADE_NO_UPDATE_CHECK": "1"
       }
@@ -260,7 +263,7 @@
       "args": {
         "logs": "xhr"
       },
-      "note": "deduplicated API/fetch URLs with method and status (bladebro 4.6.10+); navigations are logs=network"
+      "note": "API/fetch calls, one entry per method + url with its status, kept across navigation (bladebro 4.6.10 keyed by path only and wiped the ring on every navigation; older servers reject logs=xhr); navigations are logs=network"
     },
     "read_state": {
       "tool": "act",
@@ -413,7 +416,7 @@
     },
     "instance_launch": {
       "tool": null,
-      "workaround": "One daemon per BLADE_HOME: start a separate MCP server with the env `ui-qa instance-env --instance <id>` prints (isolation.env) for a second browser."
+      "workaround": "Each MCP server launches its own Chrome; BLADE_HOME only shares the template profile, logins.json, knowledge and artifacts. Start a separate MCP server with the env `ui-qa instance-env --instance <id>` prints (isolation.env: a fresh BLADE_HOME and BLADE_FRESH=1) for a second isolated browser."
     },
     "instance_kill": {
       "tool": null,
@@ -421,7 +424,7 @@
     },
     "instance_list": {
       "tool": null,
-      "workaround": "No equivalent; the daemon is one per BLADE_HOME."
+      "workaround": "No equivalent; each MCP server owns one Chrome."
     },
     "clear_field": {
       "tool": "act",

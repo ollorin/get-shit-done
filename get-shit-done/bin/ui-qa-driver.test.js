@@ -93,6 +93,28 @@ describe('driver adapters', () => {
     assert.match(c.read_state.workaround, /observe/);
   });
 
+  test('bladebro QA env: headless, no pacing, warming or consent clicks, a fresh home per run; NO_ACTIVATE only with headless', () => {
+    const a = driver.loadAdapter('bladebro');
+    assert.deepStrictEqual(
+      Object.fromEntries(['BLADE_HEADLESS', 'BLADE_PACE', 'BLADE_NO_WARMING', 'BLADE_CONSENT'].map((k) => [k, a.ops.configure.env[k]])),
+      { BLADE_HEADLESS: '1', BLADE_PACE: 'off', BLADE_NO_WARMING: '1', BLADE_CONSENT: 'off' },
+    );
+    assert.strictEqual(a.isolation.env.BLADE_FRESH, '1');
+    assert.match(a.isolation.env.BLADE_HOME, /\{instance\}/);
+    for (const env of [a.ops.configure.env, a.recording.env]) {
+      if (env.BLADE_NO_ACTIVATE === '1') assert.strictEqual(env.BLADE_HEADLESS, '1');
+    }
+  });
+
+  test('bladebro notes: a MCP server owns its Chrome (home shares template, logins, artifacts), and requests are per method+url', () => {
+    const a = driver.loadAdapter('bladebro');
+    const text = JSON.stringify([a.ops.instance_launch, a.ops.instance_list]);
+    assert.doesNotMatch(text, /One daemon per BLADE_HOME|daemon is one per BLADE_HOME/);
+    assert.match(a.ops.instance_launch.workaround, /own Chrome/);
+    assert.match(a.ops.requests.note, /method \+ url/);
+    assert.doesNotMatch(a.ops.requests.note, /deduplicated API\/fetch URLs with method and status/);
+  });
+
   test('bladebro sets BLADE_NO_ACTIVATE=1 in the server env and the recording env, and the pack README lists it', () => {
     const a = driver.loadAdapter('bladebro');
     assert.strictEqual(a.ops.configure.env.BLADE_NO_ACTIVATE, '1');
@@ -627,8 +649,8 @@ describe('logical op resolver, per-instance env, wait_for match keys', () => {
   test('instance-env renders bladebro isolation.env per instance and maps charlotte to its instance_launch tool', () => {
     const root = os.tmpdir();
     const b = cliArgs('instance-env', '--instance', 'b1', '--driver', 'bladebro', '--root', root);
-    assert.deepStrictEqual(b.json.env, { BLADE_HOME: path.join(root, '.tmp', 'bladebro', 'b1') });
-    assert.deepStrictEqual(cliArgs('instance-env', '--instance', 'b2', '--driver', 'bladebro', '--root', root).json.env, { BLADE_HOME: path.join(root, '.tmp', 'bladebro', 'b2') });
+    assert.deepStrictEqual(b.json.env, { BLADE_HOME: path.join(root, '.tmp', 'bladebro', 'b1'), BLADE_FRESH: '1' });
+    assert.deepStrictEqual(cliArgs('instance-env', '--instance', 'b2', '--driver', 'bladebro', '--root', root).json.env, { BLADE_HOME: path.join(root, '.tmp', 'bladebro', 'b2'), BLADE_FRESH: '1' });
     const c = cliArgs('instance-env', '--instance', 'b1', '--driver', 'charlotte').json;
     assert.deepStrictEqual(c.launch, { op: 'instance_launch', tool: 'mcp__charlotte__charlotte_instance_launch' });
     assert.strictEqual(cliArgs('instance-env', '--instance', '../x', '--driver', 'bladebro').status, 1);
@@ -639,7 +661,7 @@ describe('logical op resolver, per-instance env, wait_for match keys', () => {
     const dir = fs.realpathSync(os.tmpdir());
     const r = cliIn(dir, 'instance-env', '--instance', 'w1', '--driver', 'bladebro');
     assert.strictEqual(r.status, 0);
-    assert.deepStrictEqual(r.json.env, { BLADE_HOME: path.join(dir, '.tmp', 'bladebro', 'w1') });
+    assert.deepStrictEqual(r.json.env, { BLADE_HOME: path.join(dir, '.tmp', 'bladebro', 'w1'), BLADE_FRESH: '1' });
     assert.ok(path.isAbsolute(r.json.env.BLADE_HOME));
   });
 
@@ -647,9 +669,9 @@ describe('logical op resolver, per-instance env, wait_for match keys', () => {
     const dir = fs.realpathSync(os.tmpdir());
     const abs = path.join(dir, 'proj-abs');
     assert.deepStrictEqual(cliIn(dir, 'instance-env', '--instance', 'w1', '--driver', 'bladebro', '--root', abs).json.env,
-      { BLADE_HOME: path.join(abs, '.tmp', 'bladebro', 'w1') });
+      { BLADE_HOME: path.join(abs, '.tmp', 'bladebro', 'w1'), BLADE_FRESH: '1' });
     assert.deepStrictEqual(cliIn(dir, 'instance-env', '--instance', 'w1', '--driver', 'bladebro', '--root', 'proj-rel').json.env,
-      { BLADE_HOME: path.join(dir, 'proj-rel', '.tmp', 'bladebro', 'w1') });
+      { BLADE_HOME: path.join(dir, 'proj-rel', '.tmp', 'bladebro', 'w1'), BLADE_FRESH: '1' });
   });
 
   test('instance-env leaves non-path env values unchanged and renders only keys listed in path_env', () => {
@@ -687,7 +709,7 @@ describe('logical op resolver, per-instance env, wait_for match keys', () => {
     assert.deepStrictEqual([driver.loadAdapter('bladebro').isolation.home_env, driver.loadAdapter('bladebro').isolation.record_dir_env], ['BLADE_HOME', 'BLADE_RECORD']);
     const root = os.tmpdir();
     const b = cliArgs('instance-env', '--instance', 'q1', '--driver', 'bladebro', '--root', root).json;
-    assert.deepStrictEqual([b.home_env, b.record_dir_env, b.env], ['BLADE_HOME', 'BLADE_RECORD', { BLADE_HOME: path.join(root, '.tmp', 'bladebro', 'q1') }]);
+    assert.deepStrictEqual([b.home_env, b.record_dir_env, b.env], ['BLADE_HOME', 'BLADE_RECORD', { BLADE_HOME: path.join(root, '.tmp', 'bladebro', 'q1'), BLADE_FRESH: '1' }]);
     assert.strictEqual(Object.hasOwn(b.env, b.home_env), true);
     const c = cliArgs('instance-env', '--instance', 'q1', '--driver', 'charlotte').json;
     assert.strictEqual(c.home_env, undefined);

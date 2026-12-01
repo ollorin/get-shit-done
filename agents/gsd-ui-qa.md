@@ -26,6 +26,11 @@ Every browser step below names a logical op (`navigate`, `observe`, `find`, `cli
 `ops.<op>.args` as the argument shape (`{placeholders}` filled from your inputs; extra arguments in `note`). Argument
 examples written in this file are illustrative. An op whose `tool` is null has no driver call: do what its
 `workaround` says and record in the report that the workaround was used.
+
+The driver server reads its environment once, at session start. The QA environment is the contract's `ops.configure.env`
+plus `ui-qa instance-env --instance <run-id>` (a fresh home per run); it makes the driver headless, unpaced, unwarmed and
+consent-click-free. The first line of your report states whether the server was registered with it; no op shows the
+server's effective mode, so say "unverified" when you only know the registration is the project's default.
 </ui_qa_driver>
 
 
