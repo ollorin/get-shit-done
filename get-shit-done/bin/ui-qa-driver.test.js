@@ -105,13 +105,13 @@ describe('driver adapters', () => {
 describe('role agents, packs and agent text', () => {
   const frontmatterTools = (agent) => fs.readFileSync(path.join(REPO, 'agents', `${agent}.md`), 'utf8').match(/^tools: (.*)$/m)[1].split(', ').filter((t) => t.startsWith('mcp__'));
 
-  test('every role agent lists explicit driver tools, none wider than its role allows, for both drivers', () => {
-    const ui = driver.resolveContract({ driver: 'charlotte' });
+  test('every role agent lists explicit bladebro tools, none wider than its role allows, and no charlotte tool', () => {
+    const ui = driver.resolveContract({ driver: 'bladebro' });
     for (const [agent, role] of Object.entries({ 'gsd-product-investigator': 'investigator', 'gsd-demo': 'demo', 'gsd-ui-qa': 'qa' })) {
       assert.strictEqual(driver.roleOf(agent, undefined), role);
       const listedAll = frontmatterTools(agent);
       const allowedAll = new Set();
-      for (const d of driver.listDrivers('mcp')) {
+      for (const d of ['bladebro']) {
         const c = driver.resolveContract({ driver: d });
         const allowed = new Set(ui.roles[role].map((op) => driver.fullToolName(c, op)).filter(Boolean));
         for (const t of allowed) allowedAll.add(t);
@@ -121,6 +121,7 @@ describe('role agents, packs and agent text', () => {
         for (const t of allowed) assert.ok(listedAll.includes(t), `${agent} lacks ${t}, the ${d} tool of a ${role} op`);
       }
       for (const t of listedAll) assert.ok(allowedAll.has(t), `${agent}: ${t} serves no ${role} op`);
+      assert.deepStrictEqual(listedAll.filter((t) => t.startsWith(driver.resolveContract({ driver: 'charlotte' }).tool_prefix)), [], `${agent} grants a charlotte tool`);
     }
     assert.ok(!frontmatterTools('gsd-product-investigator').some((t) => /click|type|evaluate|cookies/.test(t)));
     assert.deepStrictEqual(frontmatterTools('gsd-product-investigator').filter((t) => t.startsWith('mcp__bladebro__')), ['mcp__bladebro__act', 'mcp__bladebro__see', 'mcp__bladebro__vision']);
@@ -298,17 +299,17 @@ describe('agent aliases', () => {
     const generic = fs.readFileSync(path.join(REPO, 'agents', 'gsd-ui-qa.md'), 'utf8');
     assert.match(generic, /^name: gsd-ui-qa$/m);
     const [, front, body] = generic.split(/^---$/m);
-    assert.match(front, /mcp__charlotte__charlotte_navigate/);
+    assert.doesNotMatch(front, /mcp__charlotte__/);
     assert.match(front, /mcp__bladebro__act/);
     assert.doesNotMatch(front, /mcp__\w+__\*/);
     assert.ok(!/charlotte|bladebro/i.test(body), 'agent body must take tool names from the contract');
   });
 
-  test('every agent that drives a browser allows both drivers and reads the contract', () => {
+  test('every agent that drives a browser allows the bladebro tools and reads the contract', () => {
     for (const f of ['gsd-ui-qa', 'gsd-demo', 'gsd-product-investigator']) {
       const text = fs.readFileSync(path.join(REPO, 'agents', `${f}.md`), 'utf8');
       const [, front, body] = text.split(/^---$/m);
-      assert.match(front, /^tools: .*mcp__charlotte__charlotte_navigate.*mcp__bladebro__act/m, f);
+      assert.match(front, /^tools: .*mcp__bladebro__act/m, f);
       assert.doesNotMatch(front, /mcp__\w+__\*/, f);
       assert.match(text, /ui-qa contract/, f);
       assert.ok(!/mcp__charlotte__charlotte_/.test(body), f);
