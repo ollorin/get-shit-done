@@ -164,6 +164,22 @@ describe('check-update and doc-compression hooks are no longer registered (RULIN
     const settings = JSON.parse(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf-8'));
     assert.deepStrictEqual(settings.hooks.SessionStart, [userEntry]);
   });
+
+  for (const [name, statusLine, expected] of [
+    ['removes an existing GSD statusline', { type: 'command', command: 'node "/h/hooks/gsd-statusline.js"' }, undefined],
+    ['keeps a user statusline', { type: 'command', command: 'my-own-statusline' }, { type: 'command', command: 'my-own-statusline' }],
+    ['registers none on a fresh install', undefined, undefined],
+  ]) {
+    test(`install ${name}`, () => {
+      const claudeDir = path.join(scratchDir, '.claude');
+      fs.mkdirSync(claudeDir, { recursive: true });
+      fs.writeFileSync(path.join(claudeDir, 'settings.json'), JSON.stringify(statusLine ? { statusLine } : {}));
+      const result = runInstall(scratchDir);
+      assert.ok(result.success, result.output);
+      const settings = JSON.parse(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf-8'));
+      assert.deepStrictEqual(settings.statusLine, expected);
+    });
+  }
 });
 
 describe('wrapWithTimeout', () => {
@@ -1456,7 +1472,7 @@ describe('WP22a installer safety: corrupt settings, backup record, staged swap, 
       const r = require(${JSON.stringify(path.join(__dirname, 'install-record.js'))});
       const dir = r.openRecord({ targetDirs: [${JSON.stringify(claude)}], homeDir: ${JSON.stringify(home)} });
       const out = i.install(true, 'claude');
-      i.finishInstall(out.settingsPath, out.settings, out.statuslineCommand, false, 'claude');
+      i.finishInstall(out.settingsPath, out.settings, 'claude');
       r.closeRecord(dir, { owned: r.ownedFilesOf(${JSON.stringify(claude)}, ${JSON.stringify(REPO_ROOT)}) });
     `;
     return require('child_process').spawnSync(process.execPath, ['--require', mockExecSyncPath, '-e', script], {
