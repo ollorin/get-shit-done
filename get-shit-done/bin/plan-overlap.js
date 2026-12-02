@@ -13,7 +13,7 @@ const SHARED_PATHS = new Set(['.planning/state.md', '.planning/roadmap.md', '.pl
 const SHARED_PREFIXES = ['.github/', '.circleci/'];
 const isShared = (f) => { const base = f.split('/').pop(); return SHARED_BASENAMES.has(base) || LOCKFILE.test(base) || SHARED_PATHS.has(f) || SHARED_PREFIXES.some((p) => f.startsWith(p)); };
 
-const GLOB_CHARS = /[*?[{]/;
+const GLOB_CHARS = /[*?{]/; // `[` and `]` stay literal: dynamic-route segments like [locale]
 // Backslash to slash, repo-relative, `.` and `..` resolved, lower case, no trailing slash.
 function norm(p, root) {
   let s = String(p).trim().replace(/\\/g, '/');

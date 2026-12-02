@@ -40,6 +40,11 @@ describe('plan overlap', () => {
     const raw = (rel, n, filesLine) => write(rel, `---\nphase: 1\nplan: ${n}\ndepends_on: []\n${filesLine}\n---\nbody\n`);
     const pair = (a, b) => { raw('a.md', 1, `files_modified: [${a}]`); raw('b.md', 2, `files_modified: [${b}]`); return P.cmdOverlap(dir, 'a.md', 'b.md'); };
     test('a glob is refused, not compared with a file', () => assert.match(pair('src/*.js', 'src/a.js').error, /glob/));
+    test('bracket route segments compare literally', () => {
+      const p = '"app/[locale]/page.tsx"';
+      assert.match(pair(p, p).reasons[0], /shared file app\/\[locale\]\/page\.tsx/);
+      assert.strictEqual(pair(p, '"app/[id]/page.tsx"').disjoint, true);
+    });
     test('an absolute path equals its repo-relative form', () => assert.match(pair(`${dir}/src/a.js`, 'src/a.js').reasons[0], /shared file src\/a\.js/));
     test('paths compare in lower case', () => assert.strictEqual(pair('Src/A.js', 'src/a.js').disjoint, false));
     test('src/../src/a.js is src/a.js', () => assert.strictEqual(pair('src/../src/a.js', 'src/a.js').disjoint, false));
