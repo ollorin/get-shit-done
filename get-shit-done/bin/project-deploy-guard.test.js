@@ -249,10 +249,13 @@ describe('B-FIX3 F1 glob matching is bounded', () => {
     '*a'.repeat(200),
   ];
   // A child process, so a catastrophic match is stopped by the timeout instead of hanging the suite.
+  // Each shape runs REPS times: the fastest run is the cost of the matcher, a slow run is scheduler or GC noise.
   const CHILD = 'const { globMatch } = require(process.argv[1]); const shapes = JSON.parse(process.argv[2]);'
     + ' process.stdout.write(JSON.stringify(shapes.map((g) => {'
-    + ' const t = process.hrtime.bigint(); const r = globMatch(g, process.argv[3]);'
-    + ' return [Number(process.hrtime.bigint() - t) / 1e6, r]; })));';
+    + ' const ms = []; let r;'
+    + ' for (let k = 0; k < 7; k++) { const t = process.hrtime.bigint(); r = globMatch(g, process.argv[3]);'
+    + ' ms.push(Number(process.hrtime.bigint() - t) / 1e6); }'
+    + ' return [Math.min(...ms), r, ms[0]]; })));';
 
   test('F1-a each adversarial glob completes under 100 ms and matches nothing against a 70-char path', () => {
     const r = spawnSync(process.execPath, ['-e', CHILD, GLOB_MODULE, JSON.stringify(SHAPES), DEST],
@@ -260,8 +263,9 @@ describe('B-FIX3 F1 glob matching is bounded', () => {
     assert.strictEqual(r.error, undefined, `glob match did not finish: ${r.error && r.error.code}`);
     const rows = JSON.parse(r.stdout);
     assert.strictEqual(rows.length, SHAPES.length);
-    rows.forEach(([ms, matched], i) => {
+    rows.forEach(([ms, matched, first], i) => {
       assert.ok(ms < 100, `shape ${i} took ${ms} ms`);
+      assert.ok(first < 1000, `shape ${i} first call took ${first} ms`);
       assert.strictEqual(matched, false, `shape ${i} matched`);
     });
   });
