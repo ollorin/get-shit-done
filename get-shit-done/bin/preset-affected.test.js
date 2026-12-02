@@ -153,11 +153,11 @@ describe('derived spec selection, widening buckets and the empty-selection error
     assert.deepStrictEqual(viaImport, { full: false, files: ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts'], buckets: [], reason: 'changed paths mapped', why: [] });
   });
 
-  test('a migration selects through the files naming its objects; an unnamed object takes its rule buckets; an unparsed statement widens', async () => {
+  test('a migration selects through the files naming its objects plus the rule buckets of each object; an unparsed statement widens', async () => {
     const { parseSelectorConfig, selectAffected, importGraph } = await load();
     const raw = { ...UI, derive: { ...UI.derive, migrations: { match: '^db/m/', objects: [{ match: '^shop\\.', buckets: ['shop'] }] } } };
     const config = parseSelectorConfig(raw, 'k').value;
-    const texts = new Map([...TEXTS, ['src/lib/price.ts', 'export const price = () => sql`select shop.price_of(1)`;']]);
+    const texts = new Map([...TEXTS, ['src/lib/grid.ts', 'export const grid = () => sql`select shop.price_of(1)`;']]);
     const sql = new Map([
       ['db/m/1.sql', "begin;\n-- shop.ledger in a comment\nalter function shop.price_of(int) set lock_timeout = '1s';\ncommit;"],
       ['db/m/2.sql', 'create table shop.ledger (id int);\ncreate index on shop.ledger (id);'],
@@ -167,10 +167,10 @@ describe('derived spec selection, widening buckets and the empty-selection error
     const all = [...ALL, ...sql.keys()];
     const graph = { texts, sql, deps: importGraph(texts, new Set(all), config.derive.aliases) };
     const pick = (p) => selectAffected({ changed: [p], all, config, graph }).value;
-    assert.deepStrictEqual(pick('db/m/1.sql').files, ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts']);
-    assert.deepStrictEqual(pick('db/m/1.sql').buckets, []);
+    assert.deepStrictEqual(pick('db/m/1.sql').files, ['e2e/admin-staff.spec.ts', 'e2e/cart.spec.ts', 'e2e/login.spec.ts', 'e2e/smoke.spec.ts']);
+    assert.deepStrictEqual(pick('db/m/1.sql').buckets, ['shop'], 'a named object still adds its rule buckets');
     assert.deepStrictEqual(pick('db/m/2.sql').buckets, ['shop']);
-    assert.deepStrictEqual(pick('db/m/2.sql').why, ['db/m/2.sql: shop.ledger has no caller; buckets shop']);
+    assert.deepStrictEqual(pick('db/m/2.sql').why, ['db/m/2.sql: shop.ledger buckets shop; named by no file']);
     assert.deepStrictEqual(pick('db/m/3.sql').buckets, ['admin', 'ghost', 'shop']);
     assert.deepStrictEqual(pick('db/m/4.sql').buckets, ['admin', 'ghost', 'shop'], 'an object no rule names');
     assert.match(parseSelectorConfig({ ...raw, derive: { ...raw.derive, migrations: { match: 'x', objects: [{ match: 'y', buckets: ['nope'] }] } } }, 'k').error, /bucket_files/);
@@ -181,6 +181,12 @@ describe('derived spec selection, widening buckets and the empty-selection error
     const text = "-- x.y\ncreate or replace function a.f() returns int as $b$ select c.g(); $b$ language sql;\ncomment on table a.t is 'd.e; f';";
     assert.deepStrictEqual(sqlObjects(text).value, ['a.f', 'a.t']);
     assert.strictEqual(sqlObjects('create table t (id int);').ok, false);
+    assert.strictEqual(sqlObjects('drop table if exists a.t, b.u;').ok, false, 'a list of targets');
+    assert.strictEqual(sqlObjects('revoke all on function a.f(int), b.g() from public;').ok, false);
+    assert.deepStrictEqual(sqlObjects('create trigger x after insert on a.t for each row execute function b.f();').value, ['a.t', 'b.f']);
+    const { parseSelectorConfig } = await load();
+    const extra = { ...SPECS, bucket_files: { s: 'x' }, derive: { sources: 'x', routes: 'x', migrations: { match: 'x', objects: [{ match: 'y', buckets: ['s'] }], extra: 1 } } };
+    assert.strictEqual(parseSelectorConfig(extra, 'k').ok, false, 'an unknown migrations key');
   });
 
   test('a source change whose buckets match no spec is an error value, not a pass', async () => {

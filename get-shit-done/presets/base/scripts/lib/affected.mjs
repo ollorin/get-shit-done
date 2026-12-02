@@ -19,8 +19,8 @@
 //                 the text of a file it imports) names the page's route
 //   derive.migrations optional { match: regex, objects: [{ match: regex on "schema.name", buckets }] }: a changed path
 //                 matching it is parsed for the schema-qualified objects it creates or changes (sqlObjects); each graphed
-//                 file naming an object selects as if it had changed; an object nothing names takes the buckets of the
-//                 first objects entry matching it (none: every bucket); an unparsed statement widens to every bucket
+//                 file naming an object selects as if it had changed, and every object adds the buckets of the first
+//                 objects entry matching it (none: every bucket); an unparsed statement widens to every bucket
 // The result's why lists, per changed path, the rule behind each bucket it selected. A changed candidate selects itself.
 // Failures are { ok: false, error } values; nothing here throws.
 import { spawnSync } from 'node:child_process';
@@ -65,9 +65,10 @@ function parseBucketFiles(raw, key, map) {
 function parseMigrations(raw, key, bucketFiles) {
   if (raw === undefined) return done(null);
   const what = `${key}.derive.migrations`;
-  const okObjects = isPlainObject(raw) && Array.isArray(raw.objects)
+  const okObjects = isPlainObject(raw) && Object.keys(raw).every((k) => k === 'match' || k === 'objects')
+    && Array.isArray(raw.objects) && raw.objects.length > 0
     && raw.objects.every((o) => isPlainObject(o) && isStrings(o.buckets) && o.buckets.length > 0);
-  if (!okObjects) return fail(`${what} must be { match, objects: [{ match, buckets }] } with buckets non-empty`);
+  if (!okObjects) return fail(`${what} must be { match, objects: [{ match, buckets }] } with objects and buckets non-empty`);
   const names = raw.objects.flatMap((o) => o.buckets);
   if (!bucketFiles || !names.every((b) => bucketFiles.has(b))) return fail(`${what} buckets need ${key}.bucket_files entries`);
   const m = compile(raw.match, `${what}.match`);
@@ -204,6 +205,10 @@ const SQL_OBJECT_RE = new RegExp(`^(?:${[
   'insert into', 'update(?: only)?', 'delete from',
 ].join('|')}) ("?\\w+"?)(?:\\.("?\\w+"?))?`, 'i');
 const unquote = (id) => id.replace(/"/g, '').toLowerCase();
+// Objects a statement also touches beyond its target: a trigger's function, a source table, a foreign key's table.
+const SQL_ALSO_RE = /\b(?:from|join|references|execute (?:function|procedure)) ("?\w+"?)\.("?\w+"?)/gi;
+// After the target and its argument list: a comma starts a second target the statement pattern did not capture.
+const listsMore = (rest) => /^\s*,/.test(rest.replace(/^\s*\((?:[^()]|\([^()]*\))*\)/, ''));
 
 // The schema-qualified objects a migration creates or changes, or an error value naming the first statement it cannot
 // place (an unqualified object, a DO block, any other statement kind): the caller widens on that.
@@ -212,9 +217,10 @@ export function sqlObjects(text) {
   const statements = text.replace(SQL_BLANK_RE, (m) => (m.startsWith("'") ? "''" : ' '))
     .split(';').map((s) => s.replace(/\s+/g, ' ').trim()).filter((s) => s !== '' && !SQL_INERT_RE.test(s));
   const placed = statements.map((s) => ({ s, m: SQL_OBJECT_RE.exec(s) }));
-  const unplaced = placed.find(({ m }) => m === null || m[2] === undefined);
-  if (unplaced) return fail(`statement "${unplaced.s.slice(0, 40)}" names no schema-qualified object`);
-  return placed.length === 0 ? fail('no statements') : done(unique(placed.map(({ m }) => `${unquote(m[1])}.${unquote(m[2])}`)));
+  const unplaced = placed.find(({ s, m }) => m === null || m[2] === undefined || listsMore(s.slice(m[0].length)));
+  if (unplaced) return fail(`statement "${unplaced.s.slice(0, 40)}" names no single schema-qualified object`);
+  const also = placed.flatMap(({ s }) => [...s.matchAll(SQL_ALSO_RE)].map((a) => `${unquote(a[1])}.${unquote(a[2])}`));
+  return placed.length === 0 ? fail('no statements') : done(unique([...placed.map(({ m }) => `${unquote(m[1])}.${unquote(m[2])}`), ...also]));
 }
 
 // The graphed files (other than the migration) whose text names the object as a schema-qualified token.
@@ -243,24 +249,23 @@ function placer({ config, known, graph, derived, everyBucket }) {
       why: buckets.length === 0 ? [] : [`${p}: buckets ${buckets.join(', ')} by the map entries of ${via.join(', ')}`],
     };
   };
-  // A changed migration selects through the files that name its objects; an object no file names takes the buckets of
-  // the first derive.migrations.objects entry matching "schema.name" (none: every bucket); a statement the parser cannot
-  // place widens to every bucket.
+  // A changed migration selects through the files that name its objects, plus, for every object (a table is reached
+  // through functions no file names), the buckets of the first derive.migrations.objects entry matching "schema.name"
+  // (none: every bucket); a statement the parser cannot place widens to every bucket.
   const placeMigration = (p, rules) => {
     const objects = sqlObjects(graph.sql?.get(p));
     if (!objects.ok) return { path: p, files: [], buckets: everyBucket, why: [`${p}: ${objects.error}; every named bucket`] };
     const callers = objects.value.map((o) => ({ o, files: callersOf(graph.texts, o, p) }));
     const fromCallers = unique(callers.flatMap((c) => c.files)).map(placeReach);
     const ruleFor = (o) => rules.find((r) => r.re.test(o))?.buckets ?? everyBucket;
-    const orphans = callers.filter((c) => c.files.length === 0).map(({ o }) => ({ o, buckets: ruleFor(o) }));
+    const ruled = callers.map(({ o, files }) => ({ o, files, buckets: ruleFor(o) }));
     return {
       path: p,
       files: unique(fromCallers.flatMap((x) => x.files)),
-      buckets: unique([...fromCallers.flatMap((x) => x.buckets), ...orphans.flatMap((x) => x.buckets)]),
+      buckets: unique([...fromCallers.flatMap((x) => x.buckets), ...ruled.flatMap((x) => x.buckets)]),
       why: [
-        ...callers.filter((c) => c.files.length > 0).map(({ o, files }) => `${p}: ${o} is named by ${files.join(', ')}`),
+        ...ruled.map(({ o, files, buckets }) => `${p}: ${o} buckets ${buckets.join(', ')}; named by ${files.join(', ') || 'no file'}`),
         ...fromCallers.flatMap((x) => x.why),
-        ...orphans.map(({ o, buckets }) => `${p}: ${o} has no caller; buckets ${buckets.join(', ')}`),
       ],
     };
   };
