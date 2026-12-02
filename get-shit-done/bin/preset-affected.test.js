@@ -45,7 +45,7 @@ async function select(raw, all, changed, texts = null) {
 describe('affected-specs selection', () => {
   test('a changed spec selects itself and the always-run set', async () => {
     const r = await select(SPECS, ALL_SPECS, ['e2e/login.spec.ts']);
-    assert.deepStrictEqual(r, { full: false, files: ['e2e/login.spec.ts', 'e2e/smoke.spec.ts'], buckets: [], reason: 'changed paths mapped' });
+    assert.deepStrictEqual(r, { full: false, files: ['e2e/login.spec.ts', 'e2e/smoke.spec.ts'], buckets: [], reason: 'changed paths mapped', why: [] });
   });
 
   test('a route pattern maps a changed page to its spec; a path that expands to no known file, or matches nothing, is full: true with only the always-run set', async () => {
@@ -141,16 +141,46 @@ describe('derived spec selection, widening buckets and the empty-selection error
     const UI3 = { ...UI, map: [...UI.map, { match: '^src/lib/session\\.ts$', buckets: ['admin'] }] };
     assert.deepStrictEqual((await select(UI3, ALL, ['src/lib/session.ts'], TEXTS)).buckets, ['admin'], 'its own entry beats the importer entry');
     const dead = await ui(['src/lib/dead.ts']);
-    assert.deepStrictEqual(dead, { full: false, files: ['e2e/admin-media.spec.ts', 'e2e/admin-staff.spec.ts', 'e2e/cart.spec.ts', 'e2e/login.spec.ts', 'e2e/smoke.spec.ts'], buckets: ['admin', 'ghost', 'shop'], reason: 'unmapped path src/lib/dead.ts widens to every named bucket' });
+    assert.deepStrictEqual(dead, { full: false, files: ['e2e/admin-media.spec.ts', 'e2e/admin-staff.spec.ts', 'e2e/cart.spec.ts', 'e2e/login.spec.ts', 'e2e/smoke.spec.ts'], buckets: ['admin', 'ghost', 'shop'], reason: 'unmapped path src/lib/dead.ts widens to every named bucket', why: [] });
   });
 
   test('a harness change widens to every named bucket, never the whole suite; a file the harness imports selects its importing specs', async () => {
     const all = [...ALL, 'e2e/orphan.spec.ts'];
     const r = await select(UI, all, ['e2e/global-setup.ts'], TEXTS);
-    assert.deepStrictEqual(r, { full: false, files: ['e2e/admin-media.spec.ts', 'e2e/admin-staff.spec.ts', 'e2e/cart.spec.ts', 'e2e/login.spec.ts', 'e2e/smoke.spec.ts'], buckets: ['admin', 'ghost', 'shop'], reason: 'fallback path e2e/global-setup.ts widens to every named bucket' });
+    assert.deepStrictEqual(r, { full: false, files: ['e2e/admin-media.spec.ts', 'e2e/admin-staff.spec.ts', 'e2e/cart.spec.ts', 'e2e/login.spec.ts', 'e2e/smoke.spec.ts'], buckets: ['admin', 'ghost', 'shop'], reason: 'fallback path e2e/global-setup.ts widens to every named bucket', why: [] });
     const UI2 = { ...UI, fallback: ['^src/pages/cart/'] };
     const viaImport = await select(UI2, ALL, ['src/lib/price.ts'], TEXTS);
-    assert.deepStrictEqual(viaImport, { full: false, files: ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts'], buckets: [], reason: 'changed paths mapped' });
+    assert.deepStrictEqual(viaImport, { full: false, files: ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts'], buckets: [], reason: 'changed paths mapped', why: [] });
+  });
+
+  test('a migration selects through the files naming its objects; an unnamed object takes its rule buckets; an unparsed statement widens', async () => {
+    const { parseSelectorConfig, selectAffected, importGraph } = await load();
+    const raw = { ...UI, derive: { ...UI.derive, migrations: { match: '^db/m/', objects: [{ match: '^shop\\.', buckets: ['shop'] }] } } };
+    const config = parseSelectorConfig(raw, 'k').value;
+    const texts = new Map([...TEXTS, ['src/lib/price.ts', 'export const price = () => sql`select shop.price_of(1)`;']]);
+    const sql = new Map([
+      ['db/m/1.sql', "begin;\n-- shop.ledger in a comment\nalter function shop.price_of(int) set lock_timeout = '1s';\ncommit;"],
+      ['db/m/2.sql', 'create table shop.ledger (id int);\ncreate index on shop.ledger (id);'],
+      ['db/m/3.sql', 'do $$ begin perform shop.price_of(1); end $$;'],
+      ['db/m/4.sql', 'create table till.ledger (id int);'],
+    ]);
+    const all = [...ALL, ...sql.keys()];
+    const graph = { texts, sql, deps: importGraph(texts, new Set(all), config.derive.aliases) };
+    const pick = (p) => selectAffected({ changed: [p], all, config, graph }).value;
+    assert.deepStrictEqual(pick('db/m/1.sql').files, ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts']);
+    assert.deepStrictEqual(pick('db/m/1.sql').buckets, []);
+    assert.deepStrictEqual(pick('db/m/2.sql').buckets, ['shop']);
+    assert.deepStrictEqual(pick('db/m/2.sql').why, ['db/m/2.sql: shop.ledger has no caller; buckets shop']);
+    assert.deepStrictEqual(pick('db/m/3.sql').buckets, ['admin', 'ghost', 'shop']);
+    assert.deepStrictEqual(pick('db/m/4.sql').buckets, ['admin', 'ghost', 'shop'], 'an object no rule names');
+    assert.match(parseSelectorConfig({ ...raw, derive: { ...raw.derive, migrations: { match: 'x', objects: [{ match: 'y', buckets: ['nope'] }] } } }, 'k').error, /bucket_files/);
+  });
+
+  test('sqlObjects reads top-level statements only; an unqualified object is an error value', async () => {
+    const { sqlObjects } = await load();
+    const text = "-- x.y\ncreate or replace function a.f() returns int as $b$ select c.g(); $b$ language sql;\ncomment on table a.t is 'd.e; f';";
+    assert.deepStrictEqual(sqlObjects(text).value, ['a.f', 'a.t']);
+    assert.strictEqual(sqlObjects('create table t (id int);').ok, false);
   });
 
   test('a source change whose buckets match no spec is an error value, not a pass', async () => {
@@ -195,7 +225,7 @@ describe('selection record and run plan', () => {
 describe('affected-tests selection', () => {
   test('no-diff base returns the always-run set', async () => {
     const r = await select(TESTS, ALL_TESTS, []);
-    assert.deepStrictEqual(r, { full: false, files: ['tests/scan-sources.test.ts'], buckets: [], reason: 'no changes: always-run set' });
+    assert.deepStrictEqual(r, { full: false, files: ['tests/scan-sources.test.ts'], buckets: [], reason: 'no changes: always-run set', why: [] });
   });
 
   test('a fallback path marks full: true but selects only the always-run, changed and mapped files', async () => {
@@ -220,7 +250,7 @@ describe('affected buckets', () => {
 
   test('buckets are the sorted unique union over the entries the changed paths match', async () => {
     const r = await select(BUCKETED, ALL_TESTS, ['src/pay/fx.ts', 'src/fx/rate.ts', 'db/migrations/m.sql']);
-    assert.deepStrictEqual(r, { full: false, files: ['tests/db/cycle.test.ts', 'tests/scan-sources.test.ts'], buckets: ['db', 'fx', 'pay'], reason: 'changed paths mapped' });
+    assert.deepStrictEqual(r, { full: false, files: ['tests/db/cycle.test.ts', 'tests/scan-sources.test.ts'], buckets: ['db', 'fx', 'pay'], reason: 'changed paths mapped', why: ['src/pay/fx.ts: buckets db, fx, pay by the map entries of src/pay/fx.ts', 'src/fx/rate.ts: buckets fx by the map entries of src/fx/rate.ts'] });
   });
 
   test('a path matched only by a buckets entry counts as mapped', async () => {

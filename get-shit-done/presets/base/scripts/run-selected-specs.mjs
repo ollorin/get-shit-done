@@ -37,6 +37,7 @@ function report({ record, selection, run, notRun }) {
     `RUN ${run.length}:`, ...run.map((f) => `  ${f}`),
     `REVIEW ADDED ${record.additions.length}:`, ...added,
     `NOT RUN ${notRun.length} (not reached by the diff from ${record.base} and not added by the review):`, ...notRun.map((f) => `  ${f}`),
+    `WHY ${selection.why.length} (the rule behind each selected bucket):`, ...selection.why.map((w) => `  ${w}`),
   ].join('\n');
 }
 
