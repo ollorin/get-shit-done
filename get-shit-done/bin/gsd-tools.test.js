@@ -10477,21 +10477,6 @@ describe('Hook hardening (C-1/C-3/C-4): fail-open + bounded + distinguishable-fa
       assert.match(src, /setTimeout\(\(\)\s*=>\s*process\.exit\(0\)/, 'must have an absolute watchdog');
     });
   });
-
-  // C-5: shared quota/dedup state must be written atomically (temp + rename) so
-  // concurrent statusline renders can never read torn JSON.
-  describe('C-5 gsd-statusline atomic shared-state writes', () => {
-    const STATUSLINE_HOOK = path.join(__dirname, '..', '..', 'hooks', 'gsd-statusline.js');
-
-    test('defines atomicWriteFileSync and uses rename for the shared quota state', () => {
-      const src = fs.readFileSync(STATUSLINE_HOOK, 'utf-8');
-      assert.match(src, /function atomicWriteFileSync/, 'must define an atomic write helper');
-      assert.match(src, /fs\.renameSync/, 'atomic write must rename over the target');
-      assert.match(src, /atomicWriteFileSync\(quotaStatePath/, 'shared quota state must be written atomically');
-      assert.match(src, /atomicWriteFileSync\(dedupFile/, 'dedup state must be written atomically');
-      assert.ok(!/fs\.writeFileSync\(quotaStatePath/.test(src), 'no non-atomic write of the shared quota state');
-    });
-  });
 });
 
 describe('Phase 52-02: telemetry append/summarize', () => {

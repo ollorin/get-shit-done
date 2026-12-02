@@ -1906,38 +1906,6 @@ function install(isGlobal, runtime = 'claude') {
     failures.push('VERSION');
   }
 
-  // Copy hooks from dist/ (bundled with dependencies)
-  const hooksSrc = path.join(src, 'hooks', 'dist');
-  if (!fs.existsSync(hooksSrc)) {
-    // Fresh clone without a pre-built hooks/dist — build it inline instead
-    // of silently skipping hook installation.
-    try {
-      const buildHooksScript = path.join(src, 'scripts', 'build-hooks.js');
-      execFileSync(process.execPath, [buildHooksScript], { stdio: 'inherit' });
-    } catch (e) {
-      // fall through — re-check below and report a clear failure
-    }
-  }
-  if (fs.existsSync(hooksSrc)) {
-    const hooksDest = path.join(targetDir, 'hooks');
-    fs.mkdirSync(hooksDest, { recursive: true });
-    const hookEntries = fs.readdirSync(hooksSrc);
-    for (const entry of hookEntries) {
-      const srcFile = path.join(hooksSrc, entry);
-      if (fs.statSync(srcFile).isFile()) {
-        const destFile = path.join(hooksDest, entry);
-        fs.copyFileSync(srcFile, destFile);
-      }
-    }
-    if (verifyInstalled(hooksDest, 'hooks')) {
-      console.log(`  ${green}✓${reset} Installed hooks (bundled)`);
-    } else {
-      failures.push('hooks');
-    }
-  } else {
-    failures.push('hooks (build-hooks.js failed to produce hooks/dist)');
-  }
-
   if (failures.length > 0) {
     console.error(`\n  ${yellow}Installation incomplete!${reset} Failed: ${failures.join(', ')}`);
     process.exit(1);

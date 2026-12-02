@@ -2,7 +2,6 @@
  * Installer Tests
  *
  * Covers the three reliability fixes made in bin/install.js:
- *  1. hooks/dist is built inline (via scripts/build-hooks.js) if missing at install time.
  *  2. PreToolUse hook commands (doc-compression, protect-managed-files) are wrapped
  *     with a POSIX `timeout` guard.
  *  3. gsd-check-update and the doc-compression hook are no longer registered
@@ -315,63 +314,6 @@ describe('Stop hook timeout wrap and per-turn.js removal', () => {
       prefixOf(sessionEndCommand),
       prefixOf(protectCommand),
       'the Stop hook and the PreToolUse protect-managed-files hook should share the exact same timeout prefix (same seconds value, same shape) -- proving one shared wrapWithTimeout() helper was reused, not a second bespoke wrapping mechanism'
-    );
-  });
-});
-
-describe('missing hooks/dist build-if-missing', () => {
-  let scratchRepo;
-  let scratchTarget;
-
-  beforeEach(() => {
-    // Build an isolated copy of the repo's install-relevant directories WITHOUT
-    // ever creating hooks/dist, so install.js sees a genuinely missing dist dir
-    // — proving the build-if-missing path, not just inspecting the diff.
-    scratchRepo = createScratchDir('gsd-repo-copy-');
-
-    fs.mkdirSync(path.join(scratchRepo, 'hooks'), { recursive: true });
-    for (const hookFile of ['gsd-statusline.js']) {
-      fs.copyFileSync(
-        path.join(REPO_ROOT, 'hooks', hookFile),
-        path.join(scratchRepo, 'hooks', hookFile)
-      );
-    }
-    copyDirRecursive(path.join(REPO_ROOT, 'bin'), path.join(scratchRepo, 'bin'));
-    copyDirRecursive(path.join(REPO_ROOT, 'scripts'), path.join(scratchRepo, 'scripts'));
-    copyDirRecursive(path.join(REPO_ROOT, 'commands'), path.join(scratchRepo, 'commands'));
-    copyDirRecursive(path.join(REPO_ROOT, 'get-shit-done'), path.join(scratchRepo, 'get-shit-done'));
-    copyDirRecursive(path.join(REPO_ROOT, 'agents'), path.join(scratchRepo, 'agents'));
-    fs.copyFileSync(path.join(REPO_ROOT, 'package.json'), path.join(scratchRepo, 'package.json'));
-    if (fs.existsSync(path.join(REPO_ROOT, 'CHANGELOG.md'))) {
-      fs.copyFileSync(path.join(REPO_ROOT, 'CHANGELOG.md'), path.join(scratchRepo, 'CHANGELOG.md'));
-    }
-
-    scratchTarget = createScratchDir('gsd-install-target-');
-  });
-
-  afterEach(() => {
-    cleanup(scratchRepo);
-    cleanup(scratchTarget);
-  });
-
-  test('missing hooks/dist triggers an inline build and hooks still get installed', () => {
-    const scratchInstallJs = path.join(scratchRepo, 'bin', 'install.js');
-    assert.strictEqual(
-      fs.existsSync(path.join(scratchRepo, 'hooks', 'dist')),
-      false,
-      'fixture must not have a pre-built hooks/dist (that is the scenario under test)'
-    );
-
-    const result = runInstall(scratchTarget, { mockNpmFail: false, installJsPath: scratchInstallJs });
-    assert.ok(result.success, `install should succeed: ${result.error || ''}\n${result.output}`);
-
-    assert.ok(
-      fs.existsSync(path.join(scratchRepo, 'hooks', 'dist', 'gsd-statusline.js')),
-      'hooks/dist should have been built inline by build-hooks.js'
-    );
-    assert.ok(
-      fs.existsSync(path.join(scratchTarget, '.claude', 'hooks', 'gsd-statusline.js')),
-      'hooks should still have been copied into the install target after the inline build'
     );
   });
 });
