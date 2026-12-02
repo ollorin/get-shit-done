@@ -164,8 +164,9 @@ function capabilitiesCheck(key, v) {
       && (t.lock_file === undefined || isNonEmptyString(t.lock_file))
       && (t.agent_aliases === undefined || isListOfNonEmpty(t.agent_aliases))
       && (t.ops === undefined || isObject(t.ops))
+      && (t.viewports === undefined || (Array.isArray(t.viewports) && t.viewports.length > 0 && t.viewports.every((w) => isObject(w) && isNonEmptyString(w.name) && Number.isInteger(w.width) && w.width > 0)))
       && (t.recording === undefined || isObject(t.recording));
-    return ok ? [] : [problem(path, 'agent, command, tool_prefix, lock_file non-empty strings; reset_patterns and lock_wrappers non-empty string lists; ops and recording objects')];
+    return ok ? [] : [problem(path, 'agent, command, tool_prefix, lock_file non-empty strings; reset_patterns and lock_wrappers non-empty string lists; ops and recording objects; viewports a non-empty list of {name, width} with a positive integer width')];
   };
   const top = tierProblems(u, `${key}.ui_qa`);
   if (top.length || !isObject(u)) return [...groups, ...top];

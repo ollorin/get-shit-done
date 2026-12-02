@@ -31,6 +31,10 @@ You receive:
 2. **Existing Tests** — current UI QA scenarios (`stack.paths.e2e_scenarios`) with their tags
 3. **Phase Context** (optional) — PLAN.md or SUMMARY.md describing what was built/changed
 
+## Screen Widths
+
+**Screen widths.** `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" ui-qa contract --tier mcp` prints `viewports` ( `viewports` (`{name, width}` list; the project's `stack.capabilities.ui_qa.viewports`, else the GSD default of three) are the widths a phase UI QA runs, only on the pages the phase touched. Never run the full matrix in a milestone gate. An edge case (breakpoint boundary, narrowest screen) is one narrow dedicated check, not an extra width in every spec.
+
 ## Fixture Isolation Mandate (NON-NEGOTIABLE)
 
 These rules are encoded from a real post-mortem, not from theory. A browser e2e suite of ~124

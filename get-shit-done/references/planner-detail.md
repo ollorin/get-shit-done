@@ -131,6 +131,8 @@ Every task has four required fields:
 
 **Auto-add rule:** After any task that creates or substantially modifies a web UI page, form, or interactive component, add a `checkpoint:ui-qa` task. This is the default for web projects — do not add `checkpoint:human-verify` for web UI.
 
+**Screen widths:** the task's `<test-flows>` name only the pages the phase touched; the QA agent runs the contract's `viewports` (project `stack.capabilities.ui_qa.viewports`, else GSD default of three) on them. Never plan the full matrix in a milestone gate. An edge case (breakpoint boundary, narrowest screen) is one narrow dedicated check, not an extra width in every spec.
+
 **Triggers (always add checkpoint:ui-qa after):**
 - Creating a new page or route (`/dashboard`, `/players/[id]`, etc.)
 - Building a form (login, create, edit, filter forms)

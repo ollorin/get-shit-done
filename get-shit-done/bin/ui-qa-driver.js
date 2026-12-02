@@ -57,7 +57,10 @@ const kindOf = (driver) => (isCommand(loadAdapter(driver)) ? 'command' : 'mcp');
 // Two tiers. Tier 1 "scripted": a command-kind driver that runs `command`. Tier 2 "mcp": an agent driving an MCP
 // browser. ui_qa.driver names whichever tier the project already uses; the other tier is a nested object
 // (ui_qa.mcp beside a command-kind driver, ui_qa.scripted beside an MCP one), so an existing config stays valid unedited.
-const MCP_INHERITED = ['agent', 'agent_aliases', 'lock_file', 'lock_wrappers', 'reset_patterns', 'roles', 'role_agents'];
+// The one place the screen widths default: a project's ui_qa.viewports replaces the list; the contract always carries it.
+const DEFAULT_VIEWPORTS = Object.freeze([{ name: 'phone', width: 375 }, { name: 'tablet', width: 810 }, { name: 'desktop', width: 1200 }]);
+const viewportsOf = (uiQa) => uiQa.viewports ?? DEFAULT_VIEWPORTS;
+const MCP_INHERITED = ['viewports', 'agent', 'agent_aliases', 'lock_file', 'lock_wrappers', 'reset_patterns', 'roles', 'role_agents'];
 function mcpTier(uiQa) {
   if (!isObject(uiQa) || typeof uiQa.driver !== 'string') return null;
   if (kindOf(uiQa.driver) === 'mcp') return uiQa;
@@ -72,7 +75,7 @@ function resolveTier(uiQa) {
   const { description: _description, ...base } = adapter;
   if (isCommand(adapter)) {
     if (typeof uiQa.command !== 'string' || uiQa.command.trim() === '') throw new Error(`ui_qa driver "${uiQa.driver}" is a command driver: set stack.capabilities.ui_qa.command`);
-    return { ...base, agent: adapter.agent ?? defaultAgent(), ...uiQa, kind: 'command' };
+    return { ...base, agent: adapter.agent ?? defaultAgent(), ...uiQa, viewports: viewportsOf(uiQa), kind: 'command' };
   }
   return {
     ...base,
@@ -80,6 +83,7 @@ function resolveTier(uiQa) {
     agent: defaultAgent(),
     agent_aliases: (uiQa.agent ?? defaultAgent()) === defaultAgent() ? agentAliases() : [],
     ...uiQa,
+    viewports: viewportsOf(uiQa),
     roles: roleTables(uiQa).roles,
     role_agents: roleTables(uiQa).roleAgents,
     ops: { ...adapter.ops, ...(isObject(uiQa.ops) ? uiQa.ops : {}) },

@@ -376,6 +376,15 @@ describe('command-kind driver (scripted UI-QA tier)', () => {
     assert.match(JSON.stringify(problems({ driver: 'playwright' })), /needs a non-empty command/);
   });
 
+  test('contract carries the three default viewports, and a project viewports list replaces them', () => {
+    const def = cli(project({ driver: 'bladebro' }), 'contract', '--tier', 'mcp').json.viewports;
+    assert.deepStrictEqual(def, [{ name: 'phone', width: 375 }, { name: 'tablet', width: 810 }, { name: 'desktop', width: 1200 }]);
+    const own = [{ name: 'wide', width: 1600 }];
+    assert.deepStrictEqual(cli(project({ driver: 'bladebro', viewports: own }), 'contract', '--tier', 'mcp').json.viewports, own);
+    assert.strictEqual(problems({ driver: 'bladebro', viewports: own }).length, 0);
+    assert.ok(problems({ driver: 'bladebro', viewports: [{ name: 'x', width: 0 }] }).length > 0);
+  });
+
   test('gsd-tools ui-qa contract prints kind command; apply keeps the config byte-equal', () => {
     const root = project(CASINO_MALL);
     const r = cli(root, 'contract');

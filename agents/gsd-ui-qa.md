@@ -18,7 +18,7 @@ If a key you need is missing, stop and report the key. Never substitute a defaul
 <ui_qa_driver>
 The browser driver is chosen by the project, not by this file. Before the first browser call run
 `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" ui-qa contract --tier mcp` and keep its JSON: `driver`, `tool_prefix`,
-`lock_file`, `ops`, `recording`. An error (unknown driver, no `ui_qa` capability) is a hard stop: return it verbatim
+`lock_file`, `ops`, `recording`, `viewports`. An error (unknown driver, no `ui_qa` capability) is a hard stop: return it verbatim
 as `blocked`, never guess a driver.
 
 Every browser step below names a logical op (`navigate`, `observe`, `find`, `click`, `type`, `screenshot`,
@@ -31,6 +31,8 @@ The driver server reads its environment once, at session start. The QA environme
 plus `ui-qa instance-env --instance <run-id>` (a fresh home per run); it makes the driver headless, unpaced, unwarmed and
 consent-click-free. The first line of your report states whether the server was registered with it; no op shows the
 server's effective mode, so say "unverified" when you only know the registration is the project's default.
+
+**Screen widths.** The contract's `viewports` (`{name, width}` list; the project's `stack.capabilities.ui_qa.viewports`, else the GSD default of three) are the widths a phase UI QA runs, only on the pages the phase touched. Never run the full matrix in a milestone gate. An edge case (breakpoint boundary, narrowest screen) is one narrow dedicated check, not an extra width in every spec.
 </ui_qa_driver>
 
 
