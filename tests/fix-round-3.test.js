@@ -247,16 +247,6 @@ describe('item 7: the final spend survives phase completion', () => {
   });
 });
 
-describe('item 9: an estimate of zero tokens is unmeasured', () => {
-  test('observed_history with no token ledger is unmeasured, never "sufficient by evidence"', () => {
-    const dir = project();
-    write(dir, '.planning/EXECUTION_LOG.md', '{"timestamp":"2026-01-01T00:00:00.000Z","type":"phase_complete","phase":"1"}\n');
-    const r = gsd(dir, ['resilience', 'estimate-quota', '--phases', '2']);
-    assert.strictEqual(r.json.estimated_tokens, 0, r.out);
-    assert.deepStrictEqual([r.json.source, r.json.unmeasured], ['observed_history', true]);
-  });
-});
-
 describe('item 8: run-state files do not fail git-status-clean', () => {
   const { deriveCheckSet } = require('../get-shit-done/bin/pre-pr-checks.js');
   const statusClean = (dir) => {

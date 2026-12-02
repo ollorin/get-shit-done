@@ -143,22 +143,6 @@ Initialize context tracking: `COMPLETED_CONTEXT_BLOCK = ""` (updated after each 
 
 **For each wave:**
 
-0. **Proactive usage-window check (Executor Resilience Protocol — only when configured, default OFF):**
-
-   ```bash
-   USAGE_THRESHOLD=$(node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" config get usage_pause_threshold_tokens --raw 2>/dev/null)
-   ```
-   If `USAGE_THRESHOLD` is empty/`null`: skip this check entirely — zero overhead, the default state.
-
-   Otherwise:
-   ```bash
-   USAGE=$(node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" resilience usage-window --hours 5)
-   TOTAL_TOKENS=$(node -e "console.log(JSON.parse(process.argv[1]).total_tokens)" "$USAGE")
-   ```
-   If `TOTAL_TOKENS >= USAGE_THRESHOLD`: do NOT start this wave. Write `.planning/phases/{phase_dir}/PAUSED.json` (`type: "usage_estimate"`, the `$USAGE` JSON, `resume_instruction: "retry once usage drops or the session window rolls over"`) and return `status: "paused_session_limit"` to this coordinator's own caller — same contract as the reactive death-detection path in step 5 below, just triggered before a wave that would likely die mid-flight rather than after.
-
-   This is an ESTIMATE, not a hard limit — see `@get-shit-done/references/resilience.md` for the calibration caveat before setting `resilience.usage_pause_threshold_tokens`.
-
 0.5. **Check for a prior interrupted executor run, per plan about to be spawned (Executor Resilience Protocol):**
 
    ```bash

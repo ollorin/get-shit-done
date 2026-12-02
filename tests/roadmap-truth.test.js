@@ -215,13 +215,7 @@ describe('U6 resume_state', () => {
   });
 });
 
-describe('U7 quota and doctor fallbacks', () => {
-  test('no usage file: unmeasured, never sufficient:false', () => {
-    const dir = project(ROAD);
-    const r = gsd(dir, ['resilience', 'estimate-quota', '--phases', '500']).json;
-    assert.strictEqual(r.unmeasured, true);
-    assert.strictEqual(r.sufficient, true);
-  });
+describe('U7 doctor fallbacks', () => {
   test('doctor with no manifest reports skipped', () => {
     const dir = project(ROAD);
     const home = fs.mkdtempSync(path.join(require('os').tmpdir(), 'gsd-home-'));

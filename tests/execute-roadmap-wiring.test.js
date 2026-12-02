@@ -138,8 +138,7 @@ describe('P1 execute-roadmap is a loop over roadmap next and roadmap record', ()
     assert.match(ROADMAP, /gsd\/roadmap-\{YYYYMMDD\}/);
   });
 
-  test('quota and skew fallbacks: unmeasured proceeds, no_manifest is skipped, watchdogs probe', () => {
-    assert.match(ROADMAP, /quota_preflight_unmeasured/);
+  test('skew fallbacks: no_manifest is skipped, watchdogs probe', () => {
     assert.match(ROADMAP, /`no_manifest` means GSD is not installed here/);
     assert.match(ROADMAP, /watchdogs_unavailable/);
     const w = read('get-shit-done/references/watchdogs.md');

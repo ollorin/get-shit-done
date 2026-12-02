@@ -45,7 +45,7 @@ Purpose: a continuation agent respawned after this executor dies (with no clean 
 
 ### PAUSED.json
 
-Written by the **coordinator** (`workflows/execute-phase.md`), not the executor, when an executor death or a proactive usage-window check indicates the account's session limit is (or is about to be) hit. Distinct `type` values distinguish why it was written:
+Written by the **coordinator** (`workflows/execute-phase.md`), not the executor, when an executor death indicates the account's session limit is hit.
 
 ```json
 {
@@ -58,9 +58,7 @@ Written by the **coordinator** (`workflows/execute-phase.md`), not the executor,
 }
 ```
 
-`type` is one of:
-- `"session_limit"` — a reactive death detection found a session/usage/quota/rate-limit death message with a parseable reset time.
-- `"usage_estimate"` — a proactive `resilience usage-window` check (see below) found accumulated usage over the configured threshold BEFORE spawning a wave, and paused preemptively rather than starting work likely to die mid-flight. In this case `task_checkpoint` is replaced by the usage-window JSON that triggered the pause, and `reset_time_iso` may be absent (session-window boundaries aren't precisely knowable from transcript scanning alone).
+`type` is `"session_limit"` — a reactive death detection found a session/usage/quota/rate-limit death message with a parseable reset time.
 
 ---
 
@@ -111,42 +109,6 @@ The wait-vs-bubble-up split (30 minutes) exists because a coordinator sleeping f
 
 ---
 
-## Usage Estimator (`resilience usage-window`)
-
-```bash
-node gsd-tools.js resilience usage-window [--hours 5]
-```
-
-Scans every `~/.claude/projects/{slug}/*.jsonl` transcript file (not just the current project) for message entries with a `timestamp` inside the trailing N-hour window, and sums their `message.usage` fields (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`). Returns:
-
-```json
-{
-  "window_hours": 5,
-  "total_tokens": 111999182,
-  "input_tokens": 169915,
-  "output_tokens": 472927,
-  "cache_creation_tokens": 9267646,
-  "cache_read_tokens": 102088694,
-  "by_model_family": { "opus": 63026594, "sonnet": 0, "haiku": 0, "fable": 48972588 },
-  "messages_count": 357
-}
-```
-
-### Wiring into `execute-phase.md`
-
-Before spawning each wave, the coordinator reads `resilience.usage_pause_threshold_tokens` from config (`node gsd-tools.js config get usage_pause_threshold_tokens`). **Default is `null` (off) — zero behavior change unless a project explicitly opts in.** When set and `total_tokens >= threshold`: write PAUSED.json (`type: "usage_estimate"`) and return `status: "paused_session_limit"` instead of starting a wave likely to die mid-flight.
-
-### Calibration caveat — read before enabling
-
-This is an **estimate**, not an authoritative quota figure:
-
-- It sums transcript-reported `usage` blocks across ALL projects sharing this machine's `~/.claude/projects/`, not just this one — a busy unrelated project inflates the number.
-- Transcript `usage` is per-API-call and may include retried/superseded calls.
-- It has no visibility into the account's actual rolling session-limit window boundary — a 5-hour lookback is a proxy, not the real window.
-- There is no built-in default threshold. A project must measure its own account's real ceiling and set `resilience.usage_pause_threshold_tokens` with a safety margin below it. Leave it unset until you've done that measurement.
-
----
-
 ## Config
 
 `.planning/config.json`:
@@ -154,13 +116,12 @@ This is an **estimate**, not an authoritative quota figure:
 ```json
 {
   "resilience": {
-    "staleness_threshold_minutes": 30,
-    "usage_pause_threshold_tokens": null
+    "staleness_threshold_minutes": 30
   }
 }
 ```
 
-Both keys are read via `loadConfig()` in `gsd-tools.js` with the same "top-level key or nested `resilience.*` section" fallback used throughout the config system — `node gsd-tools.js config get staleness_threshold_minutes` / `config get usage_pause_threshold_tokens`.
+The key is read via `loadConfig()` in `gsd-tools.js` with the same "top-level key or nested `resilience.*` section" fallback used throughout the config system — `node gsd-tools.js config get staleness_threshold_minutes`.
 
 ---
 

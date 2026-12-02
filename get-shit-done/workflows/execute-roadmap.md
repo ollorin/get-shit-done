@@ -65,44 +65,6 @@ Roadmap execution commits many changes; running on the base branch risks polluti
 If `BRANCHING_STRATEGY` is `milestone` and the run is not on the base branch, say which branch is in use.
 </step>
 
-<step name="preflight_quota_estimate">
-Estimate whether the quota budget plausibly covers the remaining phases. Read-only; never reads the quota file directly.
-
-**1. Remaining phases** are the on-disk truth the init already computed: `REMAINING_PHASES = len(next_executable) + len(blocked_phases)`.
-
-**2. Run the estimate:**
-```bash
-QUOTA_ESTIMATE=$(node ~/.claude/get-shit-done/bin/gsd-tools.js resilience estimate-quota --phases ${REMAINING_PHASES})
-SUFFICIENT=$(node -e "console.log(JSON.parse(process.argv[1]).sufficient)" "$QUOTA_ESTIMATE")
-ESTIMATED_TOKENS=$(node -e "console.log(JSON.parse(process.argv[1]).estimated_tokens)" "$QUOTA_ESTIMATE")
-REMAINING_BUDGET=$(node -e "console.log(JSON.parse(process.argv[1]).remaining_budget)" "$QUOTA_ESTIMATE")
-QUOTA_SOURCE=$(node -e "console.log(JSON.parse(process.argv[1]).source)" "$QUOTA_ESTIMATE")
-UNMEASURED=$(node -e "console.log(JSON.parse(process.argv[1]).unmeasured === true)" "$QUOTA_ESTIMATE")
-```
-
-**3. `UNMEASURED` is `true`** (no `.planning/quota/session-usage.json`, so the figures are a conservative default and not evidence): log and proceed, whatever else the estimate says.
-```bash
-node ~/.claude/get-shit-done/bin/gsd-tools.js execution-log event \
-  --type quota_preflight_unmeasured \
-  --data '{"remaining_phases": '"${REMAINING_PHASES}"', "source": "'"${QUOTA_SOURCE}"'"}'
-```
-
-**4. Measured and `SUFFICIENT` is `false`:** log loudly; this is a deliberate pause point, not a hard block.
-```bash
-node ~/.claude/get-shit-done/bin/gsd-tools.js execution-log event \
-  --type quota_preflight_insufficient \
-  --data '{"remaining_phases": '"${REMAINING_PHASES}"', "estimated_tokens": '"${ESTIMATED_TOKENS}"', "remaining_budget": '"${REMAINING_BUDGET}"', "source": "'"${QUOTA_SOURCE}"'"}'
-```
-Auto (auto_mode, references/auto-mode.md K1): proceed after the log above. Interactively, add to the confirm prompt: `Quota estimate: ~{ESTIMATED_TOKENS} tokens needed for {REMAINING_PHASES} phases, ~{REMAINING_BUDGET} remain (source: {QUOTA_SOURCE}). Type "yes" to proceed anyway, "wait" to pause until quota resets, or "stop" to cancel.`
-
-**5. Measured and `SUFFICIENT` is `true`:** proceed silently and log for the analytics trail:
-```bash
-node ~/.claude/get-shit-done/bin/gsd-tools.js execution-log event \
-  --type quota_preflight_ok \
-  --data '{"remaining_phases": '"${REMAINING_PHASES}"', "estimated_tokens": '"${ESTIMATED_TOKENS}"', "remaining_budget": '"${REMAINING_BUDGET}"'}'
-```
-</step>
-
 <step name="preflight_skew_check">
 Self-referential staleness check, meaningful only when this orchestrator runs from a GSD source checkout. Read-only and non-blocking.
 
