@@ -564,6 +564,13 @@
       "guarded": false
     },
     {
+      "src": "scripts/run-selected-specs.mjs",
+      "dest": "scripts/run-selected-specs.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
       "src": "scripts/no-stack-gates.mjs",
       "dest": "scripts/no-stack-gates.mjs",
       "kind": "whole",

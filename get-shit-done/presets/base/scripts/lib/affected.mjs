@@ -1,5 +1,5 @@
-// Shared selector behind scripts/affected-specs.mjs and scripts/affected-tests.mjs.
-// selectAffected is pure: changed paths + every candidate file + one selector config in, a result value out.
+// Shared selector behind scripts/affected-specs.mjs, scripts/affected-tests.mjs and scripts/run-selected-specs.mjs.
+// selectAffected is pure: changed paths + every candidate file + one selector config (+ an import graph) in, a result value out.
 // The config (.planning/config.json, stack.affected.specs / stack.affected.tests) is the project's:
 //   file_pattern  regex: which tracked files are candidates (specs or tests)
 //   always_run    paths always selected
@@ -7,6 +7,13 @@
 //   ignore        regexes: a changed path matching one affects no test (docs, planning files): never unmapped
 //   map           [{ match: regex, files: [path templates, $1..$9 from the match], buckets: [names] }]: a changed path
 //                 selects the files and the buckets (either list may be empty, not both); a bucket name is only printed
+//   bucket_files  optional { bucket: regex }: a selected bucket also selects every candidate the regex matches; when set,
+//                 every bucket the map names needs an entry
+//   derive        optional { sources: regex, routes: regex ($1 = the route of a page file), aliases: { prefix: dir } }:
+//                 the imports of the source files are read; fallback and map then apply to each changed path AND every
+//                 file that imports it (transitively; a map entry matching the path itself skips its importers' entries),
+//                 a candidate in that set is selected, and a page file in that set selects each candidate whose text (or
+//                 the text of a file it imports) names the page's route
 // A changed candidate selects itself. Failures are { ok: false, error } values; nothing here throws.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -15,6 +22,7 @@ import path from 'node:path';
 const fail = (error) => ({ ok: false, error });
 const done = (value) => ({ ok: true, value });
 const isStrings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string');
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 // A bucket name reaches a shell as --bucket=<name>: a positive rule, no separators or metacharacters.
 const BUCKET_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const isEntry = (m) => {
@@ -34,8 +42,33 @@ function compileAll(sources, what) {
   return bad ?? done(results.map((r) => r.value));
 }
 
+function parseBucketFiles(raw, key, map) {
+  if (raw === undefined) return done(null);
+  if (!isPlainObject(raw)) return fail(`${key}.bucket_files must be an object of bucket name to regex`);
+  const names = Object.keys(raw);
+  if (!names.every((n) => BUCKET_RE.test(n))) return fail(`${key}.bucket_files names must match ${BUCKET_RE.source}`);
+  const compiled = compileAll(names.map((n) => raw[n]), `${key}.bucket_files`);
+  if (!compiled.ok) return compiled;
+  const missing = map.flatMap((m) => m.buckets ?? []).find((b) => !Object.hasOwn(raw, b));
+  if (missing !== undefined) return fail(`${key}.map bucket ${missing} has no ${key}.bucket_files entry`);
+  return done(new Map(names.map((n, i) => [n, compiled.value[i]])));
+}
+
+function parseDerive(raw, key) {
+  if (raw === undefined) return done(null);
+  if (!isPlainObject(raw)) return fail(`${key}.derive must be an object`);
+  const { sources, routes, aliases = {} } = raw;
+  if (!isPlainObject(aliases) || !Object.values(aliases).every((d) => typeof d === 'string')) {
+    return fail(`${key}.derive.aliases must map import prefixes to directories`);
+  }
+  const s = compile(sources, `${key}.derive.sources`);
+  const r = compile(routes, `${key}.derive.routes`);
+  const bad = [s, r].find((x) => !x.ok);
+  return bad ?? done({ sources: s.value, routes: r.value, aliases: Object.entries(aliases) });
+}
+
 export function parseSelectorConfig(raw, key) {
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return fail(`${key} is not configured`);
+  if (!isPlainObject(raw)) return fail(`${key} is not configured`);
   const { file_pattern: pattern, always_run: always = [], fallback = [], ignore = [], map = [] } = raw;
   if (!isStrings(always) || !isStrings(fallback) || !isStrings(ignore)) {
     return fail(`${key}.always_run, ${key}.fallback and ${key}.ignore must be arrays of strings`);
@@ -50,7 +83,9 @@ export function parseSelectorConfig(raw, key) {
   const fallbackRes = compileAll(fallback, `${key}.fallback`);
   const ignoreRes = compileAll(ignore, `${key}.ignore`);
   const mapRes = compileAll(map.map((m) => m.match), `${key}.map.match`);
-  const bad = [filePattern, fallbackRes, ignoreRes, mapRes].find((r) => !r.ok);
+  const bucketFiles = parseBucketFiles(raw.bucket_files, key, map);
+  const derive = parseDerive(raw.derive, key);
+  const bad = [filePattern, fallbackRes, ignoreRes, mapRes, bucketFiles, derive].find((r) => !r.ok);
   if (bad) return bad;
   return done({
     filePattern: filePattern.value,
@@ -58,6 +93,8 @@ export function parseSelectorConfig(raw, key) {
     fallback: fallbackRes.value,
     ignore: ignoreRes.value,
     map: map.map((m, i) => ({ re: mapRes.value[i], files: m.files ?? [], buckets: m.buckets ?? [] })),
+    bucketFiles: bucketFiles.value,
+    derive: derive.value,
   });
 }
 
@@ -66,22 +103,131 @@ export function parseSelectorConfig(raw, key) {
 const expand = (template, match) => template.replace(/\$(\d)/g, (_, i) => match[Number(i)] ?? '');
 const unique = (list) => [...new Set(list)].sort();
 
-// full: true marks a diff the map does not cover (a fallback or unmapped path); the files are still only the
-// always-run, changed and mapped ones: regression outside them is left to the milestone's full pre-PR gate.
-export function selectAffected({ changed, all, config }) {
+// Static, side-effect and dynamic imports and re-exports. A false edge (the words in a string) only widens a selection.
+const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"]([^'"\n]+)['"]/g;
+const SUFFIXES = ['', '.ts', '.tsx', '.mts', '.js', '.mjs', '.jsx', '.astro', '/index.ts', '/index.tsx', '/index.js', '/index.mjs', '/index.astro'];
+
+function resolveImport(from, specifier, aliases, files) {
+  const alias = aliases.find(([prefix]) => specifier.startsWith(prefix));
+  const relative = specifier.startsWith('./') || specifier.startsWith('../');
+  if (!alias && !relative) return null;
+  const target = alias ? alias[1] + specifier.slice(alias[0].length) : path.posix.join(path.posix.dirname(from), specifier);
+  const stem = target.replace(/\.(m?js|jsx)$/, '');
+  return [...SUFFIXES.map((s) => target + s), ...SUFFIXES.map((s) => stem + s)].find((f) => files.has(f)) ?? null;
+}
+
+// texts: Map of graphed file to its text; files: every path in the tree. Returns a Map of file to the files it imports.
+export function importGraph(texts, files, aliases) {
+  return new Map([...texts].map(([f, text]) => [
+    f,
+    unique([...text.matchAll(IMPORT_RE)].map((m) => resolveImport(f, m[1], aliases, files)).filter((d) => d !== null)),
+  ]));
+}
+
+// Every file reachable from start along edges, entering only files enter() accepts (start always).
+function closure(start, edges, enter = () => true) {
+  const seen = new Set([start]);
+  const queue = [start];
+  while (queue.length > 0) {
+    for (const next of edges.get(queue.shift()) ?? []) {
+      if (!seen.has(next) && enter(next)) { seen.add(next); queue.push(next); } // style-gate:ignore the walk's own local set and queue
+    }
+  }
+  return [...seen];
+}
+
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// The route up to its first dynamic segment; "" (a root page) names no route a text search can tell apart.
+const routePrefix = (route) => {
+  const segments = route.split('/');
+  const dynamic = segments.findIndex((s) => s.includes('['));
+  return (dynamic < 0 ? segments : segments.slice(0, dynamic)).join('/').replace(/\/+$/, '');
+};
+
+// The route search reads a spec and the helpers beside it (its directory tree) that it imports, never through a harness
+// (fallback) file such as a page registry or an application file (one a page imports, such as a table of route constants):
+// those, like a seed script's constants, name routes the spec does not visit, and one changed page would select every
+// spec that imports them.
+function deriver(graph, known, derive, harness) {
+  const reverse = new Map();
+  for (const [file, deps] of graph.deps) {
+    for (const d of deps) reverse.set(d, [...(reverse.get(d) ?? []), file]); // style-gate:ignore the function's own local index
+  }
+  const app = new Set([...graph.deps.keys()].filter((f) => derive.routes.test(f)).flatMap((page) => closure(page, graph.deps)));
+  const besideSpec = (c) => (f) => f.startsWith(`${path.posix.dirname(c)}/`) && !harness(f) && !app.has(f);
+  const reachText = new Map([...known].map((c) => [c, closure(c, graph.deps, besideSpec(c)).map((f) => graph.texts.get(f) ?? '').join('\n')]));
+  const routeSpecs = (files) => {
+    const prefixes = unique(files.map((f) => derive.routes.exec(f)?.[1]).filter((r) => r !== undefined).map(routePrefix).filter((p) => p !== ''));
+    const res = prefixes.map((p) => new RegExp(`/${escapeRe(p)}(?![\\w-])`));
+    return res.length === 0 ? [] : [...known].filter((c) => res.some((re) => re.test(reachText.get(c))));
+  };
+  return { reach: (p) => closure(p, reverse), routeSpecs };
+}
+
+const NO_DERIVE = { reach: (p) => [p], routeSpecs: () => [] };
+
+// full: true marks a diff the rules do not cover (a fallback or unmapped path); files still holds only the selected ones
+// and the consumer decides what full means for it (scripts/run-selected-specs.mjs runs every spec).
+// A changed non-candidate, non-ignored path with nothing selected beyond always_run is an error value, never a pass.
+export function selectAffected({ changed, all, config, graph = null }) {
   const known = new Set(all.filter((f) => config.filePattern.test(f)));
+  const harness = (f) => config.fallback.some((re) => re.test(f));
+  const derived = graph && config.derive ? deriver(graph, known, config.derive, harness) : NO_DERIVE;
   const mappedFor = (p) => config.map.flatMap((m) => {
     const match = m.re.exec(p);
     return match ? m.files.map((t) => expand(t, match)).filter((f) => known.has(f)) : [];
   });
   const bucketsFor = (p) => config.map.flatMap((m) => (m.re.test(p) ? m.buckets : []));
-  const files = unique([...config.always, ...changed.filter((p) => known.has(p)), ...changed.flatMap(mappedFor)]);
-  const buckets = unique(changed.flatMap(bucketsFor));
-  const fallbackHit = changed.find((p) => config.fallback.some((re) => re.test(p)));
-  if (fallbackHit !== undefined) return { full: true, files, buckets, reason: `fallback path ${fallbackHit}` };
-  const unmapped = changed.find((p) => !config.ignore.some((re) => re.test(p)) && !config.filePattern.test(p) && mappedFor(p).length === 0 && bucketsFor(p).length === 0);
-  if (unmapped !== undefined) return { full: true, files, buckets, reason: `unmapped path ${unmapped}` };
-  return { full: false, files, buckets, reason: changed.length === 0 ? 'no changes: always-run set' : 'changed paths mapped' };
+  // A map entry that matches the changed path itself is the specific rule: the map entries of its importers are skipped.
+  const placed = changed.map((p) => {
+    const reach = derived.reach(p);
+    const mapped = config.map.some((m) => m.re.test(p)) ? [p] : reach;
+    return {
+      path: p,
+      files: unique([...reach.filter((q) => known.has(q)), ...mapped.flatMap(mappedFor), ...derived.routeSpecs(reach)]),
+      buckets: unique(mapped.flatMap(bucketsFor)),
+      fallback: reach.find(harness),
+    };
+  });
+  const buckets = unique(placed.flatMap((x) => x.buckets));
+  const bucketFiles = config.bucketFiles ? [...known].filter((f) => buckets.some((b) => config.bucketFiles.get(b).test(f))) : [];
+  const fromChanges = unique([...placed.flatMap((x) => x.files), ...bucketFiles]);
+  const files = unique([...config.always, ...fromChanges]);
+  const fallbackHit = placed.find((x) => x.fallback !== undefined);
+  if (fallbackHit) {
+    const via = fallbackHit.fallback === fallbackHit.path ? '' : ` (imported by ${fallbackHit.fallback})`;
+    return done({ full: true, files, buckets, reason: `fallback path ${fallbackHit.path}${via}` });
+  }
+  const isSource = (p) => !config.ignore.some((re) => re.test(p)) && !config.filePattern.test(p);
+  const unmapped = placed.find((x) => isSource(x.path) && x.files.length === 0 && x.buckets.length === 0);
+  if (unmapped) return done({ full: true, files, buckets, reason: `unmapped path ${unmapped.path}` });
+  const namedOnly = buckets.filter((b) => !config.bucketFiles?.has(b));
+  if (changed.some(isSource) && fromChanges.length === 0 && namedOnly.length === 0) {
+    return fail(`empty selection: changed source paths select nothing beyond always_run (buckets: ${buckets.join(', ')})`);
+  }
+  return done({ full: false, files, buckets, reason: changed.length === 0 ? 'no changes: always-run set' : 'changed paths mapped' });
+}
+
+// The review record of a selection (scripts/run-selected-specs.mjs): one "base: <ref>" line, one "review: ok" or
+// "review: add" line, and with "add" one or more "add: <candidate> # <reason>" lines. Other lines are free text.
+export function parseSelectionRecord(text) {
+  const lines = text.split('\n').map((l) => l.trim());
+  const values = (tag) => lines.filter((l) => l.startsWith(`${tag}:`)).map((l) => l.slice(tag.length + 1).trim());
+  const [bases, reviews] = [values('base'), values('review')];
+  if (bases.length !== 1 || !/^[^\s-][^\s]*$/.test(bases[0])) return fail('the record needs exactly one "base: <ref>" line');
+  if (reviews.length !== 1 || !['ok', 'add'].includes(reviews[0])) return fail('the record needs exactly one "review: ok" or "review: add" line');
+  const adds = values('add').map((v) => /^(\S+)\s+#\s*(\S.*)$/.exec(v));
+  if (adds.some((m) => m === null)) return fail('every "add:" line needs "<candidate> # <reason>"');
+  if ((reviews[0] === 'add') !== (adds.length > 0)) return fail('"review: add" needs add lines and "review: ok" allows none');
+  return done({ base: bases[0], additions: adds.map((m) => ({ file: m[1], reason: m[2] })) });
+}
+
+// What runs: on full every candidate (the command gets no file arguments), else the selection plus the review's additions.
+export function planRun({ selection, candidates, additions }) {
+  const unknown = additions.find((a) => !candidates.includes(a.file));
+  if (unknown) return fail(`review addition ${JSON.stringify(unknown.file)} is not a known candidate`);
+  const run = selection.full ? candidates : unique([...selection.files, ...additions.map((a) => a.file)]);
+  return done({ run, notRun: candidates.filter((c) => !run.includes(c)), args: selection.full ? [] : run });
 }
 
 // A large repository lists more than Node's 1 MiB spawnSync default (ENOBUFS would fail every run closed).
@@ -110,7 +256,19 @@ function checkAlwaysRun(always, known) {
   return bad === undefined ? done(always) : fail(`always_run entry ${JSON.stringify(bad)} is not a known candidate file`);
 }
 
-// Edge: git and the config file are read here, the result is printed as one JSON line.
+// A file deleted in the working tree has no text and so no imports of its own.
+const readText = (cwd, f) => {
+  try { return fs.readFileSync(path.join(cwd, f), 'utf8'); } catch { return null; }
+};
+
+function readGraph(cwd, all, config) {
+  if (!config.derive) return null;
+  const graphed = all.filter((f) => config.derive.sources.test(f) || config.filePattern.test(f));
+  const texts = new Map(graphed.map((f) => [f, readText(cwd, f)]).filter(([, t]) => t !== null));
+  return { texts, deps: importGraph(texts, new Set(all), config.derive.aliases) };
+}
+
+// Edge: git, the config file and (with derive) the graphed sources are read here. The value is { selection, candidates }.
 // base is required: the diff runs from merge-base(base, HEAD) to the working tree (committed, staged, unstaged, untracked).
 export function runAffected(key, base) {
   if (typeof base !== 'string' || base === '') return fail('a base ref argument is required');
@@ -131,9 +289,12 @@ export function runAffected(key, base) {
   const failed = [diff, untracked, tracked].find((r) => !r.ok);
   if (failed) return failed;
   const all = [...tracked.value, ...untracked.value];
-  const always = checkAlwaysRun(config.value.always, new Set(all.filter((f) => config.value.filePattern.test(f))));
+  const candidates = unique(all.filter((f) => config.value.filePattern.test(f)));
+  const always = checkAlwaysRun(config.value.always, new Set(candidates));
   if (!always.ok) return always;
-  return done(selectAffected({ changed: [...diff.value, ...untracked.value], all, config: config.value }));
+  const changed = [...diff.value, ...untracked.value];
+  const selection = selectAffected({ changed, all, config: config.value, graph: readGraph(cwd, all, config.value) });
+  return selection.ok ? done({ selection: selection.value, candidates }) : selection;
 }
 
 export function main(key, argv) {
@@ -142,6 +303,6 @@ export function main(key, argv) {
     process.stderr.write(`affected-${key}: ${result.error}\n`);
     return 2;
   }
-  process.stdout.write(`${JSON.stringify(result.value)}\n`);
+  process.stdout.write(`${JSON.stringify(result.value.selection)}\n`);
   return 0;
 }

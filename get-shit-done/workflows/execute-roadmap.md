@@ -334,7 +334,7 @@ Reached when `roadmap next` returns `integration_gate`, `pr` or `done`.
 ```bash
 GATE_RESULT=$(node ~/.claude/get-shit-done/bin/gsd-tools.js gate pre-pr)
 ```
-Parse the JSON. If `action_required` is true: run EVERY check listed in `checks`; each must exit 0; run the full suite ONCE and it must be green (the milestone PR's full `stack.commands.pre_pr_gate` run on the final tree, mandatory even when phases ran affected-only gates; see gsd-test-protocol.md `test_cost_rule`). Then mark the gate:
+Parse the JSON. If `action_required` is true: run EVERY check listed in `checks`; each must exit 0; run the full suite ONCE and it must be green (the milestone PR's full `stack.commands.pre_pr_gate` run on the final tree, mandatory even when phases ran affected-only gates; see gsd-test-protocol.md `test_cost_rule`). When `stack.affected.specs` is set, first: every phase of the milestone has a `captures/ui-selection.txt` whose `run-selected-specs.mjs` run is green in its `captures/gates.txt` (a missing or red one stops here); then write the milestone record the UI QA gate's `run` names (`base: <base_branch>`, `node scripts/affected-specs.mjs <base_branch>` output, `git diff --stat <base_branch>`) and dispatch its one review as in `execute-phase.md` `mechanical_gates`; the gate's UI stage runs that selection, not every spec. Then mark the gate:
 ```bash
 node ~/.claude/get-shit-done/bin/gsd-tools.js gate pre-pr --mark-passed
 ```

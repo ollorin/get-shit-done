@@ -32,7 +32,7 @@
   {
     "file": ".planning/gsd-project-manifest.json",
     "class": "docker",
-    "lines": [561, 562, 563, 564, 565, 566, 567, 605, 608, 609],
+    "lines": [566, 567, 568, 569, 570, 571, 572, 610, 613, 614],
     "reason": "engine manifest copy of the same docker deny and ask rows as .claude/settings.json"
   },
   {

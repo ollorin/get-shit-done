@@ -20,7 +20,7 @@ const gate = (id, run, why, requires, stackFree = false) => entry({
 });
 
 const STACK_DEFAULTS = Object.freeze({
-  'stack.affected.specs': entry({ default: null, severity: 'info', scope: RUNNER, why: 'selector config of scripts/affected-specs.mjs: file_pattern, always_run, fallback, map (files and/or buckets)' }),
+  'stack.affected.specs': entry({ default: null, severity: 'info', scope: RUNNER, why: 'selector config of scripts/affected-specs.mjs and scripts/run-selected-specs.mjs: file_pattern, always_run, fallback, ignore, map (files and/or buckets), bucket_files, derive (import graph and page routes)' }),
   'stack.affected.tests': entry({ default: null, severity: 'info', scope: RUNNER, why: 'selector config of scripts/affected-tests.mjs: file_pattern, always_run, fallback, map (files and/or buckets)' }),
   'stack.commands.test_file': entry({ default: null, severity: 'error', scope: RUNNER, why: 'runs one test file; must contain {file}' }),
   'stack.commands.test_all': entry({ default: null, severity: 'error', scope: RUNNER, why: 'the full suite the pre-PR gate runs once' }),

@@ -28,11 +28,18 @@ const TESTS = {
 const ALL_SPECS = ['e2e/smoke.spec.ts', 'e2e/cart.spec.ts', 'e2e/login.spec.ts', 'e2e/helpers/x.ts'];
 const ALL_TESTS = ['tests/scan-sources.test.ts', 'tests/db/cycle.test.ts', 'tests/unit/a.test.ts', 'tests/unit/scan-b.test.ts'];
 
-async function select(raw, all, changed) {
-  const { parseSelectorConfig, selectAffected } = await load();
+async function selectResult(raw, all, changed, texts = null) {
+  const { parseSelectorConfig, selectAffected, importGraph } = await load();
   const config = parseSelectorConfig(raw, 'k');
   assert.ok(config.ok, config.error);
-  return selectAffected({ changed, all, config: config.value });
+  const graph = texts && { texts, deps: importGraph(texts, new Set(all), config.value.derive.aliases) };
+  return selectAffected({ changed, all, config: config.value, graph });
+}
+
+async function select(raw, all, changed, texts = null) {
+  const r = await selectResult(raw, all, changed, texts);
+  assert.ok(r.ok, r.error);
+  return r.value;
 }
 
 describe('affected-specs selection', () => {
@@ -66,6 +73,120 @@ describe('affected-specs selection', () => {
       const r = await select(SPECS, ALL_SPECS, ['app/cart/page.tsx', p]);
       assert.strictEqual(r.full, true, p);
       assert.deepStrictEqual(r.files, ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts']);
+    }
+  });
+});
+
+describe('derived spec selection, widening buckets and the empty-selection error', () => {
+  const UI = {
+    file_pattern: '^e2e/.*\\.spec\\.ts$',
+    always_run: ['e2e/smoke.spec.ts'],
+    fallback: ['^e2e/global-setup\\.ts$'],
+    map: [{ match: '^src/middleware\\.ts$', buckets: ['admin', 'shop'] }, { match: '^db/', buckets: ['ghost'] }],
+    bucket_files: { admin: '^e2e/admin-', shop: '^e2e/(cart|login)\\.spec\\.ts$', ghost: '^e2e/none-' },
+    derive: { sources: '^(src|e2e)/', routes: '^src/pages/(.+?)(?:/index)?\\.astro$', aliases: { '@/': 'src/' } },
+  };
+  const FILES = {
+    'src/pages/cart/index.astro': 'import Basket from "../../components/Basket.astro";',
+    'src/pages/admin/staff/index.astro': 'import { grid } from "@/lib/grid";',
+    'src/components/Basket.astro': 'import { price } from "../lib/price";',
+    'src/lib/price.ts': 'export const price = 1;',
+    'src/lib/grid.ts': 'export const grid = 1;',
+    'src/lib/dead.ts': 'export const dead = 1;',
+    'src/middleware.ts': 'import { session } from "./lib/session";',
+    'src/lib/session.ts': 'export const session = 1;',
+    'e2e/cart.spec.ts': 'import { go } from "./helpers/nav"; test("cart", () => go("/en/cart/"));',
+    'e2e/login.spec.ts': 'test("login", () => page.goto("/en/login/"));',
+    'e2e/admin-staff.spec.ts': 'test("staff", () => page.goto("/admin/staff"));',
+    'e2e/admin-media.spec.ts': 'test("media", () => page.goto("/admin/staff-media"));',
+    'e2e/smoke.spec.ts': 'import "./global-setup";',
+    'e2e/helpers/nav.ts': 'export const go = () => 1;',
+    'e2e/global-setup.ts': 'export default 1;',
+  };
+  const ALL = Object.keys(FILES);
+  const TEXTS = new Map(Object.entries(FILES));
+  const ui = (changed) => select(UI, ALL, changed, TEXTS);
+
+  test('a changed component selects the spec that names the route of a page importing it; an alias import is followed', async () => {
+    assert.deepStrictEqual((await ui(['src/lib/price.ts'])).files, ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts']);
+    const staff = await ui(['src/lib/grid.ts']);
+    assert.deepStrictEqual(staff.files, ['e2e/admin-staff.spec.ts', 'e2e/smoke.spec.ts'], '/admin/staff-media is another route');
+    assert.strictEqual(staff.full, false);
+  });
+
+  test('a route named only in an imported harness file selects no spec', async () => {
+    const texts = new Map([...TEXTS, ['e2e/login.spec.ts', 'import "./registry";'], ['e2e/registry.ts', 'import "./helpers/admin-nav"; export const PAGES = ["/admin/staff"];'], ['e2e/helpers/admin-nav.ts', 'go("/admin/staff")']]);
+    const r = await select({ ...UI, fallback: ['^e2e/registry\\.ts$'] }, [...ALL, 'e2e/registry.ts', 'e2e/helpers/admin-nav.ts'], ['src/lib/grid.ts'], texts);
+    assert.deepStrictEqual(r.files, ['e2e/admin-staff.spec.ts', 'e2e/smoke.spec.ts']);
+  });
+
+  test('a route named only in an application file the spec imports selects no spec', async () => {
+    const texts = new Map([...TEXTS, ['src/lib/paths.ts', 'export const P = "/admin/staff";'], ['src/pages/cart/index.astro', 'import "../../components/Basket.astro"; import "../../lib/paths";'], ['e2e/login.spec.ts', 'import "../src/lib/paths";']]);
+    const r = await select(UI, [...ALL, 'src/lib/paths.ts'], ['src/lib/grid.ts'], texts);
+    assert.deepStrictEqual(r.files, ['e2e/admin-staff.spec.ts', 'e2e/smoke.spec.ts']);
+    const outside = new Map([...TEXTS, ['tools/seed.mjs', 'const INVITE = "/admin/staff";'], ['e2e/login.spec.ts', 'import "../tools/seed.mjs";']]);
+    const viaSeed = await select({ ...UI, derive: { ...UI.derive, sources: '^(src|e2e|tools)/' } }, [...ALL, 'tools/seed.mjs'], ['src/lib/grid.ts'], outside);
+    assert.deepStrictEqual(viaSeed.files, ['e2e/admin-staff.spec.ts', 'e2e/smoke.spec.ts'], 'a file outside the spec directory is not read');
+  });
+
+  test('a changed helper selects every spec that imports it', async () => {
+    assert.deepStrictEqual((await ui(['e2e/helpers/nav.ts'])).files, ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts']);
+  });
+
+  test('a path no spec reaches widens to its named buckets through an importer; one reached by nothing is full', async () => {
+    const r = await ui(['src/lib/session.ts']);
+    assert.strictEqual(r.full, false);
+    assert.deepStrictEqual(r.buckets, ['admin', 'shop']);
+    assert.deepStrictEqual(r.files, ['e2e/admin-media.spec.ts', 'e2e/admin-staff.spec.ts', 'e2e/cart.spec.ts', 'e2e/login.spec.ts', 'e2e/smoke.spec.ts']);
+    const UI3 = { ...UI, map: [...UI.map, { match: '^src/lib/session\\.ts$', buckets: ['admin'] }] };
+    assert.deepStrictEqual((await select(UI3, ALL, ['src/lib/session.ts'], TEXTS)).buckets, ['admin'], 'its own entry beats the importer entry');
+    const dead = await ui(['src/lib/dead.ts']);
+    assert.strictEqual(dead.full, true);
+    assert.strictEqual(dead.reason, 'unmapped path src/lib/dead.ts');
+  });
+
+  test('a harness change, or a file the harness imports, is full', async () => {
+    assert.strictEqual((await ui(['e2e/global-setup.ts'])).full, true);
+    const UI2 = { ...UI, fallback: ['^src/pages/cart/'] };
+    const r = await select(UI2, ALL, ['src/lib/price.ts'], TEXTS);
+    assert.strictEqual(r.full, true);
+    assert.strictEqual(r.reason, 'fallback path src/lib/price.ts (imported by src/pages/cart/index.astro)');
+  });
+
+  test('a source change whose buckets match no spec is an error value, not a pass', async () => {
+    const r = await selectResult(UI, ALL, ['db/m.sql'], TEXTS);
+    assert.strictEqual(r.ok, false);
+    assert.match(r.error, /^empty selection/);
+    assert.ok((await selectResult(UI, ALL, ['e2e/gone.spec.ts'], TEXTS)).ok, 'a deleted spec alone is no source change');
+  });
+
+  test('a map bucket without a bucket_files entry, and a malformed derive block, are config errors', async () => {
+    const { parseSelectorConfig } = await load();
+    assert.match(parseSelectorConfig({ ...UI, bucket_files: { admin: 'x' } }, 'k').error, /bucket shop has no k\.bucket_files entry/);
+    assert.strictEqual(parseSelectorConfig({ ...UI, derive: { sources: '(', routes: 'x' } }, 'k').ok, false);
+    assert.strictEqual(parseSelectorConfig({ ...UI, derive: { sources: 'x', routes: 'x', aliases: { '@/': 1 } } }, 'k').ok, false);
+  });
+});
+
+describe('selection record and run plan', () => {
+  const CANDIDATES = ['e2e/a.spec.ts', 'e2e/b.spec.ts', 'e2e/c.spec.ts'];
+  const SELECTION = { full: false, files: ['e2e/a.spec.ts'], buckets: [], reason: 'changed paths mapped' };
+
+  test('the review only adds; NOT RUN lists the rest; full runs every spec with no file arguments', async () => {
+    const { planRun } = await load();
+    const r = planRun({ selection: SELECTION, candidates: CANDIDATES, additions: [{ file: 'e2e/c.spec.ts', reason: 'r' }] });
+    assert.deepStrictEqual(r.value, { run: ['e2e/a.spec.ts', 'e2e/c.spec.ts'], notRun: ['e2e/b.spec.ts'], args: ['e2e/a.spec.ts', 'e2e/c.spec.ts'] });
+    const full = planRun({ selection: { ...SELECTION, full: true }, candidates: CANDIDATES, additions: [] });
+    assert.deepStrictEqual(full.value, { run: CANDIDATES, notRun: [], args: [] });
+    assert.strictEqual(planRun({ selection: SELECTION, candidates: CANDIDATES, additions: [{ file: 'x.ts', reason: 'r' }] }).ok, false);
+  });
+
+  test('a record without one base, without a review verdict, or with a reasonless addition is an error', async () => {
+    const { parseSelectionRecord } = await load();
+    assert.deepStrictEqual(parseSelectionRecord('base: main\nreview: add\nadd: e2e/b.spec.ts # shared header\n').value,
+      { base: 'main', additions: [{ file: 'e2e/b.spec.ts', reason: 'shared header' }] });
+    for (const bad of ['review: ok\n', 'base: main\n', 'base: --x\nreview: ok\n', 'base: main\nreview: add\nadd: e2e/b.spec.ts\n', 'base: main\nreview: add\n', 'base: main\nreview: ok\nadd: e2e/b.spec.ts # r\n']) {
+      assert.strictEqual(parseSelectionRecord(bad).ok, false, bad);
     }
   });
 });
@@ -191,6 +312,21 @@ describe('selector CLIs on a temp git repo', () => {
     const other = repo();
     write(other, 'db/migrations/m.sql', 'z');
     assert.deepStrictEqual(filesOf(run(other, 'affected-tests.mjs', 'HEAD')), ['tests/db/cycle.test.ts', 'tests/scan-sources.test.ts']);
+  });
+
+  test('run-selected-specs runs the selection plus the review additions and lists what it does not run', () => {
+    const dir = repo();
+    fs.writeFileSync(path.join(dir, 'e2e', 'cart.spec.ts'), 'y');
+    write(dir, '.git/rec.txt', 'base: HEAD\nreview: add\nadd: e2e/login.spec.ts # shares the cart header\n');
+    const echo = ['node', '-e', 'process.stdout.write("ARGS" + JSON.stringify(process.argv.slice(1)))'];
+    const r = run(dir, 'run-selected-specs.mjs', '.git/rec.txt', '--', ...echo);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /ARGS\["e2e\/cart\.spec\.ts","e2e\/login\.spec\.ts","e2e\/smoke\.spec\.ts"\]$/);
+    assert.match(r.stdout, /NOT RUN 0 /);
+    write(dir, '.git/bad.txt', 'base: HEAD\n');
+    const bad = run(dir, 'run-selected-specs.mjs', '.git/bad.txt', '--', ...echo);
+    assert.strictEqual(bad.status, 2);
+    assert.doesNotMatch(bad.stdout, /ARGS/);
   });
 
   test('the base argument is required', () => {
