@@ -179,10 +179,13 @@ process.stdin.on('end', () => {
         dedup[mainKey] = mainResult.newLineCount;
         for (const r of subResults) dedup[r.key] = r.newLineCount;
 
-        // Trim dedup to last 200 keys
+        // Trim dedup to 200 keys, evicting other sessions first. Evicting a live
+        // session's key resets its offset to 0, re-counting the whole transcript
+        // on every render (runaway task growth and whole-file rereads).
         const dkeys = Object.keys(dedup);
         if (dkeys.length > 200) {
-          for (const k of dkeys.slice(0, dkeys.length - 200)) delete dedup[k];
+          const evictable = dkeys.filter(k => !k.includes(sessionId));
+          for (const k of evictable.slice(0, dkeys.length - 200)) delete dedup[k];
         }
         fs.mkdirSync(cacheDir, { recursive: true });
         atomicWriteFileSync(dedupFile, JSON.stringify(dedup));
@@ -230,7 +233,7 @@ process.stdin.on('end', () => {
       if (!quotaInfo) {
         const gsdTools = path.join(homeDir, '.claude', 'get-shit-done', 'bin', 'gsd-tools.js');
         if (fs.existsSync(gsdTools)) {
-          const result = execSync(`"${process.execPath}" "${gsdTools}" quota status-bar`, { encoding: 'utf8' }).trim();
+          const result = execSync(`"${process.execPath}" "${gsdTools}" quota status-bar`, { encoding: 'utf8', timeout: 5000 }).trim();
           const parsed = JSON.parse(result);
           quotaInfo = { bar: parsed.status_bar || '', ts: Date.now() };
           fs.mkdirSync(cacheDir, { recursive: true });
