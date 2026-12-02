@@ -1,5 +1,6 @@
 // Runs the UI specs a reviewed selection names: the stack.affected.specs selector over the record's base, plus the review's
-// additions; on full: true (a fallback or unmapped path) every spec. Prints what runs and what does not, then the command.
+// additions; no run-every-spec outcome (a harness or unmapped path widens to the named buckets; the whole suite is the UI
+// command run by hand). Prints what runs and what does not, then the command.
 // Usage: node scripts/run-selected-specs.mjs <record> -- <ui command> [args...]
 //   record: the review record (scripts/lib/affected.mjs parseSelectionRecord); the spec paths are appended to the command.
 // Exit: the command's exit code; 2 for a usage, record, selector or review-addition error (nothing runs).

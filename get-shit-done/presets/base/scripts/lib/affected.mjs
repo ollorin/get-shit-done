@@ -3,15 +3,18 @@
 // The config (.planning/config.json, stack.affected.specs / stack.affected.tests) is the project's:
 //   file_pattern  regex: which tracked files are candidates (specs or tests)
 //   always_run    paths always selected
-//   fallback      regexes: a changed path matching one marks the result full: true (checked first, beats ignore)
+//   fallback      regexes: a changed harness path matching one widens the selection to every bucket_files bucket; with no
+//                 bucket_files it marks the result full: true (checked first, beats ignore); a file a harness path imports
+//                 is not itself a harness path (it selects the candidates that import it)
 //   ignore        regexes: a changed path matching one affects no test (docs, planning files): never unmapped
 //   map           [{ match: regex, files: [path templates, $1..$9 from the match], buckets: [names] }]: a changed path
 //                 selects the files and the buckets (either list may be empty, not both); a bucket name is only printed
 //   bucket_files  optional { bucket: regex }: a selected bucket also selects every candidate the regex matches; when set,
 //                 every bucket the map names needs an entry
 //   derive        optional { sources: regex, routes: regex ($1 = the route of a page file), aliases: { prefix: dir } }:
-//                 the imports of the source files are read; fallback and map then apply to each changed path AND every
-//                 file that imports it (transitively; a map entry matching the path itself skips its importers' entries),
+//                 the imports of the source files are read; map then applies to each changed path AND every file that
+//                 imports it (transitively; a map entry matching the path itself skips its importers' entries); fallback
+//                 applies to the changed path only,
 //                 a candidate in that set is selected, and a page file in that set selects each candidate whose text (or
 //                 the text of a file it imports) names the page's route
 // A changed candidate selects itself. Failures are { ok: false, error } values; nothing here throws.
@@ -166,9 +169,10 @@ function deriver(graph, known, derive, harness) {
 
 const NO_DERIVE = { reach: (p) => [p], routeSpecs: () => [] };
 
-// full: true marks a diff the rules do not cover (a fallback or unmapped path); files still holds only the selected ones
-// and the consumer decides what full means for it (scripts/run-selected-specs.mjs runs every spec).
-// A changed non-candidate, non-ignored path with nothing selected beyond always_run is an error value, never a pass.
+// A fallback or unmapped path widens to every bucket_files bucket (full: false); a UI selection never means every
+// candidate. Without bucket_files (the test selector) it marks full: true: the files are still only the selected ones and
+// the set is no regression net for the diff. A changed non-candidate, non-ignored path with nothing selected beyond
+// always_run is an error value, never a pass.
 export function selectAffected({ changed, all, config, graph = null }) {
   const known = new Set(all.filter((f) => config.filePattern.test(f)));
   const harness = (f) => config.fallback.some((re) => re.test(f));
@@ -186,21 +190,22 @@ export function selectAffected({ changed, all, config, graph = null }) {
       path: p,
       files: unique([...reach.filter((q) => known.has(q)), ...mapped.flatMap(mappedFor), ...derived.routeSpecs(reach)]),
       buckets: unique(mapped.flatMap(bucketsFor)),
-      fallback: reach.find(harness),
     };
   });
-  const buckets = unique(placed.flatMap((x) => x.buckets));
+  const isSource = (p) => !config.ignore.some((re) => re.test(p)) && !config.filePattern.test(p);
+  const fallbackHit = placed.find((x) => harness(x.path));
+  const unmapped = placed.find((x) => isSource(x.path) && x.files.length === 0 && x.buckets.length === 0);
+  const why = fallbackHit ? `fallback path ${fallbackHit.path}` : unmapped && `unmapped path ${unmapped.path}`;
+  const widened = why && config.bucketFiles ? [...config.bucketFiles.keys()] : [];
+  const buckets = unique([...placed.flatMap((x) => x.buckets), ...widened]);
   const bucketFiles = config.bucketFiles ? [...known].filter((f) => buckets.some((b) => config.bucketFiles.get(b).test(f))) : [];
   const fromChanges = unique([...placed.flatMap((x) => x.files), ...bucketFiles]);
   const files = unique([...config.always, ...fromChanges]);
-  const fallbackHit = placed.find((x) => x.fallback !== undefined);
-  if (fallbackHit) {
-    const via = fallbackHit.fallback === fallbackHit.path ? '' : ` (imported by ${fallbackHit.fallback})`;
-    return done({ full: true, files, buckets, reason: `fallback path ${fallbackHit.path}${via}` });
+  if (why) {
+    return done(widened.length > 0
+      ? { full: false, files, buckets, reason: `${why} widens to every named bucket` }
+      : { full: true, files, buckets, reason: why });
   }
-  const isSource = (p) => !config.ignore.some((re) => re.test(p)) && !config.filePattern.test(p);
-  const unmapped = placed.find((x) => isSource(x.path) && x.files.length === 0 && x.buckets.length === 0);
-  if (unmapped) return done({ full: true, files, buckets, reason: `unmapped path ${unmapped.path}` });
   const namedOnly = buckets.filter((b) => !config.bucketFiles?.has(b));
   if (changed.some(isSource) && fromChanges.length === 0 && namedOnly.length === 0) {
     return fail(`empty selection: changed source paths select nothing beyond always_run (buckets: ${buckets.join(', ')})`);
@@ -222,12 +227,29 @@ export function parseSelectionRecord(text) {
   return done({ base: bases[0], additions: adds.map((m) => ({ file: m[1], reason: m[2] })) });
 }
 
-// What runs: on full every candidate (the command gets no file arguments), else the selection plus the review's additions.
+// What runs: the selection plus the review's additions, never every candidate by default (the whole suite is the UI
+// command run by hand). full: true means no bucket_files could widen a harness or unmapped path: an error, not a run.
 export function planRun({ selection, candidates, additions }) {
+  if (selection.full) return fail(`selection is full: true (${selection.reason}); set bucket_files so the path widens to named buckets`);
   const unknown = additions.find((a) => !candidates.includes(a.file));
   if (unknown) return fail(`review addition ${JSON.stringify(unknown.file)} is not a known candidate`);
-  const run = selection.full ? candidates : unique([...selection.files, ...additions.map((a) => a.file)]);
-  return done({ run, notRun: candidates.filter((c) => !run.includes(c)), args: selection.full ? [] : run });
+  const run = unique([...selection.files, ...additions.map((a) => a.file)]);
+  if (run.length === 0) return fail('nothing to run: a UI command given no spec arguments would run every spec');
+  return done({ run, notRun: candidates.filter((c) => !run.includes(c)), args: run });
+}
+
+const PIN_KEYS = new Set(['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'overrides']);
+const withoutPins = (text) => {
+  try {
+    const parsed = JSON.parse(text);
+    return isPlainObject(parsed) ? JSON.stringify(Object.entries(parsed).filter(([k]) => !PIN_KEYS.has(k))) : null;
+  } catch { return null; }
+};
+
+// A package.json change confined to the dependency and override keys is no harness change: no spec imports it.
+export function pinOnlyManifest(before, after) {
+  const [a, b] = [withoutPins(before), withoutPins(after)];
+  return a !== null && a === b;
 }
 
 // A large repository lists more than Node's 1 MiB spawnSync default (ENOBUFS would fail every run closed).
@@ -268,6 +290,12 @@ function readGraph(cwd, all, config) {
   return { texts, deps: importGraph(texts, new Set(all), config.derive.aliases) };
 }
 
+const pinOnlyAt = (cwd, base) => {
+  const before = gitRaw(['show', `${base}:package.json`], cwd);
+  const after = readText(cwd, 'package.json');
+  return before.ok && after !== null && pinOnlyManifest(before.value, after);
+};
+
 // Edge: git, the config file and (with derive) the graphed sources are read here. The value is { selection, candidates }.
 // base is required: the diff runs from merge-base(base, HEAD) to the working tree (committed, staged, unstaged, untracked).
 export function runAffected(key, base) {
@@ -292,7 +320,7 @@ export function runAffected(key, base) {
   const candidates = unique(all.filter((f) => config.value.filePattern.test(f)));
   const always = checkAlwaysRun(config.value.always, new Set(candidates));
   if (!always.ok) return always;
-  const changed = [...diff.value, ...untracked.value];
+  const changed = [...diff.value, ...untracked.value].filter((f) => f !== 'package.json' || !pinOnlyAt(cwd, mergeBase.value.trim()));
   const selection = selectAffected({ changed, all, config: config.value, graph: readGraph(cwd, all, config.value) });
   return selection.ok ? done({ selection: selection.value, candidates }) : selection;
 }

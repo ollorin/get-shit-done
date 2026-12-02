@@ -199,3 +199,12 @@ describe('execute-phase branch guard uses the base branch from init', () => {
     assert.match(ROADMAP, /`gates_pending`[^|]*run the listed gates 5a then 5b/);
   });
 });
+
+describe('milestone-end UI selection (step A)', () => {
+  test('a phase without ui-selection.txt is a coverage note, not a stop; no gate runs every UI spec', () => {
+    const stepA = ROADMAP.slice(ROADMAP.indexOf('**A. Pre-PR quality gates**'), ROADMAP.indexOf('**E2E regression gate:**'));
+    assert.match(stepA, /a missing record does not stop the step; a red recorded run does/);
+    assert.match(stepA, /The whole UI suite is a manual owner command only/);
+    assert.doesNotMatch(stepA, /a missing or red one stops here|run the full suite ONCE/);
+  });
+});

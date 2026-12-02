@@ -133,7 +133,7 @@ describe('derived spec selection, widening buckets and the empty-selection error
     assert.deepStrictEqual((await ui(['e2e/helpers/nav.ts'])).files, ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts']);
   });
 
-  test('a path no spec reaches widens to its named buckets through an importer; one reached by nothing is full', async () => {
+  test('a path no spec reaches widens to its named buckets through an importer; one reached by nothing widens to every named bucket', async () => {
     const r = await ui(['src/lib/session.ts']);
     assert.strictEqual(r.full, false);
     assert.deepStrictEqual(r.buckets, ['admin', 'shop']);
@@ -141,16 +141,16 @@ describe('derived spec selection, widening buckets and the empty-selection error
     const UI3 = { ...UI, map: [...UI.map, { match: '^src/lib/session\\.ts$', buckets: ['admin'] }] };
     assert.deepStrictEqual((await select(UI3, ALL, ['src/lib/session.ts'], TEXTS)).buckets, ['admin'], 'its own entry beats the importer entry');
     const dead = await ui(['src/lib/dead.ts']);
-    assert.strictEqual(dead.full, true);
-    assert.strictEqual(dead.reason, 'unmapped path src/lib/dead.ts');
+    assert.deepStrictEqual(dead, { full: false, files: ['e2e/admin-media.spec.ts', 'e2e/admin-staff.spec.ts', 'e2e/cart.spec.ts', 'e2e/login.spec.ts', 'e2e/smoke.spec.ts'], buckets: ['admin', 'ghost', 'shop'], reason: 'unmapped path src/lib/dead.ts widens to every named bucket' });
   });
 
-  test('a harness change, or a file the harness imports, is full', async () => {
-    assert.strictEqual((await ui(['e2e/global-setup.ts'])).full, true);
+  test('a harness change widens to every named bucket, never the whole suite; a file the harness imports selects its importing specs', async () => {
+    const all = [...ALL, 'e2e/orphan.spec.ts'];
+    const r = await select(UI, all, ['e2e/global-setup.ts'], TEXTS);
+    assert.deepStrictEqual(r, { full: false, files: ['e2e/admin-media.spec.ts', 'e2e/admin-staff.spec.ts', 'e2e/cart.spec.ts', 'e2e/login.spec.ts', 'e2e/smoke.spec.ts'], buckets: ['admin', 'ghost', 'shop'], reason: 'fallback path e2e/global-setup.ts widens to every named bucket' });
     const UI2 = { ...UI, fallback: ['^src/pages/cart/'] };
-    const r = await select(UI2, ALL, ['src/lib/price.ts'], TEXTS);
-    assert.strictEqual(r.full, true);
-    assert.strictEqual(r.reason, 'fallback path src/lib/price.ts (imported by src/pages/cart/index.astro)');
+    const viaImport = await select(UI2, ALL, ['src/lib/price.ts'], TEXTS);
+    assert.deepStrictEqual(viaImport, { full: false, files: ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts'], buckets: [], reason: 'changed paths mapped' });
   });
 
   test('a source change whose buckets match no spec is an error value, not a pass', async () => {
@@ -172,12 +172,13 @@ describe('selection record and run plan', () => {
   const CANDIDATES = ['e2e/a.spec.ts', 'e2e/b.spec.ts', 'e2e/c.spec.ts'];
   const SELECTION = { full: false, files: ['e2e/a.spec.ts'], buckets: [], reason: 'changed paths mapped' };
 
-  test('the review only adds; NOT RUN lists the rest; full runs every spec with no file arguments', async () => {
+  test('the review only adds; NOT RUN lists the rest; full: true is an error, never a run of every spec', async () => {
     const { planRun } = await load();
     const r = planRun({ selection: SELECTION, candidates: CANDIDATES, additions: [{ file: 'e2e/c.spec.ts', reason: 'r' }] });
     assert.deepStrictEqual(r.value, { run: ['e2e/a.spec.ts', 'e2e/c.spec.ts'], notRun: ['e2e/b.spec.ts'], args: ['e2e/a.spec.ts', 'e2e/c.spec.ts'] });
     const full = planRun({ selection: { ...SELECTION, full: true }, candidates: CANDIDATES, additions: [] });
-    assert.deepStrictEqual(full.value, { run: CANDIDATES, notRun: [], args: [] });
+    assert.strictEqual(full.ok, false);
+    assert.strictEqual(planRun({ selection: { ...SELECTION, files: [] }, candidates: CANDIDATES, additions: [] }).ok, false, 'an empty run would hand the UI command no spec arguments');
     assert.strictEqual(planRun({ selection: SELECTION, candidates: CANDIDATES, additions: [{ file: 'x.ts', reason: 'r' }] }).ok, false);
   });
 
@@ -344,6 +345,17 @@ describe('selector CLIs on a temp git repo', () => {
     const r = run(dir, 'affected-tests.mjs', 'base0');
     assert.strictEqual(JSON.parse(r.stdout).full, true);
     assert.strictEqual(run(dir, 'affected-tests.mjs', 'no-such-ref').status, 2);
+  });
+
+  test('a package.json change confined to dependency pins and overrides is no fallback path; any other key is', () => {
+    const dir = repo();
+    write(dir, 'package.json', JSON.stringify({ name: 'x', scripts: { a: 'a' }, dependencies: { ws: '8.0.0' } }));
+    gitIn(dir, 'add', '-A');
+    gitIn(dir, 'commit', '-q', '-m', 'pkg');
+    write(dir, 'package.json', JSON.stringify({ name: 'x', scripts: { a: 'a' }, dependencies: { ws: '8.23.0' }, overrides: { ws: '8.23.0' } }));
+    assert.strictEqual(JSON.parse(run(dir, 'affected-tests.mjs', 'HEAD').stdout).full, false);
+    write(dir, 'package.json', JSON.stringify({ name: 'x', scripts: { a: 'b' }, dependencies: { ws: '8.0.0' } }));
+    assert.strictEqual(JSON.parse(run(dir, 'affected-tests.mjs', 'HEAD').stdout).full, true);
   });
 
   test('a renamed file counts both its old and new path as changed', () => {
