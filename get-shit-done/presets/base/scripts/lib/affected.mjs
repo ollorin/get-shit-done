@@ -307,7 +307,9 @@ export function selectAffected({ changed, all, config, graph = null }) {
 }
 
 // The review record of a selection (scripts/run-selected-specs.mjs): one "base: <ref>" line, one "review: ok" or
-// "review: add" line, and with "add" one or more "add: <candidate> # <reason>" lines. Other lines are free text.
+// "review: add" line, and with "add" one or more "add: <candidate> # <reason>" lines; at most one
+// "scope: <path or * glob>... # D-NN" line (an owner decision, checked by ownerDecision, replaces the derived set). Other
+// lines are free text.
 export function parseSelectionRecord(text) {
   const lines = text.split('\n').map((l) => l.trim());
   const values = (tag) => lines.filter((l) => l.startsWith(`${tag}:`)).map((l) => l.slice(tag.length + 1).trim());
@@ -317,18 +319,47 @@ export function parseSelectionRecord(text) {
   const adds = values('add').map((v) => /^(\S+)\s+#\s*(\S.*)$/.exec(v));
   if (adds.some((m) => m === null)) return fail('every "add:" line needs "<candidate> # <reason>"');
   if ((reviews[0] === 'add') !== (adds.length > 0)) return fail('"review: add" needs add lines and "review: ok" allows none');
-  return done({ base: bases[0], additions: adds.map((m) => ({ file: m[1], reason: m[2] })) });
+  const scopes = values('scope').map((v) => /^(\S.*?)\s+#\s*(D-\d+)$/.exec(v));
+  if (scopes.length > 1 || scopes.some((m) => m === null)) return fail('at most one "scope: <path or glob>... # D-NN" line');
+  const patterns = scopes[0]?.[1].split(/\s+/) ?? [];
+  if (patterns.some(unsafeAlways)) return fail('every scope pattern must be a repo-relative path');
+  const additions = adds.map((m) => ({ file: m[1], reason: m[2] }));
+  return done(scopes.length === 0 ? { base: bases[0], additions } : { base: bases[0], additions, scope: { patterns, decision: scopes[0][2] } });
 }
 
-// What runs: the selection plus the review's additions, never every candidate by default (the whole suite is the UI
-// command run by hand). full: true means no bucket_files could widen a harness or unmapped path: an error, not a run.
-export function planRun({ selection, candidates, additions }) {
+// A record's scope stands only on a decision the owner made: the ledger's last row for the id (.planning/DECISIONS.jsonl)
+// is an active decision whose source starts with "owner" or "ceo" (owner-answer, owner-chat, ceo-answer, "CEO <date>").
+// Any other source, a ruling included, is refused; so is a decision whose answer does not name the record (repo-relative).
+export function ownerDecision(rows, id, record) {
+  const row = rows.findLast((r) => isPlainObject(r) && r.id === id);
+  const owner = row?.kind === 'decision' && row.status === 'active' && /^(?:owner|ceo)(?:$|[-:\s])/i.test(String(row.source));
+  const names = typeof record === 'string' && record !== '' && String(row?.answer).includes(record);
+  return owner && names ? done(id) : fail(`scope decision ${id} is not an active owner decision in the ledger naming ${record}`);
+}
+
+// "*" matches within one path segment; every pattern must match a candidate, so a typo cannot drop a spec unseen.
+const globRe = (p) => new RegExp(`^${escapeRe(p).replace(/\\\*/g, '[^/]*')}$`);
+function scopeFiles(scope, candidates) {
+  if (!scope) return done(null);
+  const matched = scope.patterns.map((p) => candidates.filter((c) => globRe(p).test(c)));
+  const idle = scope.patterns.find((_, i) => matched[i].length === 0);
+  return idle === undefined ? done(unique(matched.flat())) : fail(`scope pattern ${JSON.stringify(idle)} matches no candidate`);
+}
+
+// What runs: the selection (or the candidates a scope names instead) plus the review's additions, never every candidate
+// by default (the whole suite is the UI command run by hand). full: true means no bucket_files could widen a harness or
+// unmapped path: an error, not a run. A scope may also name candidates the diff did not select. dropped: the selected
+// specs a scope does not run.
+export function planRun({ selection, candidates, additions, scope = null }) {
   if (selection.full) return fail(`selection is full: true (${selection.reason}); set bucket_files so the path widens to named buckets`);
   const unknown = additions.find((a) => !candidates.includes(a.file));
   if (unknown) return fail(`review addition ${JSON.stringify(unknown.file)} is not a known candidate`);
-  const run = unique([...selection.files, ...additions.map((a) => a.file)]);
+  const scoped = scopeFiles(scope, candidates);
+  if (!scoped.ok) return scoped;
+  const run = unique([...(scoped.value ?? selection.files), ...additions.map((a) => a.file)]);
   if (run.length === 0) return fail('nothing to run: a UI command given no spec arguments would run every spec');
-  return done({ run, notRun: candidates.filter((c) => !run.includes(c)), args: run });
+  const dropped = selection.files.filter((f) => !run.includes(f));
+  return done({ run, notRun: candidates.filter((c) => !run.includes(c) && !dropped.includes(c)), dropped, args: run });
 }
 
 const PIN_KEYS = new Set(['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'overrides']);

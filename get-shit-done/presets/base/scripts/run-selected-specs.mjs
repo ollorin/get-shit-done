@@ -3,11 +3,13 @@
 // command run by hand). Prints what runs and what does not, then the command.
 // Usage: node scripts/run-selected-specs.mjs <record> -- <ui command> [args...]
 //   record: the review record (scripts/lib/affected.mjs parseSelectionRecord); the spec paths are appended to the command.
-// Exit: the command's exit code; 2 for a usage, record, selector or review-addition error (nothing runs).
+//   A record's scope line needs an active owner decision in .planning/DECISIONS.jsonl (at the git top level) naming the record.
+// Exit: the command's exit code; 2 for a usage, record, ledger, scope, selector or review-addition error (nothing runs).
 // style-gate:edge process entry point: reads the record, spawns the UI command and sets the exit code
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { parseSelectionRecord, planRun, runAffected } from './lib/affected.mjs';
+import path from 'node:path';
+import { ownerDecision, parseSelectionRecord, planRun, runAffected } from './lib/affected.mjs';
 
 const fail = (error) => ({ ok: false, error });
 const done = (value) => ({ ok: true, value });
@@ -16,6 +18,27 @@ function readRecord(file) {
   try { return done(fs.readFileSync(file, 'utf8')); } catch { return fail(`record ${JSON.stringify(file)} unreadable`); }
 }
 
+const LEDGER = '.planning/DECISIONS.jsonl';
+function repoTop() {
+  const r = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  return r.status === 0 ? done(r.stdout.trim()) : fail('not inside a git repository');
+}
+
+function readLedger(top) {
+  try {
+    return done(fs.readFileSync(path.join(top, LEDGER), 'utf8').split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l)));
+  } catch { return fail(`ledger ${LEDGER} unreadable or not JSON lines`); }
+}
+
+const checkScope = (scope, file) => {
+  if (!scope) return done(null);
+  const top = repoTop();
+  if (!top.ok) return top;
+  const rows = readLedger(top.value);
+  const record = path.relative(top.value, path.resolve(file)).split(path.sep).join('/');
+  return rows.ok ? ownerDecision(rows.value, scope.decision, record) : rows;
+};
+
 function plan(argv) {
   const [file, sep, ...command] = argv.slice(2);
   if (!file || sep !== '--' || command.length === 0) return fail('usage: run-selected-specs.mjs <record> -- <ui command> [args...]');
@@ -23,20 +46,27 @@ function plan(argv) {
   if (!text.ok) return text;
   const record = parseSelectionRecord(text.value);
   if (!record.ok) return record;
+  const decided = checkScope(record.value.scope, file);
+  if (!decided.ok) return decided;
   const affected = runAffected('specs', record.value.base);
   if (!affected.ok) return affected;
   const { selection, candidates } = affected.value;
-  const run = planRun({ selection, candidates, additions: record.value.additions });
+  const run = planRun({ selection, candidates, additions: record.value.additions, scope: record.value.scope });
   return run.ok ? done({ command, record: record.value, selection, ...run.value }) : run;
 }
 
-function report({ record, selection, run, notRun }) {
+function report({ record, selection, run, notRun, dropped }) {
   const added = record.additions.map((a) => `  ${a.file} # review: ${a.reason}`);
+  const scope = record.scope ? [`SCOPE owner decision ${record.scope.decision} (replaces the derived set): ${record.scope.patterns.join(' ')}`] : [];
+  const unreached = `not reached by the diff from ${record.base} and not added by the review`;
+  const why = dropped.length > 0 ? `${notRun.length} ${unreached}; ${dropped.length} selected, not run by owner decision ${record.scope.decision}` : unreached;
   return [
     `ui-selection: base ${record.base}; full ${selection.full}; reason ${selection.reason}; buckets ${selection.buckets.join(', ') || 'none'}`,
+    ...scope,
     `RUN ${run.length}:`, ...run.map((f) => `  ${f}`),
     `REVIEW ADDED ${record.additions.length}:`, ...added,
-    `NOT RUN ${notRun.length} (not reached by the diff from ${record.base} and not added by the review):`, ...notRun.map((f) => `  ${f}`),
+    `NOT RUN ${notRun.length + dropped.length} (${why}):`,
+    ...dropped.map((f) => `  ${f} # owner decision ${record.scope.decision}`), ...notRun.map((f) => `  ${f}`),
     `WHY ${selection.why.length} (the rule behind each selected bucket):`, ...selection.why.map((w) => `  ${w}`),
   ].join('\n');
 }

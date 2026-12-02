@@ -211,7 +211,7 @@ describe('selection record and run plan', () => {
   test('the review only adds; NOT RUN lists the rest; full: true is an error, never a run of every spec', async () => {
     const { planRun } = await load();
     const r = planRun({ selection: SELECTION, candidates: CANDIDATES, additions: [{ file: 'e2e/c.spec.ts', reason: 'r' }] });
-    assert.deepStrictEqual(r.value, { run: ['e2e/a.spec.ts', 'e2e/c.spec.ts'], notRun: ['e2e/b.spec.ts'], args: ['e2e/a.spec.ts', 'e2e/c.spec.ts'] });
+    assert.deepStrictEqual(r.value, { run: ['e2e/a.spec.ts', 'e2e/c.spec.ts'], notRun: ['e2e/b.spec.ts'], dropped: [], args: ['e2e/a.spec.ts', 'e2e/c.spec.ts'] });
     const full = planRun({ selection: { ...SELECTION, full: true }, candidates: CANDIDATES, additions: [] });
     assert.strictEqual(full.ok, false);
     assert.strictEqual(planRun({ selection: { ...SELECTION, files: [] }, candidates: CANDIDATES, additions: [] }).ok, false, 'an empty run would hand the UI command no spec arguments');
@@ -225,6 +225,36 @@ describe('selection record and run plan', () => {
     for (const bad of ['review: ok\n', 'base: main\n', 'base: --x\nreview: ok\n', 'base: main\nreview: add\nadd: e2e/b.spec.ts\n', 'base: main\nreview: add\n', 'base: main\nreview: ok\nadd: e2e/b.spec.ts # r\n']) {
       assert.strictEqual(parseSelectionRecord(bad).ok, false, bad);
     }
+  });
+
+  const OWNER = { id: 'D-7', kind: 'decision', source: 'owner-chat', status: 'active', answer: 'the record .planning/ui-selection.txt runs a scope' };
+  const REC = '.planning/ui-selection.txt';
+  test('a scope line naming an active owner decision replaces the derived set; the review still adds', async () => {
+    const { ownerDecision, parseSelectionRecord, planRun } = await load();
+    const record = parseSelectionRecord('base: main\nreview: add\nadd: e2e/a.spec.ts # r\nscope: e2e/c*.spec.ts # D-7\n');
+    assert.deepStrictEqual(record.value.scope, { patterns: ['e2e/c*.spec.ts'], decision: 'D-7' });
+    assert.deepStrictEqual(ownerDecision([OWNER], 'D-7', REC), { ok: true, value: 'D-7' });
+    assert.strictEqual(ownerDecision([{ ...OWNER, source: 'CEO 2026-11-14' }], 'D-7', REC).ok, true);
+    const r = planRun({ selection: SELECTION, candidates: CANDIDATES, additions: record.value.additions, scope: record.value.scope });
+    assert.deepStrictEqual(r.value.run, ['e2e/a.spec.ts', 'e2e/c.spec.ts']);
+  });
+
+  test('a scope decision that is unknown, inactive, an assumption, not the owner\'s or names another record is an error', async () => {
+    const { ownerDecision, parseSelectionRecord } = await load();
+    for (const rows of [[], [OWNER, { ...OWNER, status: 'superseded' }], [{ ...OWNER, kind: 'assumption' }], [{ ...OWNER, source: 'opus-ruling' }], [{ ...OWNER, id: 'D-8' }], [{ ...OWNER, answer: 'phases/45/captures/ui-selection.txt' }]]) {
+      assert.deepStrictEqual(ownerDecision(rows, 'D-7', REC), { ok: false, error: `scope decision D-7 is not an active owner decision in the ledger naming ${REC}` }, JSON.stringify(rows));
+    }
+    for (const bad of ['scope: e2e/a.spec.ts', 'scope: ../e2e/a.spec.ts # D-7', 'scope: /e2e/a.spec.ts # D-7']) {
+      assert.strictEqual(parseSelectionRecord(`base: main\nreview: ok\n${bad}\n`).ok, false, bad);
+    }
+  });
+
+  test('NOT RUN lists the selected specs a scope drops apart from those never selected; a pattern matching nothing is an error', async () => {
+    const { planRun } = await load();
+    const wide = { ...SELECTION, files: ['e2e/a.spec.ts', 'e2e/b.spec.ts'] };
+    const r = planRun({ selection: wide, candidates: CANDIDATES, additions: [], scope: { patterns: ['e2e/b.spec.ts'], decision: 'D-7' } });
+    assert.deepStrictEqual([r.value.run, r.value.dropped, r.value.notRun], [['e2e/b.spec.ts'], ['e2e/a.spec.ts'], ['e2e/c.spec.ts']]);
+    assert.strictEqual(planRun({ selection: wide, candidates: CANDIDATES, additions: [], scope: { patterns: ['e2e/z*.spec.ts'], decision: 'D-7' } }).ok, false);
   });
 });
 
@@ -363,6 +393,26 @@ describe('selector CLIs on a temp git repo', () => {
     write(dir, '.git/bad.txt', 'base: HEAD\n');
     const bad = run(dir, 'run-selected-specs.mjs', '.git/bad.txt', '--', ...echo);
     assert.strictEqual(bad.status, 2);
+    assert.doesNotMatch(bad.stdout, /ARGS/);
+  });
+
+  test('run-selected-specs honours a scope only on an active owner decision in the ledger and prints what it drops', () => {
+    const dir = repo();
+    const rows = [{ id: 'D-1', kind: 'decision', source: 'owner-chat', status: 'active', answer: '.git/rec.txt and .git/rec2.txt' }, { id: 'D-2', kind: 'decision', source: 'owner-chat', status: 'superseded', answer: '.git/rec.txt and .git/rec2.txt' }];
+    write(dir, '.planning/DECISIONS.jsonl', rows.map((r) => JSON.stringify(r)).join('\n'));
+    gitIn(dir, 'add', '-A');
+    gitIn(dir, 'commit', '-q', '-m', 'ledger');
+    fs.writeFileSync(path.join(dir, 'e2e', 'cart.spec.ts'), 'y');
+    const echo = ['node', '-e', 'process.stdout.write("ARGS" + JSON.stringify(process.argv.slice(1)))'];
+    write(dir, '.git/rec.txt', 'base: HEAD\nreview: ok\nscope: e2e/log*.spec.ts # D-1\n');
+    const r = run(dir, 'run-selected-specs.mjs', '.git/rec.txt', '--', ...echo);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /ARGS\["e2e\/login\.spec\.ts"\]$/);
+    assert.match(r.stdout, /^ {2}e2e\/cart\.spec\.ts # owner decision D-1$/m);
+    write(dir, '.git/rec2.txt', 'base: HEAD\nreview: ok\nscope: e2e/log*.spec.ts # D-2\n');
+    const bad = run(dir, 'run-selected-specs.mjs', '.git/rec2.txt', '--', ...echo);
+    assert.strictEqual(bad.status, 2);
+    assert.match(bad.stderr, /scope decision D-2 is not an active owner decision in the ledger/);
     assert.doesNotMatch(bad.stdout, /ARGS/);
   });
 
