@@ -3485,6 +3485,9 @@ describe('phase evidence gate — phase complete + verify phase-gate (rule 2)', 
     test('explicit PASSED heading -> passed/self_check', () => {
       assert.deepStrictEqual(evaluateSummarySelfCheck('# S\n## Self-Check: PASSED\n'), { status: 'passed', source: 'self_check' });
     });
+    test('NOT PASSED heading -> failed', () => {
+      assert.strictEqual(evaluateSummarySelfCheck('## Self-Check: NOT PASSED\n').status, 'failed');
+    });
     test('explicit FAILED heading -> failed', () => {
       assert.strictEqual(evaluateSummarySelfCheck('## Self-Check: FAILED\n- missing x\n').status, 'failed');
     });

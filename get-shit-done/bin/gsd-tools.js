@@ -2462,6 +2462,7 @@ function evaluateSummarySelfCheck(content) {
     const heading = last[0];
     let status = 'not_found';
     // The verdict is the FIRST PASS/FAIL word on the heading line (`PASSED`, `(PASSED)`, `5/5 passed`); later words are free text; else the body decides.
+    if (/\bNOT[ \t]+PASS(?:ED)?\b/i.test(heading)) return { status: 'failed', source: 'self_check' };
     const word = (heading.replace(/^##[ \t]*Self[- ]?Check\b/i, '').match(/\b(?:FAIL(?:ED|S|URE)?|PASS(?:ED)?)\b|❌|✗|✅|✓/i) || [''])[0];
     if (/^(?:FAIL|❌|✗)/i.test(word)) status = 'failed';
     else if (/^(?:PASS|✅|✓)/i.test(word)) status = 'passed';
