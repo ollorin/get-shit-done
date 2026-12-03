@@ -314,7 +314,7 @@ If pre-validation fails, fix the wiring before launching the UI QA agent. A QA r
 The phase coordinator runs an automated 3-round QA loop:
 - **Pre-check:** Verify wiring (above) — if broken, fix before entering QA loop
 - Round 1: spawn the UI QA agent (`stack.capabilities.ui_qa.agent`; legacy: the project's configured QA agent) → if issues found → spawn fix subagent → commit → restart if needed
-- Round 2: re-run the UI QA agent → if issues → spawn fix subagent
+- Round 2: re-run the UI QA agent on the failed flows plus those covering the fix (gsd-test-protocol.md `test_cost_rule` item 4) → if issues → spawn fix subagent
 - Round 3: re-run the UI QA agent → if still issues → escalate to human with report
 - If clean at any round → continue to next task
 

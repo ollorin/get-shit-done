@@ -529,7 +529,7 @@ Service URL: {QA_URL}
 When `round > 1` and `previous_issues` is provided:
 
 1. Read the previous issue report
-2. Focus primarily on verifying whether previously reported issues are fixed
+2. Focus primarily on verifying whether previously reported issues are fixed: run only the failed specs or flows by name plus those covering the fix, never the whole selection (gsd-test-protocol.md `test_cost_rule` item 4)
 3. Also scan for any new regressions introduced by the fixes
 4. Number new issues continuing from the previous highest issue number (do NOT restart at ISSUE-001)
 5. In the Coverage Log, note which issues are "FIXED ✅", "STILL PRESENT ❌", or "REGRESSION 🔴"

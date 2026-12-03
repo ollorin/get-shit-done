@@ -275,7 +275,7 @@ NEEDS_QA=$(node -e "console.log(JSON.parse(process.argv[1]).ui_qa_required === t
 **If `NEEDS_QA` is non-empty** and the phase-gate `failures` contain `missing_ui_qa` (or its legacy alias `missing_charlotte_qa`): the evidence `ui_qa_ran: true` is missing from `{N}-VERIFICATION.md` frontmatter. Run UI QA now:
 1. Start the services (`gsd-tools service-health start default`; the startup recipe is in the project's CLAUDE.md or `stack.services`) and the project's suite-start reset, before the UI QA agent spawns.
 2. Spawn the UI QA agent (`stack.capabilities.ui_qa.agent`; legacy: the project's configured QA agent) with `mode=ui-qa` on the phase's pages.
-3. Critical or high issues: a fix agent, then re-run (at most 3 rounds). All regression-tagged scenarios must pass.
+3. Critical or high issues: a fix agent, then re-run only the failed scenarios plus those covering the fix (`test_cost_rule` item 4; at most 3 rounds). All regression-tagged scenarios must pass.
 4. Re-spawn `gsd-verifier` so it re-issues `{N}-VERIFICATION.md` with `ui_qa_ran: true` (never hand-edit the frontmatter), re-run `verify phase-gate`, then 5b.
 
 If the services will not start after the project's startup recipe: Auto (auto_mode, references/auto-mode.md K4): this is a human-only blocker; record the phase as `human_needed` through `roadmap record` and park it. If UI QA genuinely cannot run and proceeding is a deliberate decision, `gsd-tools deferred add {N} --step ui_qa --reason <reason> --approver <approver>` records the waiver; never set `ui_qa_ran: true` for QA that did not happen.
