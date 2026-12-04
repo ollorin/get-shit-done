@@ -1917,7 +1917,7 @@ function stateReplaceFieldTolerant(content, fieldName, newValue) {
 // encodes both the current plan number and the total in a single plain-prose
 // line (there is no separate bold "Total Plans in Phase" field in the real file).
 function parsePlanProgressLine(content) {
-  const pattern = /^\s*Plan:\s*(\d+)\s*of\s*(\d+)\s*(.*)$/im;
+  const pattern = /^[ \t]*Plan:[ \t]*(\d+)[ \t]*of[ \t]*(\d+)[ \t]*(.*)$/im;
   const match = content.match(pattern);
   if (!match) return null;
   return {
@@ -1932,7 +1932,7 @@ function parsePlanProgressLine(content) {
 // suffix prose verbatim (only the current-plan number is this command's job --
 // the suffix's narrative text is not this command's responsibility to rewrite).
 function replacePlanProgressLine(content, newCurrentPlan, totalPlans, suffix) {
-  const pattern = /^\s*Plan:\s*(\d+)\s*of\s*(\d+)\s*(.*)$/im;
+  const pattern = /^[ \t]*Plan:[ \t]*(\d+)[ \t]*of[ \t]*(\d+)[ \t]*(.*)$/im;
   if (!pattern.test(content)) return null;
   const newLine = `Plan: ${newCurrentPlan} of ${totalPlans}${suffix ? ' ' + suffix : ''}`;
   return content.replace(pattern, newLine);
@@ -1966,6 +1966,13 @@ function stateWindow(content) {
   return { pre: lines.slice(0, start).map((l) => l + '\n').join(''), win: lines.slice(start, end).join('\n'), post: end < lines.length ? '\n' + lines.slice(end).join('\n') : '' };
 }
 
+// The counter says last plan but no phase directory confirms it: Status stays as it is.
+function unverifiedLast(cwd, raw, currentPlan, totalPlans) {
+  const warning = 'state advance-plan: the Plan counter reads last plan but no phase directory confirms it (pass --phase); STATE.md left unchanged';
+  process.stderr.write(warning + '\n');
+  output({ advanced: false, reason: 'unverified_last_plan', current_plan: currentPlan, total_plans: totalPlans, warning }, raw, 'false');
+}
+
 function cmdStateAdvancePlan(cwd, raw, opts = {}) {
   const statePath = path.join(cwd, '.planning', 'STATE.md');
   if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw, undefined, 1); return; }
@@ -1986,7 +1993,8 @@ function cmdStateAdvancePlan(cwd, raw, opts = {}) {
     const totalPlans = boldTotalPlans;
     const boldDisk = stateDiskPlanCounts(cwd, content, opts.phase);
 
-    if (currentPlan >= totalPlans || (boldDisk !== null && boldDisk.summaries >= boldDisk.plans)) {
+    if (boldDisk === null && currentPlan >= totalPlans) { unverifiedLast(cwd, raw, currentPlan, totalPlans); return; }
+    if (boldDisk !== null && boldDisk.summaries >= boldDisk.plans) {
       content = stateReplaceField(content, 'Status', 'Phase complete — ready for verification') || content;
       content = stateReplaceField(content, 'Last Activity', today) || content;
       save();
@@ -2022,24 +2030,22 @@ function cmdStateAdvancePlan(cwd, raw, opts = {}) {
     const stub = `Plan: ${done} of ${disk.plans}`;
     content = planLine === null ? content.replace(/^(\s*Phase:.*)$/im, `$1\n${stub}`) : content.replace(/^\s*Plan:.*$/im, stub);
     parsed = { currentPlan: done, totalPlans: disk.plans, suffix: '' };
-  } else if (opts.phase && disk) {
-    // An explicit --phase is the caller's statement of which phase just advanced: the disk beats a stale Plan line.
+  } else if (disk) {
+    // The phase directory is the truth: the disk beats a stale Plan line.
     parsed = { currentPlan: disk.summaries, totalPlans: disk.plans, suffix: parsed.suffix };
   }
 
   const { currentPlan, totalPlans, suffix } = parsed;
-  // Disk truth: every plan of the phase has a SUMMARY, so the counter's value is irrelevant, this was the last plan.
+  // Only the phase directory closes a phase: every plan there has a SUMMARY. A counter alone never does.
   const allExecuted = disk !== null && disk.summaries >= disk.plans;
+  if (disk === null && currentPlan >= totalPlans) { unverifiedLast(cwd, raw, currentPlan, totalPlans); return; }
 
-  if (currentPlan >= totalPlans || allExecuted) {
-    // Preserve the parsed suffix verbatim if it already indicates completion --
-    // do not double up wording (e.g. "in current phase complete" appearing twice).
-    const completionSuffix = /complete/i.test(suffix) && !allExecuted ? suffix : 'in current phase complete';
-    content = replacePlanProgressLine(content, allExecuted ? totalPlans : currentPlan, totalPlans, completionSuffix) || content;
+  if (allExecuted) {
+    content = replacePlanProgressLine(content, totalPlans, totalPlans, 'in current phase complete') || content;
     content = stateReplaceFieldTolerant(content, 'Status', 'Phase complete — ready for verification') || content;
     content = stateReplaceFieldTolerant(content, 'Last activity', today) || content;
     save();
-    output({ advanced: false, reason: 'last_plan', current_plan: allExecuted ? totalPlans : currentPlan, total_plans: totalPlans, status: 'ready_for_verification' }, raw, 'false');
+    output({ advanced: false, reason: 'last_plan', current_plan: totalPlans, total_plans: totalPlans, status: 'ready_for_verification' }, raw, 'false');
   } else {
     const newPlan = currentPlan + 1;
     // The old suffix narrates the plan just finished; with disk counts available restate it from them.

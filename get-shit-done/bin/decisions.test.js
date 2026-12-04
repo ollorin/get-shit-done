@@ -278,6 +278,9 @@ describe('ledger integrity and gate exit codes', () => {
     const g = spawnSync('node', [TOOL, 'gate', '--phase', '12', '--file', file], { encoding: 'utf8' });
     assert.strictEqual(g.status, 3);
     assert.match(g.stdout, /decisions\.js repair/);
+    const before = fs.readFileSync(file, 'utf8');
+    const dry = JSON.parse(spawnSync('node', [TOOL, 'repair', '--file', file, '--dry-run'], { encoding: 'utf8' }).stdout);
+    assert.deepStrictEqual([dry.dry_run, dry.renumbered.map((m) => [m.from, m.to]), fs.readFileSync(file, 'utf8'), fs.existsSync(`${file}.bak`)], [true, [['A-01', 'A-03']], before, false]);
     const r = spawnSync('node', [TOOL, 'repair', '--file', file], { encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     const res = JSON.parse(r.stdout);

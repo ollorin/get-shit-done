@@ -19,7 +19,7 @@ const EXIT_CORRUPT = 3;
 const MUTATING = new Set(['add', 'map', 'answer', 'close', 'repair', 'amend', 'supersede']);
 const FLAGS = {
   validate: ['file', 'mapped', 'milestone'],
-  repair: ['file'],
+  repair: ['file', 'dry-run'],
   add: ['file', 'kind', 'source', 'prd', 'question', 'phases', 'global', 'milestone', 'answer', 'default', 'options', 'reversibility', 'ts'],
   map: ['file', 'phases', 'global', 'milestone', 'validates'],
   answer: ['file', 'value', 'confirm', 'accept-as-built', 'completed', 'in-progress', 'phases-dir', 'ts'],
@@ -154,7 +154,8 @@ function withLock(file, fn) {
 
 // Deterministic repair: a row whose id was first used by a different (kind, ts) is renumbered to the
 // next free id of its kind; later updates of that same row follow it. Conflict-marker lines are dropped.
-function repair(file) {
+// (kind, ts) is the row's identity: answer/close/amend append copies of a row that keep its id, kind and ts.
+function repair(file, { dryRun = false } = {}) {
   const raw = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n') : [];
   const removedMarkers = [];
   const rows = [];
@@ -189,6 +190,7 @@ function repair(file) {
     return { ...rec, id: remap.get(key) };
   });
   if (renumbered.length === 0 && removedMarkers.length === 0) return { repaired: false, renumbered, removedMarkers };
+  if (dryRun) return { repaired: false, dry_run: true, renumbered, removedMarkers };
   fs.copyFileSync(file, `${file}.bak`);
   const tmp = `${file}.repair.${process.pid}`;
   fs.writeFileSync(tmp, out.map((r) => JSON.stringify(r)).join('\n') + (out.length ? '\n' : ''));
@@ -343,7 +345,7 @@ function run(cmd, flags, pos, file) {
     return errors.length === 0 ? 0 : 1;
   }
   if (cmd === 'repair') {
-    const res = repair(file);
+    const res = repair(file, { dryRun: flags['dry-run'] === true });
     const after = load(file);
     const errors = [...after.errors, ...validate(after.records)];
     out({ ...res, pass: errors.length === 0, errors });

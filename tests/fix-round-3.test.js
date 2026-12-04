@@ -54,6 +54,16 @@ describe('item 6: state and roadmap commands on the shapes this fork and its ben
     const r = gsdJ(dir, ['state', 'advance-plan', '--phase', '3']);
     assert.deepStrictEqual([r.rc, r.json.advanced, r.json.current_plan, r.json.total_plans], [0, true, 2, 2]);
   });
+  test('a counter reading last plan closes the phase only when the phase directory has every SUMMARY; the Status line survives', () => {
+    const dir = project([{ n: '3', name: 'three' }]);
+    plans(dir, 3, 5, 1);
+    const stale = '# State\n\n## Current Position\n\nPhase: 9 of 9 (Closing)\nPlan: 14 of 14\nStatus: Ready to plan\nLast activity: 2026-01-01\n';
+    write(dir, '.planning/STATE.md', stale);
+    assert.deepStrictEqual([gsdJ(dir, ['state', 'advance-plan']).json.reason, read(dir, '.planning/STATE.md')], ['unverified_last_plan', stale]);
+    const r = gsdJ(dir, ['state', 'advance-plan', '--phase', '3']);
+    assert.deepStrictEqual([r.json.advanced, r.json.current_plan, r.json.total_plans], [true, 2, 5]);
+    assert.match(read(dir, '.planning/STATE.md'), /^Plan: 2 of 5 .*\nStatus: Ready to execute\n/m);
+  });
   test('an unparseable Plan line (`Plan: 405-10`) among several phases: file byte-identical, rc 0, warning on stderr, event logged', () => {
     const dir = project([{ n: '3', name: 'three' }, { n: '4', name: 'four' }]);
     const state = '# State\n\n## Current Position\n\nPhase: 4 of 9\nPlan: 405-10\nStatus: In progress\n\n## History\n\n### Phase 3\nPlan: 3 of 3 complete\nStatus: done\n\n### Phase 2\nPlan: 2 of 2 complete\nStatus: done\n';

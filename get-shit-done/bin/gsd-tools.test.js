@@ -9361,8 +9361,10 @@ describe('Phase 51-01: STATE.md tolerant parsing (state advance-plan / state upd
     assert.strictEqual(parsed.total_plans, parsedBefore.total, 'total_plans must match the real file\'s current total');
 
     if (parsedBefore.current >= parsedBefore.total) {
+      // The temp project has no directory for the STATE.md phase: a counter alone never closes it.
       assert.strictEqual(parsed.advanced, false);
-      assert.strictEqual(parsed.reason, 'last_plan');
+      assert.strictEqual(parsed.reason, 'unverified_last_plan');
+      assert.strictEqual(readState(), realContent);
     } else {
       assert.strictEqual(parsed.advanced, true);
       assert.strictEqual(parsed.current_plan, parsedBefore.current + 1);

@@ -352,7 +352,7 @@ Update STATE.md using gsd-tools:
 
 ```bash
 # Advance plan counter (handles last-plan edge case)
-node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" state advance-plan
+node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" state advance-plan --phase "${PHASE}"
 
 # Recalculate progress bar from disk state
 node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" state update-progress
