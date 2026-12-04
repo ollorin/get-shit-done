@@ -99,6 +99,12 @@ describe('dispatch leases', () => {
       assert.match(other('x', plan(2, 'src/a.js'), 1).error, /not file-disjoint \(shared file src\/a\.js\)/);
       assert.ok(other('y', plan(3, 'src/c.js'), 2).lease);
     });
+    test('bare plan ids of decimal and lettered phases resolve to .planning/phases/<phase>-*/<id>-PLAN.md', () => {
+      write('.planning/phases/413.1-seams/413.1-03-PLAN.md', '---\nphase: 413.1-seams\nplan: 03\nfiles_modified: [src/a.js]\n---\n');
+      write('.planning/phases/418a-audit/418a-04-PLAN.md', '---\nphase: 418a-audit\nplan: 04\nfiles_modified: [src/b.js]\n---\n');
+      assert.ok(L.begin({ cwd: dir, phase: '413.1', role: 'executor', id: 'a', plan: '413.1-03', events: [], now: T0 }).lease);
+      assert.ok(L.begin({ cwd: dir, phase: '418a', role: 'executor', id: 'b', plan: '418a-04', events: [], now: T0 + 60000 }).lease);
+    });
     test('a window lease stays exclusive beside executor leases', () => {
       ex('a', plan(1, 'src/a.js'));
       assert.ok(L.begin({ cwd: dir, phase: '1', role: 'window', id: 'w1', events: [], now: T0 + 60000 }).lease);

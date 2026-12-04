@@ -1838,11 +1838,9 @@ function cmdStatePatch(cwd, patches, raw) {
     const results = { updated: [], failed: [] };
 
     for (const [field, value] of Object.entries(patches)) {
-      const fieldEscaped = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const pattern = new RegExp(`(\\*\\*${fieldEscaped}:\\*\\*\\s*)(.*)`, 'i');
-      
-      if (pattern.test(content)) {
-        content = content.replace(pattern, `$1${value}`);
+      const next = stateSetField(content, field, value);
+      if (next !== null) {
+        content = next;
         results.updated.push(field);
       } else {
         results.failed.push(field);
@@ -1866,12 +1864,9 @@ function cmdStateUpdate(cwd, field, value) {
 
   const statePath = path.join(cwd, '.planning', 'STATE.md');
   try {
-    let content = fs.readFileSync(statePath, 'utf-8');
-    const fieldEscaped = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const pattern = new RegExp(`(\\*\\*${fieldEscaped}:\\*\\*\\s*)(.*)`, 'i');
-    if (pattern.test(content)) {
-      content = content.replace(pattern, `$1${value}`);
-      atomicWriteFileSync(statePath, content);
+    const next = stateSetField(fs.readFileSync(statePath, 'utf-8'), field, value);
+    if (next !== null) {
+      atomicWriteFileSync(statePath, next);
       output({ updated: true });
     } else {
       output({ updated: false, reason: `Field "${field}" not found in STATE.md` });
@@ -1964,6 +1959,15 @@ function stateWindow(content) {
   let end = start + 1;
   while (end < lines.length && end < start + 12 && !/^#{1,6}\s/.test(lines[end])) end++;
   return { pre: lines.slice(0, start).map((l) => l + '\n').join(''), win: lines.slice(start, end).join('\n'), post: end < lines.length ? '\n' + lines.slice(end).join('\n') : '' };
+}
+
+// `state patch` / `state update`: a bold `**Field:**` anywhere, else a plain `Field:` line of the current-position window.
+function stateSetField(content, field, value) {
+  const bold = stateReplaceField(content, field, value);
+  if (bold !== null) return bold;
+  const { pre, win, post } = stateWindow(content);
+  const pattern = new RegExp(`^([ \\t]*${field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:[ \\t]*).*$`, 'im');
+  return pattern.test(win) ? pre + win.replace(pattern, (_, lead) => lead + value) + post : null;
 }
 
 // The counter says last plan but no phase directory confirms it: Status stays as it is.
@@ -6016,7 +6020,8 @@ function cmdFrontmatterValidate(cwd, filePath, schemaName, raw) {
 // a missing runtime or an unreadable verdict never silently neuters the gate); only the legacy
 // script path keeps them as warnings[].
 // The gate's `run` is a command string: `{root}` becomes cwd and the plan path travels as an
-// argument to `sh -c`, never inside the string.
+// argument to `sh -c`, never inside the string. The pre-PR gate runs `run` verbatim, so it may end in
+// `--self-check` (its standalone form); that token is dropped here so it cannot shadow `--plan`.
 function runP0TierAssignmentGate(cwd, fullPath, deps = {}) {
   const exec = deps.exec || execFileSync;
   const exists = deps.existsSync || fs.existsSync;
@@ -6031,7 +6036,7 @@ function runP0TierAssignmentGate(cwd, fullPath, deps = {}) {
   let notFound;
   let missingMsg = 'P0 tier-assignment gate: gate command or runtime not found — skipping check';
   if (gate && typeof gate.run === 'string') {
-    const run = gate.run.split('{root}').join(cwd);
+    const run = gate.run.split('{root}').join(cwd).replace(/\s+--self-check(?=\s|$)/g, '');
     file = 'sh';
     args = ['-c', run + ' "$@"', 'sh', '--plan', fullPath, '--json'];
     notFound = err => err && (err.code === 'ENOENT' || err.status === 127);

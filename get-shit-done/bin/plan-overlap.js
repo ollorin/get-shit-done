@@ -65,8 +65,24 @@ function overlap(a, b) {
   return [...new Set(out)];
 }
 
+// A bare plan id (`413.1-03`, `418a-04`, as `dispatch begin --plan` stores it) names .planning/phases/<phase>-*/<id>-PLAN.md.
+const BARE_ID = /^(\d+[a-z]?(?:\.\d+)*)-(\d+)$/i;
+const unpad = (s) => s.replace(/^0+(?=\d)/, '').toLowerCase();
+const PLAN_FILE = /^([^-]+)-(\d+)-PLAN\.md$/i;
+function planPath(cwd, p) {
+  const m = String(p).match(BARE_ID);
+  if (!m || fs.existsSync(path.resolve(cwd, p))) return p;
+  const phases = path.join(cwd, '.planning', 'phases');
+  const isPlan = (f) => { const n = f.match(PLAN_FILE); return Boolean(n) && unpad(n[1]) === unpad(m[1]) && unpad(n[2]) === unpad(m[2]); };
+  const list = (d) => { try { return fs.readdirSync(d); } catch { return []; } };
+  for (const d of list(phases).filter((x) => unpad(x.split('-')[0]) === unpad(m[1]))) {
+    const f = list(path.join(phases, d)).find(isPlan);
+    if (f) return path.join(phases, d, f);
+  }
+  return p;
+}
 // null = unreadable; { error } = readable but its files cannot be compared.
-const readPlan = (cwd, p) => { try { return planInfo(fs.readFileSync(path.resolve(cwd, p), 'utf8'), path.basename(p), cwd); } catch { return null; } };
+const readPlan = (cwd, p) => { try { const f = planPath(cwd, p); return planInfo(fs.readFileSync(path.resolve(cwd, f), 'utf8'), path.basename(f), cwd); } catch { return null; } };
 // Repo-relative form stored in the lease; a path outside the repo stays as given.
 const repoRelative = (cwd, p) => { const rel = path.relative(cwd, path.resolve(cwd, p)).replace(/\\/g, '/'); return rel === '' || rel.startsWith('..') ? p : rel; };
 

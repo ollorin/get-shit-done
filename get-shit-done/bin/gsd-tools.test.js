@@ -2959,6 +2959,13 @@ describe('verify plan-structure — P0 tier-assignment gate (Phase 299 SC-2)', (
       assert.strictEqual(opts.cwd, dir);
     });
 
+    test('T-a2 a run ending in --self-check (the pre-PR form) reaches the gate without it, so --plan is not shadowed', () => {
+      writeCfg({ capabilities: {}, gates: [{ id: 'tier-assignment', run: 'node {root}/tools/tier.js --self-check' }] });
+      const calls = [];
+      runP0TierAssignmentGate(dir, '/p/plan.md', { exec: (...a) => { calls.push(a); return '{"violations":[]}'; } });
+      assert.deepStrictEqual(calls[0][1], ['-c', `node ${dir}/tools/tier.js "$@"`, 'sh', '--plan', '/p/plan.md', '--json']);
+    });
+
     test('T-b a plan path with a space and a quote reaches the gate as ONE argument (real sh)', () => {
       fs.mkdirSync(path.join(dir, 'tools'));
       const out = path.join(dir, 'argv.txt');
@@ -9341,6 +9348,14 @@ describe('Phase 51-01: STATE.md tolerant parsing (state advance-plan / state upd
   function readState() {
     return fs.readFileSync(path.join(tmpDir, '.planning', 'STATE.md'), 'utf-8');
   }
+
+  test('state patch and state update set plain Phase/Plan/Status lines of the Current Position block, not history lines above it', () => {
+    writeState('# State\n\nPlan: 400-52 complete\n\n## Current Position\n\nPhase: 422 of 337 (Closing)\nPlan: 14 of 14 in current phase complete\nStatus: Phase complete — ready for verification\nLast activity: 2026-12-01\n');
+    const r = runGsdTools('state patch --Phase 413 --Plan "2 of 5" --Status executing', tmpDir);
+    assert.deepStrictEqual(JSON.parse(r.output).updated, ['Phase', 'Plan', 'Status']);
+    assert.ok(JSON.parse(runGsdTools('state update "Last activity" 2026-12-04', tmpDir).output).updated);
+    assert.strictEqual(readState(), '# State\n\nPlan: 400-52 complete\n\n## Current Position\n\nPhase: 413\nPlan: 2 of 5\nStatus: executing\nLast activity: 2026-12-04\n');
+  });
 
   test('round-trip against a COPY of the actual repo .planning/STATE.md: advance-plan succeeds and correctly parses the real "Plan: N of M" line', () => {
     const realStatePath = path.join(__dirname, '..', '..', '.planning', 'STATE.md');
