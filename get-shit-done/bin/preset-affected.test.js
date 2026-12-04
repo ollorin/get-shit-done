@@ -234,7 +234,8 @@ describe('selection record and run plan', () => {
     const record = parseSelectionRecord('base: main\nreview: add\nadd: e2e/a.spec.ts # r\nscope: e2e/c*.spec.ts # D-7\n');
     assert.deepStrictEqual(record.value.scope, { patterns: ['e2e/c*.spec.ts'], decision: 'D-7' });
     assert.deepStrictEqual(ownerDecision([OWNER], 'D-7', REC), { ok: true, value: 'D-7' });
-    assert.strictEqual(ownerDecision([{ ...OWNER, source: 'CEO 2026-11-14' }], 'D-7', REC).ok, true);
+    assert.strictEqual(ownerDecision([{ ...OWNER, source: 'CEO 2026-11-14' }], 'D-7', REC, 'CEO').ok, true);
+    assert.strictEqual(ownerDecision([{ ...OWNER, source: 'CEO 2026-11-14' }], 'D-7', REC).ok, false, 'a title the project does not name is not the owner');
     const r = planRun({ selection: SELECTION, candidates: CANDIDATES, additions: record.value.additions, scope: record.value.scope });
     assert.deepStrictEqual(r.value.run, ['e2e/a.spec.ts', 'e2e/c.spec.ts']);
   });

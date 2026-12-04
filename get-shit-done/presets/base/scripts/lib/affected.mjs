@@ -328,11 +328,11 @@ export function parseSelectionRecord(text) {
 }
 
 // A record's scope stands only on a decision the owner made: the ledger's last row for the id (.planning/DECISIONS.jsonl)
-// is an active decision whose source starts with "owner" or "ceo" (owner-answer, owner-chat, ceo-answer, "CEO <date>").
+// is an active decision whose source starts with "owner" or the project's owner title (owner-chat, "<title>-answer", "<title> <date>").
 // Any other source, a ruling included, is refused; so is a decision whose answer does not name the record (repo-relative).
-export function ownerDecision(rows, id, record) {
+export function ownerDecision(rows, id, record, title = 'owner') {
   const row = rows.findLast((r) => isPlainObject(r) && r.id === id);
-  const owner = row?.kind === 'decision' && row.status === 'active' && /^(?:owner|ceo)(?:$|[-:\s])/i.test(String(row.source));
+  const owner = row?.kind === 'decision' && row.status === 'active' && new RegExp(`^(?:owner|${escapeRe(title)})(?:$|[-:\\s])`, 'i').test(String(row.source));
   const names = typeof record === 'string' && record !== '' && String(row?.answer).includes(record);
   return owner && names ? done(id) : fail(`scope decision ${id} is not an active owner decision in the ledger naming ${record}`);
 }

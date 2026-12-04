@@ -30,13 +30,20 @@ function readLedger(top) {
   } catch { return fail(`ledger ${LEDGER} unreadable or not JSON lines`); }
 }
 
+function ownerTitle(top) {
+  try {
+    const title = JSON.parse(fs.readFileSync(path.join(top, '.planning', 'config.json'), 'utf8'))?.project?.owner_title;
+    return typeof title === 'string' && title.trim() !== '' ? title.trim() : 'owner';
+  } catch { return 'owner'; }
+}
+
 const checkScope = (scope, file) => {
   if (!scope) return done(null);
   const top = repoTop();
   if (!top.ok) return top;
   const rows = readLedger(top.value);
   const record = path.relative(top.value, path.resolve(file)).split(path.sep).join('/');
-  return rows.ok ? ownerDecision(rows.value, scope.decision, record) : rows;
+  return rows.ok ? ownerDecision(rows.value, scope.decision, record, ownerTitle(top.value)) : rows;
 };
 
 function plan(argv) {
