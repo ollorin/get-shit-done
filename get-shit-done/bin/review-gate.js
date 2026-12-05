@@ -253,9 +253,11 @@ function gatesAfterFixError(execGit, cwd, phaseDir, phaseNumber) {
 
 // `gsd-tools capture stamp <file> [--gate <name>] [--paths a,b]`: refuses while tracked source has uncommitted changes (the stamp
 // would name a commit the proof did not run at). An .md record gets frontmatter `head:`; any other file gets a section line.
+// A section with `--paths` proves only those paths, so only they must be clean (another lane's dirty file elsewhere does not block it).
 function stampHead(execGit, cwd, file, { gate = 'gates', paths } = {}) {
   const names = (args) => (execGit(cwd, args).stdout || '').split('\n').map((l) => l.trim()).filter((f) => f && !f.startsWith('.planning/') && !f.startsWith('docs/'));
-  const dirty = [...names(['diff', '--name-only', 'HEAD']), ...names(['ls-files', '--others', '--exclude-standard'])];
+  const scope = paths && !/\.md$/.test(file) ? ['--', ...paths.split(',')] : [];
+  const dirty = [...names(['diff', '--name-only', 'HEAD', ...scope]), ...names(['ls-files', '--others', '--exclude-standard', ...scope])];
   if (dirty.length > 0) return { error: `uncommitted source changes (${dirty.slice(0, 3).join(', ')}): commit them first so the stamp names the commit the proof ran at` };
   const head = (execGit(cwd, ['rev-parse', 'HEAD']).stdout || '').trim();
   if (!/^[0-9a-f]{40}$/.test(head)) return { error: 'cannot read HEAD' };

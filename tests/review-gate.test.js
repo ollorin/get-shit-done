@@ -207,6 +207,8 @@ describe('head stamps: freshness is git diff <head>..HEAD on the proven paths', 
     const { d, pd } = repo();
     put(d, 'src/a.js', 'dirty');
     assert.match(rg.stampHead(execGit, d, path.join(pd, '01-REVIEW.md')).error, /uncommitted source changes \(src\/a\.js\)/);
+    assert.ok(rg.stampHead(execGit, d, path.join(pd, 'captures/gates.txt'), { gate: 'lint', paths: 'lint' }).head, 'a section with --paths checks only its own paths');
+    assert.match(rg.stampHead(execGit, d, path.join(pd, 'captures/gates.txt'), { gate: 'unit', paths: 'src' }).error, /uncommitted source changes/);
     git(d, 'checkout', '-q', 'src/a.js');
     put(d, '.planning/phases/01-p/01-REVIEW.md', '---\nhead: deadbeefdeadbeef\n---\n');
     assert.match(stale(d, pd)[0], /not a commit/);
