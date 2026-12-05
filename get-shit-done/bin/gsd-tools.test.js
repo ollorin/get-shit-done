@@ -12477,6 +12477,26 @@ describe('roadmap progress-table rewrite is header-driven, not positional', () =
     assert.strictEqual(cells[3], ' MONEY ', `Flag cell must be preserved, got: ${row}`);
     assert.match(cells[4], /^ Complete/, `Status cell must be rewritten in place, got: ${row}`);
   });
+
+  test('phase complete leaves a STATE position held by another lane', () => {
+    const phaseDir = path.join(tmpDir, '.planning', 'phases', '01-foundation');
+    fs.mkdirSync(phaseDir, { recursive: true });
+    fs.writeFileSync(path.join(phaseDir, '01-01-PLAN.md'), '# Plan');
+    fs.writeFileSync(path.join(phaseDir, '01-01-SUMMARY.md'), SELF_CHECK_PASSED_SUMMARY);
+    fs.writeFileSync(path.join(phaseDir, '01-VERIFICATION.md'), 'status: passed\n# Verification\n');
+    fs.writeFileSync(path.join(phaseDir, 'CHECKPOINT.json'), JSON.stringify({ last_step: 'verify', step_status: 'complete' }));
+    const statePath = path.join(tmpDir, '.planning', 'STATE.md');
+    fs.writeFileSync(statePath, '# State\n\n## Current Position\n\nPhase: 3 of 4 (Lane B)\nPlan: 2 of 5\nStatus: Executing\nLast activity: 2025-01-01\n');
+    seedTable('| Phase | Name | Plans | Status |', '| --- | --- | --- | --- |', '| 01 Foundation | Foundation Setup | 0/1 | In progress |', '| 02 Api | Api Setup | 0/1 | Not started |');
+    gitCommitAll(tmpDir, 'feat(01-01): foundation');
+
+    const result = runGsdTools('phase complete 1', tmpDir);
+    assert.ok(result.success, `Command failed: ${result.error}`);
+    const state = fs.readFileSync(statePath, 'utf-8');
+    assert.match(state, /^Phase: 3 of 4 \(Lane B\)$/m);
+    assert.match(state, /^Plan: 2 of 5$/m);
+    assert.match(state, /^Status: Executing$/m);
+  });
 });
 
 describe('Phase 57-03: failure classification & escalation bound logic', () => {

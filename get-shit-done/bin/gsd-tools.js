@@ -9597,28 +9597,32 @@ function cmdPhaseComplete(cwd, phaseNum, raw, opts = {}) {
     const set = (field, value) => { stateContent = stateReplaceFieldTolerant(stateContent, field, value) || stateContent; };
     const phaseTotal = (stateContent.match(/^\s*Phase:\s*\d+[a-z]?(?:\.\d+)?\s+of\s+(\d+)/im) || [])[1] || totalPhases;
 
-    // Bold-field STATE.md (unchanged behaviour)
-    stateContent = stateContent.replace(
-      /(\*\*Current Phase:\*\*\s*).*/,
-      `$1${nextPhaseNum || phaseNum}`
-    );
-    if (nextPhaseName) {
+    // Parallel lanes: a position held by another phase stays (Platform: completing 418a moved it off a running 413.1).
+    const positionPhase = (stateContent.match(/^\s*(?:\*\*Current Phase:\*\*|Phase:)\s*(\d+[a-z]?(?:\.\d+)?)/im) || [])[1];
+    const movePosition = !positionPhase || normalizePhaseName(positionPhase) === normalizePhaseName(String(phaseNum));
+    if (movePosition) {
       stateContent = stateContent.replace(
-        /(\*\*Current Phase Name:\*\*\s*).*/,
-        `$1${nextPhaseName.replace(/-/g, ' ')}`
+        /(\*\*Current Phase:\*\*\s*).*/,
+        `$1${nextPhaseNum || phaseNum}`
       );
+      if (nextPhaseName) {
+        stateContent = stateContent.replace(
+          /(\*\*Current Phase Name:\*\*\s*).*/,
+          `$1${nextPhaseName.replace(/-/g, ' ')}`
+        );
+      }
+      // Plain-prose STATE.md ("Phase: 2 of 4 (Name)")
+      if (/^\s*Phase:\s*\d/im.test(stateContent)) {
+        const label = nextPhaseName ? ` (${nextPhaseName.replace(/-/g, ' ')})` : '';
+        set('Phase', `${nextPhaseNum || phaseNum}${phaseTotal ? ` of ${phaseTotal}` : ''}${label}`);
+      }
+      set('Status', isLastPhase ? 'Milestone complete' : 'Ready to plan');
+      set('Current Plan', 'Not started');
+      if (/^\s*Plan:/im.test(stateContent)) set('Plan', 'Not started');
     }
-    // Plain-prose STATE.md ("Phase: 2 of 4 (Name)")
-    if (/^\s*Phase:\s*\d/im.test(stateContent)) {
-      const label = nextPhaseName ? ` (${nextPhaseName.replace(/-/g, ' ')})` : '';
-      set('Phase', `${nextPhaseNum || phaseNum}${phaseTotal ? ` of ${phaseTotal}` : ''}${label}`);
-    }
-    set('Status', isLastPhase ? 'Milestone complete' : 'Ready to plan');
-    set('Current Plan', 'Not started');
-    if (/^\s*Plan:/im.test(stateContent)) set('Plan', 'Not started');
     set('Last Activity', today);
     set('Last activity', today);
-    set('Last Activity Description', `Phase ${phaseNum} complete${nextPhaseNum ? `, transitioned to Phase ${nextPhaseNum}` : ''}`);
+    set('Last Activity Description', `Phase ${phaseNum} complete${movePosition && nextPhaseNum ? `, transitioned to Phase ${nextPhaseNum}` : ''}`);
 
     atomicWriteFileSync(statePath, stateContent);
   }
