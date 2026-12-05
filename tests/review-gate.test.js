@@ -235,6 +235,13 @@ describe('head stamps: freshness is git diff <head>..HEAD on the proven paths', 
     rg.stampHead(execGit, d, gates, { gate: 'unit', paths: 'src' });
     commit(d, 'docs: rerun');
     assert.deepStrictEqual(only(/./), [], 'a newer unit section supersedes the stale one');
+    put(d, 'src/a.js', '3'); commit(d, 'fix(01-review): g');
+    rg.stampHead(execGit, d, gates, { gate: 'unit-r2', paths: 'src' });
+    commit(d, 'docs: rerun r2');
+    put(d, 'src/a.js', '4'); commit(d, 'fix(01-review): h');
+    rg.stampHead(execGit, d, gates, { gate: 'unit', paths: 'src' });
+    commit(d, 'docs: rerun plain');
+    assert.deepStrictEqual(only(/./), [], 'a -r<N> section and the plain name are one gate: the newest of them counts');
     fs.writeFileSync(gates, 'old unstamped capture\n');
     assert.deepStrictEqual(only(/./), []);
   });

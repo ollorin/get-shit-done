@@ -220,7 +220,8 @@ function staleRecordErrors(execGit, cwd, phaseDir, phaseNumber, names, touched, 
   if (fs.existsSync(gates)) {
     const newest = new Map();
     const text = fs.readFileSync(gates, 'utf8');
-    for (const m of text.matchAll(SECTION)) newest.set(m[1], { head: m[2], paths: m[3] ? m[3].split(',') : null });
+    // A `-r<N>` suffix (`unit-r2`) is a restamp of `unit`, not a separate gate: only the newest of them counts.
+    for (const m of text.matchAll(SECTION)) newest.set(m[1].replace(/-r\d+$/, ''), { head: m[2], paths: m[3] ? m[3].split(',') : null });
     // Parse or fail: a `# gate=` line that does not match the stamp format would otherwise leave its section unchecked.
     const declared = text.split('\n').filter((l) => /^# gate=/.test(l));
     const parsed = [...text.matchAll(SECTION)].length;
