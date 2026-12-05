@@ -12430,7 +12430,7 @@ describe('roadmap progress-table rewrite is header-driven, not positional', () =
     const roadmapPath = seedTable(
       '| Phase | Name | Plans | Status |',
       '| --- | --- | --- | --- |',
-      '| 01 Foundation | Foundation Setup | 1/1 | In progress |',
+      '| 01 Foundation | Foundation Setup | 0/1 | In progress (0/1 plans) |',
       '| 02 Api | Api Setup | 0/1 | Not started |',
     );
     gitCommitAll(tmpDir, 'feat(01-01): foundation');
@@ -12442,8 +12442,9 @@ describe('roadmap progress-table rewrite is header-driven, not positional', () =
     const cells = row.split('|').slice(1, -1);
     assert.strictEqual(cells.length, 4, `row must keep 4 cells, got: ${row}`);
     assert.strictEqual(cells[1], ' Foundation Setup ', `Name cell must be byte-preserved, got: ${row}`);
-    assert.strictEqual(cells[2], ' 1/1 ', `Plans cell must be untouched, got: ${row}`);
-    assert.match(cells[3], /^ Complete/, `Status cell must be rewritten in place, got: ${row}`);
+    // A stale tally from the last update-plan-progress is restated from disk (Platform 418a: "Complete (2/4 plans)" with 4/4 on disk).
+    assert.strictEqual(cells[2], ' 1/1 ', `Plans cell must carry the on-disk count, got: ${row}`);
+    assert.match(cells[3], /^ Complete \(1\/1 plans\)/, `Status cell must be rewritten in place, got: ${row}`);
     assert.ok(!cells[3].includes('Api'), `the next phase's name must never land in this row: ${row}`);
   });
 

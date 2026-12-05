@@ -9167,6 +9167,16 @@ function retargetPhasePlansLine(roadmapContent, phaseEscaped, planCountText) {
   });
 }
 
+// Only a plan tally is ours to retarget; any other N/M (a verification score "22/24") is the author's.
+const PLAN_TALLY_RE = /\b\d+\s*\/\s*\d+\s+plans?\b/i;
+
+function renderPlansCell(existing, progressToken) {
+  const text = existing.trim();
+  const tally = /\b\d+\s*(?:\/|of\s+)\s*(?:\d+|TBD)\b/i;
+  if (tally.test(text)) return text.replace(tally, progressToken);
+  return text === '' ? progressToken : `${progressToken} — ${text}`;
+}
+
 function cmdRoadmapUpdatePlanProgress(cwd, phaseNum, raw) {
   if (!phaseNum) {
     error('phase number required for roadmap update-plan-progress');
@@ -9227,19 +9237,12 @@ function cmdRoadmapUpdatePlanProgress(cwd, phaseNum, raw) {
       const sameWord = lifecycle && lifecycle[2].toLowerCase() === status.toLowerCase();
       const head = sameWord ? leadWithWord : `${leadPrefix}${status} `;
       if (rest === '') return `${head}(${progressToken} plans)`.trim();
-      // Only a plan tally is this command's to retarget; any other N/M (a verification score "22/24") is the author's.
-      const planTally = /\b\d+\s*\/\s*\d+\s+plans?\b/i;
-      const retargeted = planTally.test(rest)
-        ? rest.replace(planTally, `${progressToken} plans`)
+      const retargeted = PLAN_TALLY_RE.test(rest)
+        ? rest.replace(PLAN_TALLY_RE, `${progressToken} plans`)
         : `${rest} (${progressToken} plans)`;
       return `${head}${retargeted}`.trim();
     },
-    (existing) => {
-      const text = existing.trim();
-      const tally = /\b\d+\s*(?:\/|of\s+)\s*(?:\d+|TBD)\b/i;
-      if (tally.test(text)) return text.replace(tally, progressToken);
-      return text === '' ? progressToken : `${progressToken} — ${text}`;
-    },
+    (existing) => renderPlansCell(existing, progressToken),
   );
   roadmapContent = tableResult.content;
   const tableUpdated = tableResult.updated;
@@ -9533,16 +9536,14 @@ function cmdPhaseComplete(cwd, phaseNum, raw, opts = {}) {
         const text = existing.trim();
         if (text === '') return `Complete (${today})`;
         const lifecycle = text.match(/^(\W*)(not started|in progress|complete|completed|executed|planned|blocked)\b/i);
-        const rest = (lifecycle ? text.slice(lifecycle[0].length) : text).trim();
-        const leadWithWord = lifecycle
-          ? text.slice(0, lifecycle[0].length) + (text[lifecycle[0].length] === ' ' ? ' ' : '')
-          : '';
+        const rest = (lifecycle ? text.slice(lifecycle[0].length) : text).trim()
+          .replace(PLAN_TALLY_RE, `${summaryCount}/${planCount} plans`);
         const leadPrefix = lifecycle ? lifecycle[1] : '';
         const sameWord = lifecycle && lifecycle[2].toLowerCase() === 'complete';
         const dated = /\d{4}-\d{2}-\d{2}/.test(text);
         return `${leadPrefix}${sameWord ? '' : 'Complete '}${rest}${dated ? '' : ` (completed ${today})`}`.trim();
       },
-      null,
+      (existing) => renderPlansCell(existing, `${summaryCount}/${planCount}`),
     );
     roadmapContent = tableResult.content;
     if (!tableResult.updated && tableResult.reason) {
