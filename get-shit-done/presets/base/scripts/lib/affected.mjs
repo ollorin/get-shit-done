@@ -17,7 +17,7 @@
 //                 applies to the changed path only,
 //                 a candidate in that set is selected, and a page file in that set selects each candidate whose text (or
 //                 the text of a file it imports) names the page's route
-//   derive.migrations optional { match: regex, objects: [{ match: regex on "schema.name", buckets }] }: a changed path
+//   derive.migrations optional { match: regex, objects?: [{ match: regex on "schema.name", buckets }] }: a changed path
 //                 matching it is parsed for the schema-qualified objects it creates or changes (sqlObjects); each graphed
 //                 file naming an object selects as if it had changed, and every object adds the buckets of the first
 //                 objects entry matching it (none: every bucket); an unparsed statement widens to every bucket
@@ -65,16 +65,17 @@ function parseBucketFiles(raw, key, map) {
 function parseMigrations(raw, key, bucketFiles) {
   if (raw === undefined) return done(null);
   const what = `${key}.derive.migrations`;
+  const rawObjects = isPlainObject(raw) ? raw.objects ?? [] : null;
   const okObjects = isPlainObject(raw) && Object.keys(raw).every((k) => k === 'match' || k === 'objects')
-    && Array.isArray(raw.objects) && raw.objects.length > 0
-    && raw.objects.every((o) => isPlainObject(o) && isStrings(o.buckets) && o.buckets.length > 0);
-  if (!okObjects) return fail(`${what} must be { match, objects: [{ match, buckets }] } with objects and buckets non-empty`);
-  const names = raw.objects.flatMap((o) => o.buckets);
-  if (!bucketFiles || !names.every((b) => bucketFiles.has(b))) return fail(`${what} buckets need ${key}.bucket_files entries`);
+    && Array.isArray(rawObjects)
+    && rawObjects.every((o) => isPlainObject(o) && isStrings(o.buckets) && o.buckets.length > 0);
+  if (!okObjects) return fail(`${what} must be { match, objects?: [{ match, buckets }] } with buckets non-empty`);
+  const names = rawObjects.flatMap((o) => o.buckets);
+  if (names.length > 0 && (!bucketFiles || !names.every((b) => bucketFiles.has(b)))) return fail(`${what} buckets need ${key}.bucket_files entries`);
   const m = compile(raw.match, `${what}.match`);
-  const objects = compileAll(raw.objects.map((o) => o.match), `${what}.objects`);
+  const objects = compileAll(rawObjects.map((o) => o.match), `${what}.objects`);
   const bad = [m, objects].find((x) => !x.ok);
-  return bad ?? done({ match: m.value, objects: raw.objects.map((o, i) => ({ re: objects.value[i], buckets: o.buckets })) });
+  return bad ?? done({ match: m.value, objects: rawObjects.map((o, i) => ({ re: objects.value[i], buckets: o.buckets })) });
 }
 
 function parseDerive(raw, key, bucketFiles) {

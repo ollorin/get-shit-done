@@ -176,6 +176,20 @@ describe('derived spec selection, widening buckets and the empty-selection error
     assert.match(parseSelectorConfig({ ...raw, derive: { ...raw.derive, migrations: { match: 'x', objects: [{ match: 'y', buckets: ['nope'] }] } } }, 'k').error, /bucket_files/);
   });
 
+  test('a config with empty always_run and fallback and no map, bucket_files or migration objects is valid', async () => {
+    const { parseSelectorConfig, selectAffected, importGraph } = await load();
+    const raw = { file_pattern: UI.file_pattern, always_run: [], fallback: [], derive: { ...UI.derive, migrations: { match: '^db/m/' } } };
+    const parsed = parseSelectorConfig(raw, 'k');
+    assert.ok(parsed.ok, parsed.error);
+    const texts = new Map([...TEXTS, ['src/lib/grid.ts', 'export const grid = () => sql`select shop.price_of(1)`;']]);
+    const sql = new Map([['db/m/1.sql', 'alter function shop.price_of(int) set lock_timeout = 1;']]);
+    const all = [...ALL, ...sql.keys()];
+    const graph = { texts, sql, deps: importGraph(texts, new Set(all), parsed.value.derive.aliases) };
+    const r = selectAffected({ changed: ['db/m/1.sql'], all, config: parsed.value, graph });
+    assert.ok(r.ok, r.error);
+    assert.deepStrictEqual([r.value.full, r.value.buckets, r.value.files], [false, [], ['e2e/admin-staff.spec.ts']]);
+  });
+
   test('sqlObjects reads top-level statements only; an unqualified object is an error value', async () => {
     const { sqlObjects } = await load();
     const text = "-- x.y\ncreate or replace function a.f() returns int as $b$ select c.g(); $b$ language sql;\ncomment on table a.t is 'd.e; f';";
