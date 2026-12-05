@@ -19,6 +19,17 @@ describe('parseDeps', () => {
     assert.deepStrictEqual(d.parseDeps(null), []);
     assert.deepStrictEqual(d.parseDeps('01'), ['1']);
   });
+  test('prose, parentheses and versions add no phase; ranges expand', () => {
+    assert.deepStrictEqual(d.parseDeps('Nothing (first phase of the milestone; v0.5.0 consent and geo shipped)'), []);
+    assert.deepStrictEqual(d.parseDeps('Nothing in this milestone (v0.3.0 shipped)'), []);
+    assert.deepStrictEqual(d.parseDeps('No dependency on 12'), []);
+    assert.deepStrictEqual(d.parseDeps('Phase 18, Phase 22 (signal and verdict tables), Phase 23 (staff event)'), ['18', '22', '23']);
+    assert.deepStrictEqual(d.parseDeps('Phase 55, 57, 58'), ['55', '57', '58']);
+    assert.deepStrictEqual(d.parseDeps('Phases 26, 27'), ['26', '27']);
+    assert.deepStrictEqual(d.parseDeps('Phase 53-56'), ['53', '54', '55', '56']);
+    assert.deepStrictEqual(d.parseDeps('Phases 18 to 20'), ['18', '19', '20']);
+    assert.deepStrictEqual(d.parseDeps('Phase 29 to Phase 31'), ['29', '30', '31']);
+  });
 });
 
 describe('next', () => {

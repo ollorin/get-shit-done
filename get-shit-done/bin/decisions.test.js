@@ -385,6 +385,21 @@ describe('decisions CLI strictness, amend/supersede, gate and check-plan output'
     assert.notStrictEqual(cli(file, 'supersede', d.id, '--answer', 'x', '--source', 'y').status, 0);
   });
 
+  test('an A- row amends in place and supersedes into a D- row that overrides it', () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-dec-')), 'D.jsonl');
+    const a = JSON.parse(cli(file, 'add', '--kind', 'assumption', '--source', 'milestone-review', '--question', 'q', '--default', 'x', '--reversibility', 'cheap', '--phases', '3').stdout);
+    assert.strictEqual(cli(file, 'amend', a.id, '--question', 'q2').status, 0);
+    assert.strictEqual(load(file).records.find((r) => r.id === a.id).question, 'q2');
+    const s = cli(file, 'supersede', a.id, '--answer', 'y', '--source', 'opus-ruling');
+    assert.strictEqual(s.status, 0, s.stderr);
+    const { records } = load(file);
+    const next = records.find((r) => r.id === JSON.parse(s.stdout).id);
+    assert.strictEqual(next.kind, 'decision');
+    assert.strictEqual(records.find((r) => r.id === a.id).resolved_by, next.id);
+    assert.deepStrictEqual(validate(records), []);
+    assert.notStrictEqual(cli(file, 'supersede', a.id, '--answer', 'z', '--source', 'y').status, 0);
+  });
+
   test('gate without --phase is an error, not phase "undefined"', () => {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-dec-')), 'D.jsonl');
     const r = cli(file, 'gate');

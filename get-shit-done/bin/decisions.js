@@ -14,7 +14,8 @@ const STATUS = {
   assumption: ['open', 'confirmed', 'overridden'],
   rework: ['open', 'accepted', 'done'],
 };
-const PHASE_RE = /^\d+[a-z]?(\.\d+)?$/;
+const RETIRED = { decision: 'superseded', assumption: 'overridden' };
+const PHASE_RE =/^\d+[a-z]?(\.\d+)?$/;
 const EXIT_CORRUPT = 3;
 const MUTATING = new Set(['add', 'map', 'answer', 'close', 'repair', 'amend', 'supersede']);
 const FLAGS = {
@@ -36,7 +37,7 @@ const FLAGS = {
 for (const flags of Object.values(FLAGS)) flags.push('cwd');
 const USAGE = 'usage: decisions.js <command> [flags]\n'
   + Object.entries(FLAGS).map(([c, f]) => `  ${c} ${f.map((x) => `[--${x}]`).join(' ')}${c === 'check-plan' ? ' <PLAN.md>... (--phase N and at least one plan file are required)' : ''}`).join('\n')
-  + '\n  amend D-NN: rewrite fields of a decision in place; supersede D-NN --answer A --source S: new D- row replaces it'
+  + '\n  amend D-NN|A-NN: rewrite fields of a row in place; supersede D-NN|A-NN --answer A --source S: new D- row replaces it'
   + '\n  exit 2 = gate parks the phase, 3 = ledger corrupt (treat as block; ' + 'REPAIR_HINT_PLACEHOLDER' + '), 64 = usage, 1 = error or unknown flag\n';
 const LOCK_STALE_MS = 5000;
 const LOCK_WAIT_MS = 10000;
@@ -401,8 +402,8 @@ function run(cmd, flags, pos, file) {
     return 0;
   }
   if (cmd === 'amend' || cmd === 'supersede') {
-    const old = records.find((r) => r.id === pos[0] && r.kind === 'decision');
-    if (!old) throw new Error(`${cmd} D-NN: ${pos[0]} is not a decision in ${file}`);
+    const old = records.find((r) => r.id === pos[0] && RETIRED[r.kind]);
+    if (!old) throw new Error(`${cmd} D-NN|A-NN: ${pos[0]} is not a decision or assumption in ${file}`);
     const ts = new Date().toISOString();
     const edits = {
       ...(str(flags.question) ? { question: flags.question } : {}),
@@ -414,20 +415,22 @@ function run(cmd, flags, pos, file) {
     if (cmd === 'amend') {
       if (Object.keys(edits).length === 0 && !str(flags.source)) throw new Error('amend D-NN needs at least one of --question --answer --phases --global --milestone --source');
       const next = { ...old, ...edits, ...(str(flags.source) ? { source: flags.source } : {}), amended_ts: ts };
-      const errs = validate([next]).filter((m) => m.startsWith(next.id + ':'));
+      const errs = validate([...records.filter((r) => r.id !== next.id), next]).filter((m) => m.startsWith(next.id + ':'));
       if (errs.length) { out({ pass: false, errors: errs }); return 1; }
       append(file, next);
       out(next);
       return 0;
     }
-    if (old.status !== 'active') throw new Error(`${old.id} is already ${old.status}`);
-    if (!str(flags.answer) || !str(flags.source)) throw new Error('supersede D-NN --answer A --source S');
-    const rec = { ...old, ...edits, id: nextId(records, 'decision'), ts, source: flags.source, status: 'active', supersedes: old.id };
-    delete rec.superseded_by; delete rec.amended_ts;
+    if (old.status === RETIRED[old.kind]) throw new Error(`${old.id} is already ${old.status}`);
+    if (!str(flags.answer) || !str(flags.source)) throw new Error('supersede D-NN|A-NN --answer A --source S');
+    const rec = { ...old, ...edits, kind: 'decision', id: nextId(records, 'decision'), ts, source: flags.source, status: 'active', supersedes: old.id };
+    ['superseded_by', 'amended_ts', 'resolved_by', 'answered_ts', 'default', 'options', 'reversibility'].forEach((k) => delete rec[k]);
     const errs = validate([...records, rec]).filter((m) => m.startsWith(rec.id + ':'));
     if (errs.length) { out({ pass: false, errors: errs }); return 1; }
     append(file, rec);
-    append(file, { ...old, status: 'superseded', superseded_by: rec.id });
+    append(file, old.kind === 'decision'
+      ? { ...old, status: 'superseded', superseded_by: rec.id }
+      : { ...old, status: 'overridden', answer: rec.answer, answered_ts: ts, resolved_by: rec.id });
     out({ id: rec.id, supersedes: old.id });
     return 0;
   }

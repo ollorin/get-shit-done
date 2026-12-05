@@ -8416,18 +8416,8 @@ function cmdRoadmapAnalyze(cwd, raw) {
         const phA = incompletePhases[i];
         const phB = incompletePhases[j];
 
-        // Parse depends_on strings (may be "Phase 35" style)
-        function parseDeps(depsStr) {
-          if (!depsStr) return [];
-          const matches = [];
-          const re = /Phase\s+(\d+)/gi;
-          let m;
-          while ((m = re.exec(depsStr)) !== null) matches.push(parseInt(m[1]));
-          return matches;
-        }
-
-        const depsA = parseDeps(phA.depends_on);
-        const depsB = parseDeps(phB.depends_on);
+        const depsA = dispatch.parseDeps(phA.depends_on).map((n) => parseInt(n));
+        const depsB = dispatch.parseDeps(phB.depends_on).map((n) => parseInt(n));
         const numA = parseInt(phA.number) || 0;
         const numB = parseInt(phB.number) || 0;
 

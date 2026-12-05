@@ -13,9 +13,25 @@ const DEATH_RE = /(rate[- ]limit|session limit|usage limit|hit your limit|limit 
 const phaseKey = (p) => (p == null ? null : String(p).trim().replace(/^0+(?=\d)/, ''));
 const evPhase = (e) => phaseKey(e && (e.phase != null ? e.phase : e.data && e.data.phase));
 
+// Numbers count only in a list led by "Phase(s)" or opening the line; parenthesised prose and
+// version strings are ignored, and "53-65" / "18 to 24" expand to every integer phase between.
+const NUM = '\\d+[a-z]?(?:\\.\\d+)?';
+const SEP = '\\s*(?:,|&|\\band\\b|\\bto\\b|-|–)\\s*(?:Phases?\\s+)?';
+const LIST_RE = new RegExp(`(?:^|\\bPhases?\\s+)(${NUM}(?:${SEP}${NUM})*)`, 'gi');
+const ITEM_RE = new RegExp(`(${NUM})(?:\\s*(?:\\bto\\b|-|–)\\s*(?:Phases?\\s+)?(${NUM}))?`, 'gi');
+const INT_RE = /^\d+$/;
+
+const expandItem = ([, a, b]) => {
+  if (!b) return [a];
+  if (!INT_RE.test(a) || !INT_RE.test(b) || +b < +a) return [a, b];
+  return Array.from({ length: +b - +a + 1 }, (_, i) => String(+a + i));
+};
+
 function parseDeps(depends) {
-  if (!depends || /^\s*none\b/i.test(depends)) return [];
-  return (String(depends).match(/\d+[a-z]?(?:\.\d+)?/g) || []).map(phaseKey);
+  const text = String(depends || '').replace(/\([^)]*\)/g, ' ').trim();
+  if (/^(none|nothing|no\b)/i.test(text)) return [];
+  const nums = [...text.matchAll(LIST_RE)].flatMap((m) => [...m[1].matchAll(ITEM_RE)].flatMap(expandItem));
+  return [...new Set(nums.map(phaseKey))];
 }
 
 // Fold the event stream into one state per phase.
