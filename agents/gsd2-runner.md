@@ -5,7 +5,7 @@ tools: Bash, Read
 model: haiku
 color: green
 omitClaudeMd: true
-maxTurns: 30
+maxTurns: 150
 effort: low
 autoCompactWindow: 900000
 ---
