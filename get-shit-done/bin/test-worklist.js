@@ -208,12 +208,13 @@ function walk(dir, root) {
   });
 }
 
-function listFiles({ cwd, base, dir }) {
+function listFiles({ cwd, base, dir, own }) {
   if (dir) {
     const rel = path.relative(cwd, path.resolve(cwd, dir)).split(path.sep).join('/') || '.';
     return walk(rel === '.' ? '' : rel, cwd).filter(isTestFile).sort().map((file) => ({ file, in_diff: true }));
   }
-  const changed = git(cwd, ['diff', '--name-only', '--diff-filter=ACMR', `${base}..HEAD`, '--', '.', ':!.planning']).filter(isTestFile);
+  // `own`: files of the phase's own tagged commits, so other lanes merged after the base stay out.
+  const changed = git(cwd, ['diff', '--name-only', '--diff-filter=ACMR', `${base}..HEAD`, '--', '.', ':!.planning']).filter((f) => isTestFile(f) && (!own || own.has(f)));
   const set = new Set(changed);
   const dirs = [...new Set(changed.map((f) => path.posix.dirname(f)))];
   const siblings = dirs.flatMap((d) => fs.readdirSync(path.join(cwd, d), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.posix.join(d, e.name)))
@@ -255,10 +256,10 @@ function timingsFromCommand(cwd, cmd, files) {
   return rows.filter((x) => want.has(x.file) && Number.isFinite(x.seconds)).map((x) => ({ file: x.file, seconds: round(x.seconds), rc: 0 }));
 }
 
-// opts: { cwd, base | dir, commands, run }. Throws on an unusable profile or git failure.
+// opts: { cwd, base | dir, own (Set, optional), commands, run }. Throws on an unusable profile or git failure.
 function buildWorklist(opts) {
-  const { cwd, base, dir, commands = {}, run } = opts;
-  const files = listFiles({ cwd, base, dir });
+  const { cwd, base, dir, own, commands = {}, run } = opts;
+  const files = listFiles({ cwd, base, dir, own });
   const inDiff = files.filter((f) => f.in_diff).map((f) => f.file);
   const dup = duplicateCandidates(files.map((f) => ({ ...f, ext: path.extname(f.file), source: fs.readFileSync(path.join(cwd, f.file), 'utf8') })));
   const result = { source: dir ? { dir } : { base }, files, duplicate_candidates: dup.candidates, unsupported: dup.unsupported };

@@ -240,4 +240,17 @@ describe('CLI', () => {
     assert.strictEqual(bad.status, 1);
     assert.match(bad.stderr + bad.stdout, /missing file row/);
   });
+  test('test-worklist --phase lists only the phase\'s own commits, not another lane merged after the base', () => {
+    const { root } = repo('feat(07-01): work');
+    fs.mkdirSync(path.join(root, '.planning', 'phases', '07-demo'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.planning', 'ROADMAP.md'), '# Roadmap\n\n### Phase 7: Demo\n**Goal**: x\n');
+    fs.mkdirSync(path.join(root, 'lane'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'lane', 'other.test.js'), `test('z', () => { ${BODY_C} });\n`);
+    execFileSync('git', ['add', '-A'], { cwd: root });
+    execFileSync('git', ['commit', '-q', '-m', 'feat(08-01): other lane'], { cwd: root });
+    const wl = spawnSync('node', [TOOL, 'test-worklist', '--phase', '7', '--no-run', '--cwd', root], { encoding: 'utf8' });
+    assert.strictEqual(wl.status, 0, wl.stderr);
+    const files = JSON.parse(wl.stdout).files.map((f) => f.file);
+    assert.ok(files.includes('tests/new.test.js') && !files.includes('lane/other.test.js'), files.join(','));
+  });
 });

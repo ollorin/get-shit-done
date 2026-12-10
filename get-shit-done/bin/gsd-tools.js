@@ -10696,6 +10696,9 @@ function stewardPhase(cwd, args) {
   return info;
 }
 
+// Files of the phase's own tagged commits: the steward's scope (not every lane merged since the phase base).
+const phaseOwnFiles = (cwd, phase) => new Set(reviewGate.phaseCommits(execGit, cwd, phase).flatMap((c) => c.files));
+
 function cmdTestWorklist(cwd, args) {
   const flag = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : null);
   const info = stewardPhase(cwd, args);
@@ -10704,7 +10707,7 @@ function cmdTestWorklist(cwd, args) {
   const commands = (readRawConfig(cwd).stack || {}).commands || {};
   let worklist;
   try {
-    worklist = testWorklist.buildWorklist({ cwd, base: info ? phaseBase(cwd, info.phase_number) : null, dir, commands, run: !args.includes('--no-run') });
+    worklist = testWorklist.buildWorklist({ cwd, base: info ? phaseBase(cwd, info.phase_number) : null, own: info ? phaseOwnFiles(cwd, info.phase_number) : null, dir, commands, run: !args.includes('--no-run') });
   } catch (e) { error(`test-worklist: ${e.message}`); }
   const out = flag('--out') || (info && !args.includes('--no-run') ? path.join(info.directory, 'captures', 'test-worklist.json') : null);
   if (out) {
@@ -10732,7 +10735,7 @@ function cmdVerifyStewardReturn(cwd, args) {
   let worklist;
   if (fs.existsSync(path.resolve(cwd, wlPath))) worklist = JSON.parse(fs.readFileSync(path.resolve(cwd, wlPath), 'utf8'));
   else if (info) {
-    try { worklist = testWorklist.buildWorklist({ cwd, base: phaseBase(cwd, info.phase_number), commands: {}, run: false }); } catch (e) { error(`steward-return: ${e.message}`); }
+    try { worklist = testWorklist.buildWorklist({ cwd, base: phaseBase(cwd, info.phase_number), own: phaseOwnFiles(cwd, info.phase_number), commands: {}, run: false }); } catch (e) { error(`steward-return: ${e.message}`); }
   } else error(`steward-return: worklist ${wlPath} not found`);
   if (!fs.existsSync(path.resolve(cwd, file))) error(`steward-return: return file ${file} not found`);
   const errors = testWorklist.checkReturn(fs.readFileSync(path.resolve(cwd, file), 'utf8'), worklist);
