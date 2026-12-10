@@ -261,6 +261,35 @@ describe('head stamps: freshness is git diff <head>..HEAD on the proven paths', 
     put(d, 'docs/a.md', '2'); commit(d, 'docs(01-docs): a');
     assert.deepStrictEqual(rg.staleRecordErrors(execGit, d, pd, '01', [], ['src/a.js']), []);
   });
+  test('gates.txt paths= section: another phase\'s commit on a path only it changed does not stale it; on this phase\'s file, or untagged, it does', () => {
+    const { d, pd, gates } = repo();
+    const run = () => rg.staleRecordErrors(execGit, d, pd, '01', [], ['src/a.js']).join('\n');
+    rg.stampHead(execGit, d, gates, { gate: 'unit', paths: 'src' }); commit(d, 'docs: gates');
+    put(d, 'src/other.js', '1'); commit(d, 'feat(02-01): other lane adds a file under src');
+    put(d, 'src/other.js', '2'); commit(d, 'fix(416a-03): lettered other lane');
+    assert.strictEqual(run(), '', 'other phases\' tagged commits on files this phase never changed');
+    put(d, 'src/a.js', '2'); commit(d, 'feat(02-02): other lane edits this phase\'s file');
+    assert.match(run(), /section unit is stale: src\/a\.js/, 'a change to the code this phase\'s gate proved stales it, whoever commits');
+    rg.stampHead(execGit, d, gates, { gate: 'unit', paths: 'src' }); commit(d, 'docs: rerun');
+    put(d, 'src/other.js', '3'); commit(d, 'tweak without a phase tag');
+    assert.match(run(), /section unit is stale: src\/other\.js/, 'an untagged commit stales it');
+  });
+  test('a "# gate=" line with spaces in paths is superseded by a newer parsable section of the same gate; capture stamp refuses to write one', () => {
+    const { d, pd, gates } = repo();
+    const sha = git(d, 'rev-parse', 'HEAD').toString().trim();
+    fs.mkdirSync(path.dirname(gates), { recursive: true });
+    fs.writeFileSync(gates, `# gate=unit head=${sha} paths=src a\n# gate=lint head=${sha} paths=lint x\nout\n# gate=unit-r2 head=${sha} paths=src\n`);
+    const errs = rg.staleRecordErrors(execGit, d, pd, '01', [], ['src/a.js']).join('\n');
+    assert.match(errs, /1 "# gate=" line\(s\) that do not parse/);
+    assert.match(errs, /gate=lint/);
+    assert.ok(!/gate=unit head/.test(errs), 'the unit line is superseded');
+    fs.writeFileSync(gates, `# gate=unit head=${sha} paths=src\n# gate=unit head=${sha} paths=src a\n`);
+    assert.match(rg.staleRecordErrors(execGit, d, pd, '01', [], ['src/a.js']).join('\n'), /1 "# gate=" line\(s\) that do not parse/, 'an older section never supersedes a newer unparsable one');
+    const before = fs.readFileSync(gates, 'utf8');
+    assert.match(rg.stampHead(execGit, d, gates, { gate: 'unit', paths: 'src a' }).error, /no spaces/);
+    assert.match(rg.stampHead(execGit, d, gates, { gate: 'my gate', paths: 'src' }).error, /no spaces/);
+    assert.strictEqual(fs.readFileSync(gates, 'utf8'), before, 'nothing written');
+  });
   test('a "# gate=" line that does not parse is an error, not a silently unchecked section', () => {
     const { d, pd, gates } = repo();
     fs.mkdirSync(path.dirname(gates), { recursive: true });

@@ -166,9 +166,24 @@ function recordTs(execGit, cwd, file) {
 // Records stamped with the git HEAD they were produced at are fresh until a later commit changes a path they prove
 // (`git diff <head>..HEAD`), not by file time. `{N}-REVIEW.md` / `{N}-VERIFICATION.md` carry frontmatter `head: <sha>` and prove the
 // phase's source files; a `captures/gates.txt` section starts with `# gate=<name> head=<sha> [paths=<a,b>]` (written by
-// `gsd-tools capture stamp`) and proves its `paths` (default: the phase's source files); the newest section per gate counts.
+// `gsd-tools capture stamp`) and proves its `paths` (default: the phase's source files) against changes that are the phase's own
+// (inPathsFor: a file the phase changed, or one an untagged or own-tagged commit changed); the newest section per gate counts.
 // An unstamped record keeps the older file-time rule (mtimeStaleErrors); an unstamped gates.txt is not checked.
 const SECTION = /^# gate=(\S+) head=([0-9a-f]{7,40})(?: paths=(\S+))?[ \t\r]*$/gm;
+const SECTION_LINE = new RegExp(SECTION.source);
+const sectionLine = (gate, head, paths) => `# gate=${gate} head=${head}${paths ? ` paths=${paths}` : ''}`;
+// A `-r<N>` suffix (`unit-r2`) is a restamp of `unit`, not a separate gate: only the newest of them counts.
+const gateKey = (name) => String(name || '').replace(/-r\d+$/, '');
+// File order is time order (stamps append). Per gate the newest parsable section counts. A `# gate=` line that does not parse
+// stays an error unless a later parsable section of the same gate supersedes it (parse or fail: else its section goes unchecked).
+function gateSections(text) {
+  return text.split('\n').filter((l) => /^# gate=/.test(l)).reduce(({ newest, unparsed }, l) => {
+    const m = l.match(SECTION_LINE);
+    if (!m) return { newest, unparsed: [...unparsed, { line: l, key: gateKey((l.match(/^# gate=(\S+)/) || [])[1]) }] };
+    const key = gateKey(m[1]);
+    return { newest: new Map([...newest, [key, { head: m[2], paths: m[3] ? m[3].split(',') : null }]]), unparsed: unparsed.filter((u) => !u.key || u.key !== key) };
+  }, { newest: new Map(), unparsed: [] });
+}
 const inScope = (file, paths) => paths.some((p) => file === p || file.startsWith(`${p.replace(/\/+$/, '')}/`));
 const proven = (touched) => (touched || []).filter((f) => !f.startsWith('.planning/') && !f.startsWith('docs/'));
 
@@ -199,10 +214,12 @@ function staleRecordErrors(execGit, cwd, phaseDir, phaseNumber, names, touched, 
   // plus the plans' declared `files_modified` (a file or a directory prefix), so a fix commit with no `(N-...)` tag on a declared path still stales it.
   const src = proven([...(touched || []), ...phaseCommits(execGit, cwd, phaseNumber).flatMap((c) => c.files)]);
   const decl = (declared || []).map((p) => String(p).replace(/^\.\//, '')).filter(Boolean);
-  const inSrcFor = (head) => {
-    const own = declaredTouched(execGit, cwd, head, phaseNumber);
-    return (f) => src.includes(f) || (proven([f]).length > 0 && inScope(f, decl) && own.has(f));
-  };
+  const ownCache = new Map();
+  const ownFor = (head) => ownCache.get(head) || ownCache.set(head, declaredTouched(execGit, cwd, head, phaseNumber)).get(head);
+  // A file is this phase's when the phase changed it, or an untagged or own-tagged commit after `head` did (never another phase's tagged commit alone).
+  const mineFor = (head) => { const own = ownFor(head); return (f) => src.includes(f) || own.has(f); };
+  const inSrcFor = (head) => { const mine = mineFor(head); return (f) => src.includes(f) || (proven([f]).length > 0 && inScope(f, decl) && mine(f)); };
+  const inPathsFor = (head, paths) => { const mine = mineFor(head); return (f) => proven([f]).length > 0 && inScope(f, paths) && mine(f); };
   const errors = [];
   const unstamped = [];
   for (const n of names) {
@@ -218,16 +235,10 @@ function staleRecordErrors(execGit, cwd, phaseDir, phaseNumber, names, touched, 
   errors.push(...mtimeStaleErrors(execGit, cwd, phaseDir, phaseNumber, unstamped));
   const gates = path.join(phaseDir, 'captures', 'gates.txt');
   if (fs.existsSync(gates)) {
-    const newest = new Map();
-    const text = fs.readFileSync(gates, 'utf8');
-    // A `-r<N>` suffix (`unit-r2`) is a restamp of `unit`, not a separate gate: only the newest of them counts.
-    for (const m of text.matchAll(SECTION)) newest.set(m[1].replace(/-r\d+$/, ''), { head: m[2], paths: m[3] ? m[3].split(',') : null });
-    // Parse or fail: a `# gate=` line that does not match the stamp format would otherwise leave its section unchecked.
-    const declared = text.split('\n').filter((l) => /^# gate=/.test(l));
-    const parsed = [...text.matchAll(SECTION)].length;
-    if (declared.length !== parsed) errors.push(`gates.txt has ${declared.length - parsed} "# gate=" line(s) that do not parse (expected \`# gate=<name> head=<lowercase sha> [paths=<a,b>]\`, no spaces in paths): ${declared.filter((l) => !/^# gate=(\S+) head=([0-9a-f]{7,40})(?: paths=(\S+))?[ \t\r]*$/.test(l)).slice(0, 2).join(' | ').slice(0, 160)}`);
+    const { newest, unparsed } = gateSections(fs.readFileSync(gates, 'utf8'));
+    if (unparsed.length > 0) errors.push(`gates.txt has ${unparsed.length} "# gate=" line(s) that do not parse and no newer section of the same gate (expected \`# gate=<name> head=<lowercase sha> [paths=<a,b>]\`, no spaces in paths): ${unparsed.slice(0, 2).map((u) => u.line).join(' | ').slice(0, 160)}`);
     for (const [gate, { head, paths }] of newest) {
-      const d = headDrift(execGit, cwd, head, paths ? (f) => proven([f]).length > 0 && inScope(f, paths) : inSrcFor(head));
+      const d = headDrift(execGit, cwd, head, paths ? inPathsFor(head, paths) : inSrcFor(head));
       if (d.error) errors.push(`gates.txt section ${gate} ${d.error}`);
       else if (d.files.length > 0) errors.push(`gates.txt section ${gate} is stale: ${d.files.slice(0, 3).join(', ')}${d.files.length > 3 ? ' ...' : ''} changed after its head ${head.slice(0, 9)}: re-run it and append a newly stamped section`);
     }
@@ -255,6 +266,7 @@ function gatesAfterFixError(execGit, cwd, phaseDir, phaseNumber) {
 // would name a commit the proof did not run at). An .md record gets frontmatter `head:`; any other file gets a section line.
 // A section with `--paths` proves only those paths, so only they must be clean (another lane's dirty file elsewhere does not block it).
 function stampHead(execGit, cwd, file, { gate = 'gates', paths } = {}) {
+  if (!/\.md$/.test(file) && !SECTION_LINE.test(sectionLine(gate, '0'.repeat(40), paths))) return { error: '--gate and --paths take no spaces (comma-separate paths): the section line must parse as `# gate=<name> head=<sha> [paths=<a,b>]`' };
   const names = (args) => (execGit(cwd, args).stdout || '').split('\n').map((l) => l.trim()).filter((f) => f && !f.startsWith('.planning/') && !f.startsWith('docs/'));
   const scope = paths && !/\.md$/.test(file) ? ['--', ...paths.split(',')] : [];
   const dirty = [...names(['diff', '--name-only', 'HEAD', ...scope]), ...names(['ls-files', '--others', '--exclude-standard', ...scope])];
@@ -271,7 +283,7 @@ function stampHead(execGit, cwd, file, { gate = 'gates', paths } = {}) {
     fs.writeFileSync(file, next);
   } else {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(file, `${text && !text.endsWith('\n') ? '\n' : ''}# gate=${gate} head=${head}${paths ? ` paths=${paths}` : ''}\n`);
+    fs.appendFileSync(file, `${text && !text.endsWith('\n') ? '\n' : ''}${sectionLine(gate, head, paths)}\n`);
   }
   return { head };
 }
