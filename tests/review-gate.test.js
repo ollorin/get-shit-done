@@ -254,6 +254,13 @@ describe('head stamps: freshness is git diff <head>..HEAD on the proven paths', 
     fs.writeFileSync(gates, 'old unstamped capture\n');
     assert.deepStrictEqual(only(/./), []);
   });
+  test('gates.txt: a section stamped paths=src,docs is not staled by a docs-only commit', () => {
+    const { d, pd, gates } = repo();
+    rg.stampHead(execGit, d, gates, { gate: 'unit', paths: 'src,docs' });
+    commit(d, 'docs: gates');
+    put(d, 'docs/a.md', '2'); commit(d, 'docs(01-docs): a');
+    assert.deepStrictEqual(rg.staleRecordErrors(execGit, d, pd, '01', [], ['src/a.js']), []);
+  });
   test('a "# gate=" line that does not parse is an error, not a silently unchecked section', () => {
     const { d, pd, gates } = repo();
     fs.mkdirSync(path.dirname(gates), { recursive: true });

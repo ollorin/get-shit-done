@@ -227,7 +227,7 @@ function staleRecordErrors(execGit, cwd, phaseDir, phaseNumber, names, touched, 
     const parsed = [...text.matchAll(SECTION)].length;
     if (declared.length !== parsed) errors.push(`gates.txt has ${declared.length - parsed} "# gate=" line(s) that do not parse (expected \`# gate=<name> head=<lowercase sha> [paths=<a,b>]\`, no spaces in paths): ${declared.filter((l) => !/^# gate=(\S+) head=([0-9a-f]{7,40})(?: paths=(\S+))?[ \t\r]*$/.test(l)).slice(0, 2).join(' | ').slice(0, 160)}`);
     for (const [gate, { head, paths }] of newest) {
-      const d = headDrift(execGit, cwd, head, paths ? (f) => inScope(f, paths) : inSrcFor(head));
+      const d = headDrift(execGit, cwd, head, paths ? (f) => proven([f]).length > 0 && inScope(f, paths) : inSrcFor(head));
       if (d.error) errors.push(`gates.txt section ${gate} ${d.error}`);
       else if (d.files.length > 0) errors.push(`gates.txt section ${gate} is stale: ${d.files.slice(0, 3).join(', ')}${d.files.length > 3 ? ' ...' : ''} changed after its head ${head.slice(0, 9)}: re-run it and append a newly stamped section`);
     }
