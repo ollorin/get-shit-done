@@ -202,3 +202,15 @@ describe('the docs check reads the phase-level docs step commit', () => {
     assert.strictEqual(docs().satisfied, true);
   });
 });
+
+describe('a run from a subdirectory writes the project state', () => {
+  test('roadmap next from apps/api appends to <root>/.planning/EXECUTION_LOG.md, not a nested one', () => {
+    const dir = makeProject([{ n: '1', name: 'one' }]);
+    dirs.push(dir);
+    const sub = path.join(dir, 'apps', 'api');
+    fs.mkdirSync(sub, { recursive: true });
+    gsd(sub, ['roadmap', 'next']);
+    assert.strictEqual(fs.existsSync(path.join(sub, '.planning')), false);
+    assert.match(fs.readFileSync(path.join(dir, '.planning', 'EXECUTION_LOG.md'), 'utf8'), /phase_start/);
+  });
+});

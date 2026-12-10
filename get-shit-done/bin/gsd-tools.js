@@ -13594,6 +13594,14 @@ function decideEscalation(currentTier, classification, escalationsUsed, topAlias
 
 // ─── CLI Router ───────────────────────────────────────────────────────────────
 
+// The nearest directory from `dir` up to the git top level (a `.git` entry) that holds `.planning/`; `dir` when none does.
+function planningRoot(dir) {
+  for (let d = dir; ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, '.planning'))) return d;
+    if (fs.existsSync(path.join(d, '.git')) || path.dirname(d) === d) return dir;
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const rawIndex = args.indexOf('--raw');
@@ -13612,6 +13620,10 @@ async function main() {
     args.splice(cwdIndex, 2);
     try { process.chdir(path.resolve(target)); } catch (e) { error(`--cwd ${target}: ${e.message}`); }
   }
+
+  // A run from a subdirectory (apps/api) uses the project's .planning/ up to the git top level, never a new nested one.
+  const root = planningRoot(process.cwd());
+  if (root !== process.cwd()) process.chdir(root);
 
   const command = args[0];
   const cwd = process.cwd();
