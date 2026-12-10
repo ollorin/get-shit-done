@@ -255,7 +255,7 @@ function readPhaseFiles(planningPath, phaseNumber, phaseName) {
     for (const filename of phaseEntries) {
       const fullPath = path.join(phaseDir, filename);
 
-      if (filename.match(/\d+-\d+-PLAN\.md$/i)) {
+      if (filename.match(/\d+-\d+[a-z]?-PLAN\.md$/i)) {
         try {
           plans.push(fs.readFileSync(fullPath, 'utf8'));
         } catch (err) {

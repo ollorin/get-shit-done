@@ -24,6 +24,12 @@ describe('verify form', () => {
     assert.deepStrictEqual([r.rc, checks(r)], [1, ['plan_lines']]);
     assert.deepStrictEqual(Object.keys(r.json.errors[0]).sort(), ['check', 'file', 'message']);
   });
+  test('a letter-suffixed plan (01b) is held to the plan line cap', () => {
+    const dir = project();
+    const base = plan('01b', { lines: 0 }).split('\n').length - 1;
+    setPlan(dir, plan('01b', { lines: 251 - base }), '01b');
+    assert.deepStrictEqual(form(dir, '--plans-only').json.errors.filter((e) => e.file === '01-01b-PLAN.md').map((e) => e.check), ['plan_lines']);
+  });
   test('standard rigour has no task or plan count cap', () => {
     const dir = project();
     const pd = setPlan(dir, plan('01', { tasks: 9 }));

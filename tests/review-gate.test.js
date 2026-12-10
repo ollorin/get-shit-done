@@ -157,6 +157,12 @@ describe('head stamps: freshness is git diff <head>..HEAD on the proven paths', 
     put(d, 'lib-x/e.js', '1'); commit(d, 'untagged sibling dir');
     assert.deepStrictEqual(run(), [], 'directory-prefix boundary: lib/ does not match lib-x/');
   });
+  test('a plan\'s commits exclude those of its letter-suffixed sibling (01 vs 01b)', () => {
+    const { d } = repo();
+    put(d, 'src/c.js', '1'); commit(d, 'feat(01-01b): inserted plan');
+    const subjects = (plan) => rg.phaseCommits(execGit, d, '01', plan).map((c) => c.subject);
+    assert.deepStrictEqual([subjects('01'), subjects('01b')], [['feat(01-01): work'], ['feat(01-01b): inserted plan']]);
+  });
   test('a merge commit counts only through its own conflict resolution of a declared path', () => {
     const { d, pd } = repo();
     const run = () => rg.staleRecordErrors(execGit, d, pd, '01', ['01-REVIEW.md'], ['src/a.js'], ['lib/']);

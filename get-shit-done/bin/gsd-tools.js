@@ -268,7 +268,7 @@ const API_FILE_PATTERNS = ['route.ts', 'route.js', '/api/', '/routes/', '/functi
 // from self-reported SUMMARY.md key-files metadata. See 45-02-PLAN.md.
 
 // A task plan is {phase}-{NN}-PLAN.md (or the legacy bare PLAN.md); artifacts such as E2E-TEST-PLAN.md are not plans.
-function isPlanFile(f) { return /-\d{2,}[a-z]?-PLAN\.md$/i.test(f) || f === 'PLAN.md'; }
+function isPlanFile(f) { return planOverlap.planNumOf(f) !== null || f === 'PLAN.md'; }
 function isUIFile(filePath) {
   const isConfigOrDeclaration = /\.(config|d)\.[jt]sx?$/.test(filePath) ||
     /^(vite|next|tailwind|jest|vitest|webpack|babel|eslint|prettier)\./.test(path.basename(filePath));
@@ -6544,7 +6544,7 @@ function loadPhaseGateInputs(cwd, phaseArg) {
   // artifact filenames like "E2E-TEST-PLAN.md" and misclassify them as a
   // malformed task-plan file (missing `plan:` frontmatter) purely because
   // of their name. Bug found via 46-01's e2e-gaps tests (Phase 46-01 Task 2).
-  const planFileNames = dirFiles.filter(f => f.match(/-\d{2}-PLAN\.md$/i));
+  const planFileNames = dirFiles.filter(f => planOverlap.planNumOf(f) !== null);
   const malformedPlans = [];
   const validPlans = [];
 
@@ -6603,7 +6603,7 @@ function collectPhaseEvidenceErrors(cwd, phaseNumber, phaseDir, dirFiles, opts =
   // Form findings (Self-Check section) are also kept as {file, check, message}; `errors` stays the full list.
   const formErrors = [];
   const pushForm = (file, check, message) => { errors.push(message); formErrors.push({ file, check, message }); };
-  const planFiles = dirFiles.filter(f => /-\d{2}-PLAN\.md$/i.test(f)).sort();
+  const planFiles = dirFiles.filter(f => planOverlap.planNumOf(f) !== null).sort();
   if (planFiles.length === 0) {
     errors.push('No numbered {N}-{NN}-PLAN.md files — a phase with no plans has no evidence to complete');
   }
@@ -6622,7 +6622,7 @@ function collectPhaseEvidenceErrors(cwd, phaseNumber, phaseDir, dirFiles, opts =
       if (found === 'missing') pushForm(summaryFile, 'self_check', selfCheckMsg); else errors.push(selfCheckMsg);
     }
   }
-  const plans = planFiles.map(f => ({ planNum: f.match(/-(\d{2})-PLAN\.md$/i)[1] }));
+  const plans = planFiles.map(f => ({ planNum: planOverlap.planNumOf(f) }));
   const { warnings, files: touched } = collectPhaseTouchedFiles(cwd, phaseNumber, plans);
   for (const w of warnings) {
     if (w.warning === 'no_commits_found') {

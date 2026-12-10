@@ -134,14 +134,14 @@ const readLog = (execGit, cwd, phaseNumber) => {
   });
 };
 function phaseCommits(execGit, cwd, phaseNumber, planNum) {
-  const plan = planNum === undefined ? '[0-9a-z]' : `${reEsc(String(planNum).padStart(2, '0'))}(?!\\d)`;
+  const plan = planNum === undefined ? '[0-9a-z]' : `${reEsc(String(planNum).padStart(2, '0'))}(?![0-9a-z])`;
   const tag = new RegExp(`\\(0*${reEsc(trimZeros(phaseNumber))}-${plan}`);
   return readLog(execGit, cwd, phaseNumber).filter((c) => tag.test(c.subject));
 }
 
 // HEAD commits whose subject mentions the phase's two-digit plan token (`N-NN`, e.g. `01-03`) outside an accepted scope.
 function untaggedPhaseCommits(execGit, cwd, phaseNumber, planNum) {
-  const loose = new RegExp(`(^|[^0-9.-])0*${reEsc(trimZeros(phaseNumber))}-${planNum === undefined ? '\\d{2}' : reEsc(String(planNum).padStart(2, '0'))}([^0-9]|$)`);
+  const loose = new RegExp(`(^|[^0-9.-])0*${reEsc(trimZeros(phaseNumber))}-${planNum === undefined ? '\\d{2}' : reEsc(String(planNum).padStart(2, '0'))}([^0-9a-z]|$)`);
   const tagged = new Set(phaseCommits(execGit, cwd, phaseNumber, planNum).map((c) => c.sha));
   return readLog(execGit, cwd, phaseNumber).filter((c) => !tagged.has(c.sha) && loose.test(c.subject));
 }

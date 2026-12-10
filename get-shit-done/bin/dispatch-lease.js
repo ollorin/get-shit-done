@@ -180,8 +180,10 @@ function executorRefusal(cwd, k, open, plan, others) {
 }
 const overlapRefusal = (cwd, plan, mine) => { const c = planOverlap.leaseConflict(cwd, plan, mine.map((l) => l.plan)); return c ? `${c}; ${endHint(mine[0])}` : null; };
 
-function begin({ cwd, phase, role, id, events, now = Date.now(), ttlMin = DEFAULT_TTL_MIN, ownerPid, reason, plan }) {
+function begin({ cwd, phase, role, id, events, now = Date.now(), ttlMin = DEFAULT_TTL_MIN, ownerPid, reason, plan: planArg }) {
   const k = phaseKey(phase);
+  // A bare plan number (`14`, `06b`) names a plan of this phase.
+  const plan = k && /^\d+[a-z]?$/i.test(String(planArg || '')) ? `${k}-${planArg}` : planArg;
   if (!k) return { error: 'dispatch begin: --phase required' };
   if (!ROLE_RE.test(role || '')) return { error: 'dispatch begin: --role required (lowercase word, e.g. executor, reviewer)' };
   if (!id) return { error: 'dispatch begin: --id required' };

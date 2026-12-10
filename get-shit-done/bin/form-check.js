@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const matter = require('gray-matter');
+const { planNumOf } = require('./plan-overlap.js');
 
 // Standard rigour has the line cap only (a task that does not fit one executor dispatch is the planner's and checker's split rule); the plan and task counts cap spikes.
 const CAPS = { spike: { lines: 150, tasks: 4, plans: 2 }, standard: { lines: 250 } };
@@ -32,7 +33,7 @@ const outsidePlanning = (f) => typeof f === 'string' && !/^(\.\/)?\.planning(\/|
 function checkPlans(phaseDir, dirFiles, level) {
   const caps = CAPS[level] || CAPS.standard;
   const errors = [];
-  const plans = dirFiles.filter((f) => /-\d{2}-PLAN\.md$/i.test(f) && !dirFiles.includes(f.replace(/-PLAN\.md$/i, '-SUMMARY.md'))).sort();
+  const plans = dirFiles.filter((f) => planNumOf(f) !== null && !dirFiles.includes(f.replace(/-PLAN\.md$/i, '-SUMMARY.md'))).sort();
   if (caps.plans !== undefined && plans.length > caps.plans) errors.push({ file: path.basename(phaseDir), check: 'plan_count', message: `${plans.length} plans exceed the ${level} cap of ${caps.plans}: the phase is too big` });
   for (const f of plans) {
     const text = read(path.join(phaseDir, f));

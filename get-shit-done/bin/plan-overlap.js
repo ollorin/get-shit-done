@@ -66,9 +66,12 @@ function overlap(a, b) {
 }
 
 // A bare plan id (`413.1-03`, `418a-04`, as `dispatch begin --plan` stores it) names .planning/phases/<phase>-*/<id>-PLAN.md.
-const BARE_ID = /^(\d+[a-z]?(?:\.\d+)*)-(\d+)$/i;
+const BARE_ID = /^(\d+[a-z]?(?:\.\d+)*)-(\d+[a-z]?)$/i;
 const unpad = (s) => s.replace(/^0+(?=\d)/, '').toLowerCase();
-const PLAN_FILE = /^([^-]+)-(\d+)-PLAN\.md$/i;
+const PLAN_FILE = /^([^-]+)-(\d+[a-z]?)-PLAN\.md$/i;
+// The one plan-file grammar: {phase}-{NN}[letter]-PLAN.md (`06b` is an inserted plan); E2E-TEST-PLAN.md is not a plan.
+const PLAN_NUM = /-(\d{2,}[a-z]?)-PLAN\.md$/i;
+const planNumOf = (f) => (String(f).match(PLAN_NUM) || [])[1] || null;
 function planPath(cwd, p) {
   const m = String(p).match(BARE_ID);
   if (!m || fs.existsSync(path.resolve(cwd, p))) return p;
@@ -170,4 +173,4 @@ function resolveTaskCheckpoint(file, openExecutors) {
   return useLegacy ? legacy : file;
 }
 
-module.exports = { planInfo, overlap, leaseConflict, repoRelative, cmdOverlap, cmdClaimsCheck, cmdRebaseCheck, claimedRows, resolveTaskCheckpoint };
+module.exports = { planNumOf, planInfo, overlap, leaseConflict, repoRelative, cmdOverlap, cmdClaimsCheck, cmdRebaseCheck, claimedRows, resolveTaskCheckpoint };

@@ -105,6 +105,12 @@ describe('dispatch leases', () => {
       assert.ok(L.begin({ cwd: dir, phase: '413.1', role: 'executor', id: 'a', plan: '413.1-03', events: [], now: T0 }).lease);
       assert.ok(L.begin({ cwd: dir, phase: '418a', role: 'executor', id: 'b', plan: '418a-04', events: [], now: T0 + 60000 }).lease);
     });
+    test('a letter-suffixed plan id and a bare plan number given with --phase resolve', () => {
+      write('.planning/phases/416a.1-x/416a.1-06b-PLAN.md', '---\nphase: 416a.1-x\nplan: 06b\nfiles_modified: [src/a.js]\n---\n');
+      write('.planning/phases/416a.1-x/416a.1-07-PLAN.md', '---\nphase: 416a.1-x\nplan: 07\nfiles_modified: [src/b.js]\n---\n');
+      assert.strictEqual(L.begin({ cwd: dir, phase: '416a.1', role: 'executor', id: 'a', plan: '06b', events: [], now: T0 }).lease.plan, '416a.1-06b');
+      assert.strictEqual(L.begin({ cwd: dir, phase: '416a.1', role: 'executor', id: 'b', plan: '416a.1-07', events: [], now: T0 + 60000 }).lease.plan, '416a.1-07');
+    });
     test('a window lease stays exclusive beside executor leases', () => {
       ex('a', plan(1, 'src/a.js'));
       assert.ok(L.begin({ cwd: dir, phase: '1', role: 'window', id: 'w1', events: [], now: T0 + 60000 }).lease);

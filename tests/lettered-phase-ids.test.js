@@ -43,6 +43,14 @@ describe('lettered phase ids (406a, 416a.1)', () => {
     for (const d of ['407-x', '416b-x', '416a.1-x', '406b-x', '406a-x', '416a-x', '406-x']) fs.mkdirSync(path.join(dir, '.planning', 'phases', d));
     assert.deepStrictEqual(gsd(dir, ['phases', 'list']).out.trim().split('\n'), ['406-x', '406a-x', '406b-x', '407-x', '416a-x', '416a.1-x', '416b-x']);
   });
+  test('the phase gate checks a letter-suffixed plan (01b): its missing SUMMARY and commits are reported', () => {
+    const dir = project();
+    const pd = writeEvidence(dir, 406);
+    fs.writeFileSync(path.join(pd, '406-01b-PLAN.md'), '---\nphase: 406\nplan: 01b\n---\n# Plan\n');
+    const r = gsd(dir, ['verify', 'phase-gate', '406']);
+    assert.match(r.out, /406-01b-PLAN\.md has no matching SUMMARY\.md/);
+    assert.match(r.out, /Plan 406-01b has no commits/);
+  });
   test('Risk domains of a lettered section are parsed from its own section', () => {
     const dir = project();
     fs.appendFileSync(path.join(dir, '.planning', 'ROADMAP.md'), '\n### Phase 418a: audit\n**Goal:** g\n**Depends on:** None\n**Risk domains:** money, games\n');
