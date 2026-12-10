@@ -142,6 +142,7 @@ describe('head stamps: freshness is git diff <head>..HEAD on the proven paths', 
     rg.stampHead(execGit, d, path.join(pd, '01-REVIEW.md')); commit(d, 'docs(01-01): stamp');
     put(d, 'lib/reg.json', '2'); commit(d, 'feat(02-03): other phase edits the shared registry');
     put(d, 'lib/reg.json', '3'); commit(d, 'fix(405.2-review): dotted other phase');
+    put(d, 'lib/reg.json', '4'); commit(d, 'feat(416a-03): lettered other phase');
     assert.deepStrictEqual(run(), [], 'commits tagged for other phases do not stale this record');
     const main = git(d, 'rev-parse', '--abbrev-ref', 'HEAD').toString().trim();
     git(d, 'checkout', '-q', '-b', 'side'); put(d, 'lib/m.json', '1'); commit(d, 'feat(02-04): side work');
