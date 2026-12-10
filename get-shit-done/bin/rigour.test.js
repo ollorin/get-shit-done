@@ -246,6 +246,12 @@ describe('phase_risk_domains from the ROADMAP', () => {
     write('.planning/ROADMAP.md', roadmap('**Risk domains**: none'));
     assert.deepStrictEqual(phaseRiskDomains(dir, '2', ['auth']), { domains: [], unknown: [], derived: false });
   });
+  test('none (reason) is none; none, money still fails closed', () => {
+    write('.planning/ROADMAP.md', roadmap('**Risk domains:** none (no value path, docs only)'));
+    assert.deepStrictEqual(phaseRiskDomains(dir, '2', ['money']), { domains: [], unknown: [], derived: false });
+    write('.planning/ROADMAP.md', roadmap('**Risk domains:** none, money'));
+    assert.deepStrictEqual(phaseRiskDomains(dir, '2', ['money']).unknown, ['none']);
+  });
   test('M2: no line falls back to configured names found in the Goal/Requirements text (derived)', () => {
     write('.planning/ROADMAP.md', '# R\n\n### Phase 2: B\n**Goal**: harden auth flow\n**Requirements**: PAY-01\n');
     assert.deepStrictEqual(phaseRiskDomains(dir, '2', ['auth', 'payments']), { domains: ['auth'], unknown: [], derived: true });

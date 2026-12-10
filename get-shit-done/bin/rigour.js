@@ -130,7 +130,7 @@ function phaseReqIds(cwd, phase) {
 }
 
 // phase_risk_domains: the ROADMAP "Risk domains" line as a comma list of single tokens matched against the configured
-// names (`known`); `none` = []; trailing prose after the first ". " is ignored. Unknown parts (including comma parts the
+// names (`known`); `none` (or `none (reason)`) = []; trailing prose after the first ". " is ignored. Unknown parts (including comma parts the
 // token pattern rejects) are listed in `unknown`; they do not count as domains but make riskAddons fail closed. A phase with no line falls back to configured names found in its Goal/Requirements text
 // (`derived: true`).
 function phaseRiskDomains(cwd, phase, known) {
@@ -143,7 +143,7 @@ function phaseRiskDomains(cwd, phase, known) {
     return { domains: hit, unknown: [], derived: true };
   }
   const value = m[1].replace(/[`*]/g, '').split(/\.(?:\s|$)/)[0].trim().toLowerCase();
-  if (/^(none|nothing|n\/a)$/.test(value)) return { domains: [], unknown: [], derived: false };
+  if (/^(none|nothing|n\/a)(\s*\([^)]*\))?$/.test(value)) return { domains: [], unknown: [], derived: false };
   const parts = value.split(',').map((x) => x.trim()).filter(Boolean);
   return { domains: parts.filter((n) => /^[a-z0-9_-]+$/.test(n) && set.has(n)), unknown: parts.filter((n) => !set.has(n)), derived: false };
 }
