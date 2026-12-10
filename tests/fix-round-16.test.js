@@ -214,3 +214,13 @@ describe('a run from a subdirectory writes the project state', () => {
     assert.match(fs.readFileSync(path.join(dir, '.planning', 'EXECUTION_LOG.md'), 'utf8'), /phase_start/);
   });
 });
+
+describe('roadmap next does not log a repeated look at a running phase', () => {
+  test('three next calls on one running phase log one phase_start', () => {
+    const dir = makeProject([{ n: '1', name: 'one' }]);
+    dirs.push(dir);
+    for (let i = 0; i < 3; i++) assert.strictEqual(gsd(dir, ['roadmap', 'next']).json.phase, '1');
+    const starts = fs.readFileSync(path.join(dir, '.planning', 'EXECUTION_LOG.md'), 'utf8').split('\n').filter((l) => /"type":"phase_start"/.test(l));
+    assert.strictEqual(starts.length, 1);
+  });
+});

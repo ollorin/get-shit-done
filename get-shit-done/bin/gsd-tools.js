@@ -12054,7 +12054,9 @@ function cmdRoadmapNext(cwd, args, raw) {
       legacy: args.includes('--legacy') || process.env.GSD_LEGACY === '1',
     },
   });
-  for (const e of result.log) appendEvent(cwd, e);
+  // A repeated look at a running phase is not a new start: a resumed phase_start right after another is not logged again.
+  const repeat = (e) => e.type === 'phase_start' && e.resumed && (events.filter((x) => dispatch.evPhase(x) === e.phase).at(-1) || {}).type === 'phase_start';
+  for (const e of result.log.filter((x) => !repeat(x))) appendEvent(cwd, e);
   output(result.action === 'done' ? { ...result, form_debt: milestoneFormDebt(cwd) } : result, raw);
 }
 
