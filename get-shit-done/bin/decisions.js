@@ -31,7 +31,7 @@ const FLAGS = {
   close: ['file', 'status'],
   digest: ['file', 'mark', 'mark-only'],
   render: ['file', 'out'],
-  amend: ['file', 'question', 'answer', 'phases', 'global', 'milestone', 'source'],
+  amend: ['file', 'question', 'answer', 'default', 'phases', 'global', 'milestone', 'source'],
   supersede: ['file', 'answer', 'question', 'source', 'phases', 'global'],
 };
 for (const flags of Object.values(FLAGS)) flags.push('cwd');
@@ -408,12 +408,14 @@ function run(cmd, flags, pos, file) {
     const edits = {
       ...(str(flags.question) ? { question: flags.question } : {}),
       ...(str(flags.answer) ? { answer: flags.answer } : {}),
+      ...(str(flags.default) ? { default: flags.default } : {}),
       ...(flags.phases !== undefined ? { phases: list(flags.phases) } : {}),
       ...(str(flags.milestone) ? { milestone: flags.milestone } : {}),
       ...(flags.global === true ? { global: true } : {}),
     };
     if (cmd === 'amend') {
-      if (Object.keys(edits).length === 0 && !str(flags.source)) throw new Error('amend D-NN needs at least one of --question --answer --phases --global --milestone --source');
+      if (str(flags.default) && old.kind !== 'assumption') throw new Error(`amend --default: ${old.id} is not an assumption (A-NN)`);
+      if (Object.keys(edits).length === 0 && !str(flags.source)) throw new Error('amend D-NN needs at least one of --question --answer --default --phases --global --milestone --source');
       const next = { ...old, ...edits, ...(str(flags.source) ? { source: flags.source } : {}), amended_ts: ts };
       const errs = validate([...records.filter((r) => r.id !== next.id), next]).filter((m) => m.startsWith(next.id + ':'));
       if (errs.length) { out({ pass: false, errors: errs }); return 1; }

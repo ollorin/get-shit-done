@@ -385,6 +385,14 @@ describe('decisions CLI strictness, amend/supersede, gate and check-plan output'
     assert.notStrictEqual(cli(file, 'supersede', d.id, '--answer', 'x', '--source', 'y').status, 0);
   });
 
+  test('amend --default rewrites an assumption default and is refused on a decision', () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-dec-')), 'D.jsonl');
+    const a = JSON.parse(cli(file, 'add', '--kind', 'assumption', '--source', 'milestone-review', '--question', 'q', '--default', 'x', '--reversibility', 'cheap', '--phases', '3').stdout);
+    assert.strictEqual(cli(file, 'amend', a.id, '--default', 'y').status, 0);
+    assert.strictEqual(load(file).records.find((r) => r.id === a.id).default, 'y');
+    assert.deepStrictEqual(validate(load(file).records), []);
+    assert.notStrictEqual(cli(file, 'amend', addDecision(file).id, '--default', 'z').status, 0);
+  });
   test('an A- row amends in place and supersedes into a D- row that overrides it', () => {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-dec-')), 'D.jsonl');
     const a = JSON.parse(cli(file, 'add', '--kind', 'assumption', '--source', 'milestone-review', '--question', 'q', '--default', 'x', '--reversibility', 'cheap', '--phases', '3').stdout);
