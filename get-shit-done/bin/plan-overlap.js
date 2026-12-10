@@ -149,7 +149,7 @@ function cmdRebaseCheck(cwd, planPath) {
   if (plan.error) return { error: `plan rebase-check: ${plan.error}` };
   let sha;
   try { sha = String(matter(fs.readFileSync(path.resolve(cwd, planPath), 'utf8')).data.plan_base_sha || ''); } catch { sha = ''; }
-  const diff = /^[0-9a-f]{7,40}$/i.test(sha) ? spawnSync('git', ['diff', '--name-only', sha, 'HEAD'], { cwd, encoding: 'utf8' }) : null;
+  const diff = /^[0-9a-f]{7,40}$/i.test(sha) ? spawnSync('git', ['diff', '--name-only', sha, 'HEAD'], { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }) : null;
   if (!diff || diff.status !== 0) return { error: 'plan rebase-check: plan_base_sha is missing or not a commit of this repository' };
   const changed = diff.stdout.split('\n').filter(Boolean).map((f) => norm(f));
   const conflicts = changed.filter((c) => plan.files.some((f) => within(f, c) || within(c, f)));

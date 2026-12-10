@@ -516,10 +516,12 @@ function isGitIgnored(cwd, targetPath) {
 
 function execGit(cwd, args) {
   try {
+    // Node's 1 MiB default truncates large output (a big repo's ls-files) silently: the caller sees a partial list.
     const stdout = execFileSync('git', args, {
       cwd,
       stdio: 'pipe',
       encoding: 'utf-8',
+      maxBuffer: 256 * 1024 * 1024,
     });
     return { exitCode: 0, stdout: stdout.trim(), stderr: '' };
   } catch (err) {
@@ -15708,6 +15710,7 @@ module.exports = {
   verdictToIssues,
   runP0TierAssignmentGate,
   compareGateCapabilities,
+  execGit,
 };
 
 // Only auto-run when invoked directly as a CLI (`node gsd-tools.js ...`), not

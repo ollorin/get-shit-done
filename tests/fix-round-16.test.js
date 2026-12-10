@@ -176,3 +176,18 @@ describe('requirements_partial is read by spike-check and the verifier', () => {
     assert.strictEqual(row.partial, true);
   });
 });
+
+describe('execGit returns output larger than the 1 MiB default buffer in full', () => {
+  test('ls-files of an index over 1 MiB lists every path', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-bigls-'));
+    dirs.push(dir);
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: dir, input: '' }).toString().trim();
+    const n = 12000;
+    const entries = Array.from({ length: n }, (_, i) => `100644 ${blob}\tapps/${'d'.repeat(90)}/f${i}.test.ts\n`).join('');
+    execFileSync('git', ['update-index', '--index-info'], { cwd: dir, input: entries });
+    const { execGit } = require('../get-shit-done/bin/gsd-tools.js');
+    const r = execGit(dir, ['ls-files']);
+    assert.deepStrictEqual([r.exitCode, r.stdout.split('\n').length], [0, n]);
+  });
+});
