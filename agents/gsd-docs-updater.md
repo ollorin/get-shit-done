@@ -319,7 +319,7 @@ If `WRITTEN_FILES` is empty, skip the `git add` command entirely.
 
 If there are staged changes:
 ```bash
-git -C "{PROJECT_ROOT}" commit -m "docs({phase_number}-{plan_number}): {BUILD_SCOPE} documentation for phase {phase_number}"
+git -C "{PROJECT_ROOT}" commit -m "docs({phase_number}-docs): {BUILD_SCOPE} documentation for phase {phase_number}"
 DOCS_COMMIT=$(git -C "{PROJECT_ROOT}" rev-parse --short HEAD)
 ```
 

@@ -6755,7 +6755,8 @@ function cmdVerifyPhaseGate(cwd, phaseArg, raw, opts = {}) {
     ),
     spike ? spikeNa('docs') : evaluatePhaseGateCheck(
       'docs', docsRequired,
-      () => touchedFiles.some(f => DOC_SATISFIED_RE.test(f)),
+      // The docs step commits once per phase (`docs(N-docs)`), not per plan: read every phase-tagged commit too.
+      () => touchedFiles.some(f => DOC_SATISFIED_RE.test(f)) || reviewGate.phaseCommits(execGit, cwd, phaseInfo.phase_number).some(c => c.files.some(f => DOC_SATISFIED_RE.test(f))),
       waivers, phaseInfo.phase_number
     ),
     spike ? spikeNa('e2e_plan') : evaluatePhaseGateCheck(

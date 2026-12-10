@@ -191,3 +191,14 @@ describe('execGit returns output larger than the 1 MiB default buffer in full', 
     assert.deepStrictEqual([r.exitCode, r.stdout.split('\n').length], [0, n]);
   });
 });
+
+describe('the docs check reads the phase-level docs step commit', () => {
+  test('a docs(N-docs) commit touching docs/ satisfies a required docs check', () => {
+    const dir = phaseOne();
+    commit(dir, 'src/api/users.ts', 'feat(01-01): api');
+    const docs = () => gate(dir).g.checks.find((c) => c.type === 'docs');
+    assert.deepStrictEqual([docs().required, docs().satisfied], [true, false]);
+    commit(dir, 'docs/api-users.md', 'docs(01-docs): api documentation for phase 01');
+    assert.strictEqual(docs().satisfied, true);
+  });
+});
