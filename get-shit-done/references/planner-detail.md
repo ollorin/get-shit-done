@@ -212,6 +212,8 @@ No separate test task. The behaviour task carries an `<acceptance>` block (forma
 - Pure UI components with no logic: SKIP (UI QA covers UI)
 - Migration files: SKIP (wiring test covers this)
 
+**No hard-coded time:** a task that adds a delay, cooldown, backoff, timeout or interval to product code makes it injectable (argument or config, production value as default) and its tests pass 0 or use fake time; a unit test that really waits seconds is a defect (the wait multiplies by every mutant). Only exception: the duration is the non-functional requirement under test (such as an API response-time bound), and the test names it.
+
 ### 2. A checkpoint:ui-qa task (if plan creates/modifies web UI)
 
 Already covered by existing mandate. This is a reminder: acceptance rows and ui-qa are BOTH required for plans that build API + UI together. They cover different dimensions:

@@ -59,6 +59,10 @@ The gate replays the suite in a scrubbed environment: a fresh test config every 
 - **Merging and deleting are first-class:** a DELETE or MERGE row needs a cited covering test path and line, or a mutant id. Tests of sensitive paths (the risk domains above) need a MERGE backed by a verified mutant.
 - **Size and time:** test files stay within the size and cohesion rule of `.claude/rules/module-structure.md`. Report the suite time before and after a change that moves it.
 
+## No hard-coded time
+
+No hard-coded magic numbers for time: a delay, cooldown, backoff, timeout or interval in product code is injectable (an argument or config value whose default is the production value); tests pass 0 or use fake time. A unit test that spends real seconds waiting is a defect, because the wait multiplies by every mutant in a mutation run. The only exception is a duration that is itself the non-functional requirement being verified (for example an API response-time bound), and the test names that requirement.
+
 ## New coverage lives in an existing wired suite, not a new runner
 
 A check (a canary corpus, a mutation proof, a helper case) is a test case inside a test file that an existing gate task runs: the repo-tooling test suite that the pre-PR gate executes. Never a standalone script nobody runs, never a new CI job. Cover helper logic by adding test cases. Details: `.claude/rules/guard-authoring.md`.
