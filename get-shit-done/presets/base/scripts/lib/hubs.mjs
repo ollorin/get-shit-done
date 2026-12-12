@@ -10,7 +10,7 @@ import { done, fail } from './result.mjs';
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const HUB_PERCENT = 25;
-const EDGE_KIND_NAMES = ['test_support', 'endpoint', 'path', 'sql'];
+const EDGE_KIND_NAMES = ['test_support', 'endpoint', 'path', 'sql', 'http'];
 
 export function parseTiers(raw, key) {
   if (raw === undefined) return done({});

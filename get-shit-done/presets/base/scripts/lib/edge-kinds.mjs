@@ -8,7 +8,11 @@
 //             side lists directories (listing), else only for the files whose bare name another literal names; a literal built
 //             with ${} reaches every file of its static directory
 //   sql       true (needs derive.migrations): see sql-edge.mjs
+//   http      [{ call: regex ($1 = the callee endpoint name), in: glob of the caller sources }] (needs endpoint): a changed endpoint
+//             also selects what the endpoints whose sources match a call regex naming it select (transitively, a self-call
+//             excepted), the tests importing those sources included. A project without the key gets no http edge.
 import path from 'node:path';
+import { globRe } from './groups.mjs';
 import { closure } from './hubs.mjs';
 import { compile, done, escapeRe, fail, isPlainObject, isStrings, unique } from './result.mjs';
 
@@ -38,12 +42,26 @@ function parsePath(raw, key) {
   return [l, h].find((x) => !x.ok) ?? done({ listing: l.value, helpers: h.value });
 }
 
+function parseHttp(raw, endpoint, key) {
+  if (raw === undefined) return done(null);
+  const what = `${key}.derive.edge_kinds.http`;
+  const entries = Array.isArray(raw) && raw.length > 0 && raw.every((e) => isPlainObject(e) && typeof e.in === 'string' && e.in !== '') ? raw : null;
+  if (entries === null) return fail(`${what} must be a non-empty array of { call, in }`);
+  if (endpoint === null) return fail(`${what} needs ${key}.derive.edge_kinds.endpoint`);
+  const calls = entries.map((e) => compile(e.call, `${what}.call`));
+  const bad = calls.find((c) => !c.ok);
+  if (bad) return bad;
+  if (calls.some((c) => new RegExp(`${c.value.source}|`).exec('').length < 2)) return fail(`${what}.call needs a capture group for the callee name`);
+  return done(entries.map((e, i) => ({ call: new RegExp(calls[i].value.source, 'g'), in: globRe(e.in) })));
+}
+
 export function parseEdgeKinds(kinds, key, hasMigrations) {
   const endpoint = parseEndpoint(kinds.endpoint, key);
   const pathKind = parsePath(kinds.path, key);
   const sql = kinds.sql === undefined || (kinds.sql === true && hasMigrations)
     ? done(kinds.sql === true) : fail(`${key}.derive.edge_kinds.sql must be true and needs ${key}.derive.migrations`);
-  return [endpoint, pathKind, sql].find((x) => !x.ok) ?? done({ endpoint: endpoint.value, path: pathKind.value, sql: sql.value });
+  const http = endpoint.ok ? parseHttp(kinds.http, endpoint.value, key) : endpoint;
+  return [endpoint, pathKind, sql, http].find((x) => !x.ok) ?? done({ endpoint: endpoint.value, path: pathKind.value, sql: sql.value, http: http.value });
 }
 
 // Per candidate, its test side: the files it imports through the helper files (the candidate itself always).
@@ -88,7 +106,19 @@ function pathIndex({ sideMap, all, listing }) {
   return edges.reduce((acc, [file, c]) => acc.set(file, [...(acc.get(file) ?? []), c]), new Map());
 }
 
-// The two selection functions of a graph: endpointSpecs(files) and pathSpecs(files) give candidates; null kinds select nothing.
+// The source files that call, by an http edge, an endpoint a file of `files` belongs to (transitively): the callers of the callee.
+function httpCallers({ http, endpoint, graph }, files) {
+  const nameOf = (f) => endpoint.match.exec(f)?.[1];
+  const callees = (f, text) => http.filter((e) => e.in.test(f)).flatMap((e) => [...text.matchAll(e.call)].map((m) => m[1]));
+  const calls = [...graph.texts].map(([f, text]) => ({ f, own: nameOf(f), names: new Set(callees(f, text)) })).filter((c) => c.names.size > 0);
+  const grow = (names, found) => {
+    const fresh = calls.filter((c) => !found.has(c.f) && c.own !== undefined && ![...names].includes(c.own) && [...names].some((n) => c.names.has(n)));
+    return fresh.length === 0 ? [...found] : grow(new Set([...names, ...fresh.map((c) => c.own)]), new Set([...found, ...fresh.map((c) => c.f)]));
+  };
+  return grow(new Set(files.map(nameOf).filter((n) => n !== undefined)), new Set()).sort();
+}
+
+// The selection functions of a graph: endpointSpecs(files), pathSpecs(files) and httpCallers(files); null kinds select nothing.
 export function edgeSelectors({ kinds, graph, known, all, testSupport }) {
   const endpoint = kinds.endpoint;
   const pathKind = kinds.path;
@@ -102,7 +132,8 @@ export function edgeSelectors({ kinds, graph, known, all, testSupport }) {
       const res = names.flatMap((n) => endpoint.patterns.map((p) => patternRe(p, n)));
       return res.length === 0 ? [] : [...known].filter((c) => res.some((re) => re.test(sideText.get(c))));
     },
+    httpCallers: (files) => (endpoint && kinds.http ? httpCallers({ http: kinds.http, endpoint, graph }, files) : []),
     pathSpecs: (files) => unique(files.flatMap((f) => index.get(f) ?? []).filter((c) => known.has(c))),
   };
 }
-export const NO_EDGES = { endpointSpecs: () => [], pathSpecs: () => [] };
+export const NO_EDGES = { endpointSpecs: () => [], pathSpecs: () => [], httpCallers: () => [] };

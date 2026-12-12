@@ -43,9 +43,10 @@
 //                 file naming an object selects as if it had changed, and every object adds the buckets of the first
 //                 objects entry matching it (none: every bucket_files bucket); an unparsed statement widens to every bucket
 //   kind          optional "unit" (default) or "integration": no hub, depth or test_support cap, and a full selection is every candidate
-//   derive.edge_kinds.endpoint, .path, .sql   test-side edges (edge-kinds.mjs, sql-edge.mjs)
+//   derive.edge_kinds.endpoint, .path, .sql, .http   test-side edges (edge-kinds.mjs, sql-edge.mjs)
 //   always_run    entries may be { when: [globs], when_group: [names], files: [globs] }: added when a changed path or a selected group matches
 //   cost          optional { full_run_seconds, default_file_seconds, files, groups }: an estimate at or above the full run is the whole suite (cost.mjs)
+//   a deleted, renamed, unreadable or invalid test or test_support file widens to its group or bucket, else the whole suite (missing.mjs)
 // The result's why lists, per changed path, the rule behind each bucket it selected. A changed candidate selects itself.
 // Failures are { ok: false, error } values; nothing here throws.
 import { spawnSync } from 'node:child_process';
@@ -61,6 +62,7 @@ import { conditionalFiles, expandAlways, isGlob, withGroups } from './groups.mjs
 import { boundedReach, closure, hubOf } from './hubs.mjs';
 import { done, escapeRe, fail, unique, unsafeAlways } from './result.mjs';
 import { parseSelectorConfig } from './selector-config.mjs';
+import { widenMissing } from './missing.mjs';
 import { mentionsOf, sqlNames } from './sql-edge.mjs';
 
 export { parseSelectorConfig, pinOnlyManifest, sqlObjects };
@@ -157,7 +159,8 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
   // A map entry that matches the changed path itself is the specific rule: the map entries of its importers are skipped.
   const placeReach = (p) => {
     const support = !config.integration && (config.derive?.testSupport?.test(p) ?? false);
-    const reach = support ? derived.direct(p) : derived.reach(p);
+    const own = support ? derived.direct(p) : derived.reach(p);
+    const reach = unique([...own, ...derived.httpCallers(own).flatMap(derived.reach)]);
     const mapped = config.map.some((m) => m.re.test(p)) ? [p] : reach;
     const candidates = reach.filter((q) => known.has(q));
     const routed = support ? [] : derived.routeSpecs(reach);
@@ -235,13 +238,13 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
 
 // The whole suite (every candidate, every group) replaces a selection when the kind is integration and the selection is full (a
 // fallback or unmapped path with no bucket to widen to), or when its estimated seconds reach the cost rule's full run; else null.
-function wholeSuite({ config, known, full, files, grouped, changed }) {
+function wholeSuite({ config, known, full, files, grouped, changed, forced }) {
   const estimated = config.cost ? estimateSeconds(config.cost, files, grouped?.groups.needed ?? []) : null;
   const overCost = estimated !== null && estimated >= config.cost.limit;
-  if (!overCost && !(config.integration && full)) return null;
+  if (!forced && !overCost && !(config.integration && full)) return null;
   const every = [...known].sort();
   const all = config.groups ? withGroups({ config, known, full: true, changed, fromChanges: every }) : null;
-  const reason = overCost ? `estimated ${estimated} s reaches the full run of ${config.cost.limit} s: the full suite` : undefined;
+  const reason = forced ?? (overCost ? `estimated ${estimated} s reaches the full run of ${config.cost.limit} s: the full suite` : undefined);
   return { files: every, reason, groups: all?.groups, extra: { wholeSuite: true, ...(estimated === null ? {} : { cost: { estimated, limit: config.cost.limit } }) } };
 }
 
@@ -249,7 +252,7 @@ function wholeSuite({ config, known, full, files, grouped, changed }) {
 // candidate. Without bucket_files (the test selector) it marks full: true: the files are still only the selected ones and
 // the set is no regression net for the diff. A changed non-candidate, non-ignored path with nothing selected beyond
 // always_run is an error value, never a pass.
-export function selectAffected({ changed, all, config, graph = null }) {
+export function selectAffected({ changed, all, config, graph = null, missing = [] }) {
   const known = new Set(all.filter((f) => config.filePattern.test(f)));
   const strayTier = Object.entries(config.tiers).flatMap(([name, files]) => files.map((f) => [name, f])).find(([, f]) => !known.has(f));
   if (strayTier) return fail(`tier ${strayTier[0]} entry ${JSON.stringify(strayTier[1])} is not a known candidate file`);
@@ -265,22 +268,23 @@ export function selectAffected({ changed, all, config, graph = null }) {
   const why = fallbackHit ? `fallback path ${fallbackHit.path}` : unmapped && `unmapped path ${unmapped.path}`;
   const widened = why ? everyBucket : [];
   const widenedBy = unique(placed.filter((x) => harness(x.path) || (isSource(x.path) && x.files.length === 0 && x.buckets.length === 0)).map((x) => x.path));
-  const buckets = unique([...placed.flatMap((x) => x.buckets), ...widened]);
+  const gone = widenMissing({ missing, config, known });
+  const buckets = unique([...placed.flatMap((x) => x.buckets), ...widened, ...gone.buckets]);
   const bucketFiles = config.bucketFiles ? [...known].filter((f) => buckets.some((b) => config.bucketFiles.get(b).test(f))) : [];
-  const fromChanges = unique([...placed.flatMap((x) => x.files), ...bucketFiles]);
+  const fromChanges = unique([...placed.flatMap((x) => x.files), ...bucketFiles, ...gone.files]);
   const full = why !== undefined && widened.length === 0;
   const grouped = config.groups ? withGroups({ config, known, full, changed, fromChanges }) : null;
   const plain = grouped ? [] : conditionalFiles(config.alwaysWhen, { changed, files: fromChanges, known, inGroupOf: () => false }).filter((f) => !fromChanges.includes(f));
   const files = grouped?.files ?? unique([...expandAlways(config.always, known), ...plain, ...fromChanges]);
   // why: one line per changed path that selected a bucket, naming the rule; additive to the earlier output shape.
-  const bucketWhy = [...new Set(placed.flatMap((x) => x.why))];
+  const bucketWhy = [...new Set([...placed.flatMap((x) => x.why), ...gone.why])];
   const explain = {
     ...(config.explain ? { paths: placed.flatMap((x) => x.paths), hubs: placed.flatMap((x) => x.hubs), cuts: placed.flatMap((x) => x.cuts) } : {}),
     ...(grouped ? { groups: grouped.groups, added: grouped.added } : plain.length > 0 ? { added: plain.map((file) => ({ file, added_by: 'always_run' })) } : {}),
   };
   // widenedBy names every path that widened the run: with a budget, as before, and with the integration kind or a cost rule.
   const widening = config.budget || config.integration || config.cost ? { widenedBy } : {};
-  const whole = wholeSuite({ config, known, full, files, grouped, changed });
+  const whole = wholeSuite({ config, known, full, files, grouped, changed, forced: gone.whole ?? undefined });
   if (whole) return done({ full: true, files: whole.files, buckets, reason: whole.reason ?? why, ...(why ? widening : {}), why: bucketWhy, ...explain, ...whole.extra, ...(whole.groups ? { groups: whole.groups, added: [] } : {}) });
   if (why) {
     return done(widened.length > 0
@@ -291,7 +295,7 @@ export function selectAffected({ changed, all, config, graph = null }) {
   if (changed.some(isSource) && fromChanges.length === 0 && namedOnly.length === 0) {
     return fail(`empty selection: changed source paths select nothing beyond always_run (buckets: ${buckets.join(', ')})`);
   }
-  return done({ full: false, files, buckets, reason: changed.length === 0 ? 'no changes: always-run set' : 'changed paths mapped', why: bucketWhy, ...explain });
+  return done({ full: false, files, buckets, reason: gone.why.length > 0 ? gone.why.join('; ') : changed.length === 0 ? 'no changes: always-run set' : 'changed paths mapped', why: bucketWhy, ...explain });
 }
 
 // A large repository lists more than Node's 1 MiB spawnSync default (ENOBUFS would fail every run closed).
@@ -337,6 +341,19 @@ function readGraph(cwd, all, config) {
   return { texts, sql, ...buildGraph(texts, new Set(all), config.derive.aliases, { adapters, ...extra }) };
 }
 
+const readable = (cwd, f) => {
+  try { fs.accessSync(path.join(cwd, f), fs.constants.R_OK); return fs.statSync(path.join(cwd, f)).isFile(); } catch { return false; }
+};
+
+// The test and helper files (test_support) the diff or the tree names that cannot be read: deleted, renamed away, a dangling
+// link, a directory. A helper under an ignore pattern is the project's own "affects no test".
+function missingFiles(cwd, config, diff, all) {
+  const helper = config.derive?.testSupport;
+  const testish = (f) => config.filePattern.test(f) || (helper?.test(f) === true && !config.ignore.some((re) => re.test(f)));
+  const listed = new Set(all);
+  return unique([...all, ...diff.filter((f) => !listed.has(f))].filter(testish).filter((f) => !readable(cwd, f)));
+}
+
 const pinOnlyAt = (cwd, base, candidates, manifest, file) => {
   const before = gitRaw(['show', `${base}:${file}`], cwd);
   const after = readText(cwd, file);
@@ -369,7 +386,9 @@ export function runAffected(key, base, own = []) {
   const tracked = gitLines(['ls-files', '-z'], cwd);
   const failed = [diff, untracked, tracked].find((r) => !r.ok);
   if (failed) return failed;
-  const all = [...tracked.value, ...untracked.value];
+  const listed = [...tracked.value, ...untracked.value];
+  const missing = missingFiles(cwd, config.value, diff.value, listed);
+  const all = listed.filter((f) => !missing.includes(f));
   const candidates = unique(all.filter((f) => config.value.filePattern.test(f)));
   const always = checkAlwaysRun([...config.value.always, ...config.value.alwaysWhen.flatMap((r) => r.files)], new Set(candidates));
   if (!always.ok) return always;
@@ -379,8 +398,8 @@ export function runAffected(key, base, own = []) {
     return !manifest || !pinOnlyAt(cwd, mergeBase.value.trim(), candidates, manifest, f);
   };
   const ownPaths = new Set(own.map((p) => path.relative(cwd, path.resolve(p)).split(path.sep).join('/')));
-  const changed = [...diff.value, ...untracked.value].filter((f) => !ownPaths.has(f)).filter(harnessChange);
-  const selection = selectAffected({ changed, all, config: config.value, graph: readGraph(cwd, all, config.value) });
+  const changed = [...diff.value, ...untracked.value].filter((f) => !ownPaths.has(f) && !missing.includes(f)).filter(harnessChange);
+  const selection = selectAffected({ changed, all, config: config.value, graph: readGraph(cwd, all, config.value), missing });
   const head = gitRaw(['rev-parse', 'HEAD'], cwd);
   return selection.ok ? done({ selection: selection.value, candidates, changed, budget: config.value.budget, digest: configDigest(raw.value), head: head.ok ? head.value.trim() : null }) : selection;
 }

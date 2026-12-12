@@ -7,10 +7,31 @@ import { done, escapeRe, unique } from './result.mjs';
 
 const bare = (name) => name.slice(name.lastIndexOf('.') + 1);
 
-// The end of the type or interface declaration starting at `from`, or -1 when none can be found (nothing is then stripped).
+const STRING = /(["'])(?:\\.|(?!\1)[^\\\n])*\1/y;
+const TEMPLATE = /`(?:\\[\s\S]|[^`\\])*`/y;
+const REGEX = /\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/y;
+const before = (text, i) => text.slice(Math.max(0, i - 200), i).trimEnd().slice(-1);
+
+// The index just past the string, template, comment or regex literal starting at `i`, or `i` when none starts there: a brace inside one
+// is no brace of the declaration. An unterminated block comment runs to the end of the text.
+function pastLiteral(text, i) {
+  const pair = text.slice(i, i + 2);
+  if (pair === '//') return text.indexOf('\n', i) < 0 ? text.length : text.indexOf('\n', i);
+  if (pair === '/*') return text.indexOf('*/', i + 2) < 0 ? text.length : text.indexOf('*/', i + 2) + 2;
+  const sticky = { '"': STRING, "'": STRING, '`': TEMPLATE }[text[i]] ?? (text[i] === '/' && (before(text, i) === '' || '(,=:[!&|?{};'.includes(before(text, i))) ? REGEX : null);
+  if (sticky === null) return i;
+  sticky.lastIndex = i; // style-gate:ignore a module regex's own cursor, reset before every use
+  const m = sticky.exec(text);
+  return m === null ? i : i + m[0].length;
+}
+
+// The end of the type or interface declaration starting at `from`, or -1 when none can be found (nothing is then stripped, so the
+// mention scan keeps every string after it: an unplaced end can only add files).
 function declEnd(text, from) {
   const state = { depth: 0, alias: false }; // style-gate:ignore the scan's own local state
   for (let i = from; i < text.length; i += 1) { // style-gate:ignore loop counter of a scan over a whole file
+    const skipped = pastLiteral(text, i);
+    if (skipped > i) { i = skipped - 1; continue; } // style-gate:ignore same
     const ch = text[i];
     if ('{(['.includes(ch)) state.depth += 1; // style-gate:ignore same
     if ('})]'.includes(ch)) state.depth -= 1; // style-gate:ignore same

@@ -521,7 +521,9 @@ describe('selector CLIs on a temp git repo', () => {
     gitIn(dir, 'mv', 'tests/unit/a.test.ts', 'tests/unit/b.test.ts');
     const r = run(dir, 'affected-tests.mjs', 'HEAD');
     assert.strictEqual(r.status, 0);
-    assert.deepStrictEqual(filesOf(r), ['tests/scan-sources.test.ts', 'tests/unit/b.test.ts']);
+    // the old path is a missing test file: with no group or bucket to widen to, the whole suite (missing.mjs), the old path named
+    assert.deepStrictEqual(filesOf(r), ['tests/db/cycle.test.ts', 'tests/scan-sources.test.ts', 'tests/unit/b.test.ts', 'tests/unit/scan-b.test.ts']);
+    assert.match(JSON.parse(r.stdout).reason, /tests\/unit\/a\.test\.ts/);
     fs.mkdirSync(path.join(dir, 'src'));
     gitIn(dir, 'mv', 'tests/unit/scan-b.test.ts', 'src/c.ts');
     assert.strictEqual(JSON.parse(run(dir, 'affected-tests.mjs', 'HEAD').stdout).full, true);

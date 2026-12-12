@@ -627,6 +627,13 @@
       "guarded": false
     },
     {
+      "src": "scripts/lib/missing.mjs",
+      "dest": "scripts/lib/missing.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
       "src": "scripts/lib/groups.mjs",
       "dest": "scripts/lib/groups.mjs",
       "kind": "whole",
