@@ -99,7 +99,7 @@ export const failedFiles = (log, isFile) => {
 
 const TAIL_LINES = 20;
 const MAX_LINE = 4096;
-const GROUP_NAME = /^[A-Za-z0-9._-]+$/;
+const GROUP_NAME = /^[A-Za-z0-9._][A-Za-z0-9._-]*$/;
 
 // runnerLine(log, prefix): { ok: true, value } for exactly one clean "<prefix> ..." line in the tail, else a refusal whose reason is "" when the line is absent.
 export const runnerLine = (log, prefix) => {
@@ -115,7 +115,7 @@ export const runnerLine = (log, prefix) => {
 export const rerunHint = (log) => runnerLine(log, "Rerun: ");
 
 // declaredFiles(log, isFile): the files of a "Failed files: <group> <file>..." line, each an existing test file of this tree. The group
-// is one token that is not itself a test file path, so a line without a group (its first file taken as the group) is refused.
+// is one token that is not a test file path and does not start with "-", so a line without a group (its first file taken as the group) is refused.
 export const declaredFiles = (log, isFile) => {
   const line = runnerLine(log, "Failed files: ");
   if (!line.ok) return line;

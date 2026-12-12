@@ -114,6 +114,12 @@ describe('pre-PR gate runner contract', () => {
     assert.deepStrictEqual(dup.gate().calls, ['run tests/a.test.ts']);
   });
 
+  test('a Failed files group that starts with a dash is refused: the line adds nothing', () => {
+    const { gate } = fixture(logOf(...one, 'Failed files: -g tests/a.test.ts tests/b.test.ts'), ['tests/a.test.ts']);
+    gate();
+    assert.deepStrictEqual(gate().calls, ['run tests/a.test.ts']);
+  });
+
   test('with no parser reading the log a Failed files line is advisory: the whole check reruns', () => {
     const { gate, marked } = fixture(logOf('boom', 'Failed files: unit tests/a.test.ts', 'Rerun: sh run.sh tests/a.test.ts'), ['tests/b.test.ts']);
     const first = gate();
