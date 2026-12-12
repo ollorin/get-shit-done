@@ -27,12 +27,12 @@
 //   budget        optional { max_files, max_percent }: a run (run-selected-specs.mjs, affected-tests.mjs with a record) above it needs
 //                 keep lines (budget.mjs)
 //   groups        optional { name: [globs] }: the result lists groups.needed (groups with a selected file; every group when full)
-//                 and groups.ungrouped; smoke: [group names] and always_run (paths or globs) are then added to a selection that is
+//                 and groups.ungrouped; smoke: [group names] and always_run (paths or globs; a glob is expanded to the matching files also without groups) are then added to a selection that is
 //                 not full, apart from the diff's own files: added [{ file, added_by }], never counted by the budget (groups.mjs)
 //   tiers, derive.edge_kinds, derive.max_depth, derive.hub, derive.hubs: test-support edges, the depth cap and hubs (hubs.mjs); a
 //                 barrel's re-export (export ... from) costs no hop, so a hub still selects the tests importing it through a barrel;
 //                 with explain on, the result's cuts lists, per path, the candidates a cap dropped and the cap
-//   derive.aliases wins over the aliases the ts adapter reads itself (import-map imports/scopes, tsconfig paths, package.json workspaces: adapters/aliases.mjs)
+//   derive.aliases wins over the aliases the ts adapter reads itself (import-map imports/scopes, tsconfig paths, package.json workspaces, workspace member configs: adapters/aliases.mjs)
 //   derive.adapters optional [id]: the language adapters that build the import graph (default ["ts"]; ids: ts, dart,
 //                 sql; see adapters/); an adapter also owns the manifest (package.json, pubspec.yaml) whose
 //                 dev-only change is no harness change
@@ -364,7 +364,7 @@ export function selectAffected({ changed, all, config, graph = null }) {
   const fromChanges = unique([...placed.flatMap((x) => x.files), ...bucketFiles]);
   const full = why !== undefined && widened.length === 0;
   const grouped = config.groups ? withGroups({ config, known, full, changed, fromChanges }) : null;
-  const files = grouped?.files ?? unique([...config.always, ...fromChanges]);
+  const files = grouped?.files ?? unique([...expandAlways(config.always, known), ...fromChanges]);
   // why: one line per changed path that selected a bucket, naming the rule; additive to the earlier output shape.
   const bucketWhy = [...new Set(placed.flatMap((x) => x.why))];
   const explain = {

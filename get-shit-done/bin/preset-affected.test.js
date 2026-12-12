@@ -558,6 +558,17 @@ describe('selector CLIs on a temp git repo', () => {
     }
   });
 
+  test('an always_run glob without groups prints the files it matches, never the pattern', () => {
+    const dir = repo();
+    fs.writeFileSync(path.join(dir, '.planning', 'config.json'),
+      JSON.stringify({ stack: { affected: { tests: { ...TESTS, always_run: ['tests/unit/*.test.ts'] } } } }));
+    fs.mkdirSync(path.join(dir, 'db', 'migrations'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'db', 'migrations', '1.sql'), 'x');
+    const r = run(dir, 'affected-tests.mjs', 'HEAD');
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(JSON.parse(r.stdout).files, ['tests/db/cycle.test.ts', 'tests/unit/a.test.ts', 'tests/unit/scan-b.test.ts']);
+  });
+
   test('absent selector config exits 2 with a message and no stdout', () => {
     const dir = repo();
     fs.writeFileSync(path.join(dir, '.planning', 'config.json'), '{"stack":{}}');
@@ -1060,6 +1071,56 @@ describe('import aliases read from the project (deno.json, import map, tsconfig,
       't/a.test.ts': imp('@w/core/util.ts'),
     };
     selected(fixture(base, { 'packages/core/util.ts': 'export const m = 2;' }), ['t/a.test.ts']);
+  });
+
+  const igamingShape = () => {
+    const targets = {
+      '@igaming/domain': 'libs/domain/src/index.ts', '@igaming/application': 'libs/application/src/index.ts',
+      '@igaming/infrastructure': 'libs/infrastructure/src/index.ts', '@igaming/rng': 'libs/rng/src/index.ts',
+      '@igaming/infrastructure/testing': 'libs/infrastructure/src/testing/index.ts',
+      '@igaming/game/pvp-arena': 'libs/application/src/lib/game/pvp-arena.ts', '@igaming/game/blackjack': 'libs/application/src/lib/game/blackjack-game.ts',
+      '@igaming/game/volatility-profiles': 'libs/application/src/lib/game/volatility-profiles.ts', '@igaming/game/mini-games': 'libs/application/src/lib/game/mini-games-barrel.ts',
+      '@igaming/game/rtp-models': 'libs/application/src/lib/game/rtp-models.ts', '@igaming/game/rtp-ceiling': 'libs/application/src/lib/game/rtp-ceiling.ts',
+    };
+    const lib = (name) => ({ [`apps/api/libs/${name}/deno.json`]: J({ name: `@igaming/${name}`, exports: './src/index.ts', imports: { '@std/assert': 'jsr:@std/assert@^1' } }) });
+    const files = {
+      'apps/api/deno.json': J({ workspace: ['./libs/domain', './libs/application', './libs/infrastructure', './libs/rng', './functions', './functions/wallet'] }),
+      'apps/api/functions/deno.json': J({ importMap: './import_map.json' }),
+      'apps/api/functions/wallet/deno.json': J({ importMap: '../import_map.json' }),
+      'apps/api/functions/import_map.json': J({ imports: Object.fromEntries(Object.entries(targets).map(([k, v]) => [k, `../${v}`])) }),
+      ...lib('domain'), ...lib('application'), ...lib('infrastructure'), ...lib('rng'),
+      ...Object.fromEntries(Object.values(targets).map((t) => [`apps/api/${t}`, 'export const m = 1;'])),
+    };
+    return { targets, files };
+  };
+
+  test('a Deno workspace member inherits the root imports under its own, and members resolve each other by name', () => {
+    const { files } = igamingShape();
+    const base = {
+      ...files,
+      'apps/api/deno.json': J({ imports: { '@root/': './shared/' }, workspace: ['./libs/domain', './libs/application', './libs/infrastructure', './libs/rng', './functions/*'] }),
+      'apps/api/shared/x.ts': 'export const m = 1;',
+      'apps/api/t/a.test.ts': imp('@igaming/domain'),
+      'apps/api/t/b.test.ts': imp('@root/x.ts'),
+      'apps/api/t/c.test.ts': imp('@igaming/game/pvp-arena'),
+    };
+    selected(fixture(base, { 'apps/api/libs/domain/src/index.ts': 'export const m = 2;' }, { derive: { sources: '^apps/', routes: '^none$' } }), ['apps/api/t/a.test.ts']);
+    selected(fixture(base, { 'apps/api/shared/x.ts': 'export const m = 2;' }, { derive: { sources: '^apps/', routes: '^none$' } }), ['apps/api/t/b.test.ts']);
+    selected(fixture(base, { 'apps/api/libs/application/src/lib/game/pvp-arena.ts': 'export const m = 2;' }, { derive: { sources: '^apps/', routes: '^none$' } }), ['apps/api/t/c.test.ts']);
+  });
+
+  test('a workspace of the igaming shape gives every file the 11 hand-listed @igaming aliases, the prefix keeping its trailing slash', async () => {
+    const { autoAliases } = await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'adapters', 'aliases.mjs')).href);
+    const { targets, files } = igamingShape();
+    const all = { ...files, 'apps/api/libs/application/src/x.ts': '', 'apps/api/functions/wallet/index.ts': '' };
+    const aliases = autoAliases(new Set(Object.keys(all)), (f) => all[f] ?? null, () => {});
+    const expected = Object.entries(targets).map(([k, v]) => [k, `apps/api/${v}`]).sort();
+    const local = (f) => aliases(f).filter(([k]) => k.startsWith('@igaming/'));
+    const uniq = (f) => [...new Map(local(f)).entries()].sort();
+    assert.deepStrictEqual(uniq('apps/api/libs/application/src/x.ts'), expected);
+    assert.deepStrictEqual(uniq('apps/api/functions/wallet/index.ts'), expected);
+    const prefixed = autoAliases(new Set(['deno.json', 'a.ts']), (f) => (f === 'deno.json' ? J({ imports: { '@p/': './src/' } }) : ''), () => {})('a.ts');
+    assert.deepStrictEqual(prefixed, [['@p/', 'src/']]);
   });
 
   test('an invalid deno.json or a missing extends target is one warning line and the old selection', () => {

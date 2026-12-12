@@ -627,6 +627,13 @@
       "guarded": false
     },
     {
+      "src": "scripts/lib/adapters/aliases.mjs",
+      "dest": "scripts/lib/adapters/aliases.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
       "src": "scripts/lib/adapters/ts.mjs",
       "dest": "scripts/lib/adapters/ts.mjs",
       "kind": "whole",

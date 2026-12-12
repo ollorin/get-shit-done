@@ -30,7 +30,7 @@ This reference is used by:
 
 **Minimum required:** T1 (unit tests)
 
-**Selected test runs:** the phase-end selection (`scripts/affected-tests.mjs`) follows import aliases without a hand list where `derive` is on: import maps, tsconfig `paths` and package.json `workspaces` are read by the ts adapter, and `derive.aliases` of the selector config wins over them (`scripts/lib/adapters/aliases.mjs`).
+**Selected test runs:** the phase-end selection (`scripts/affected-tests.mjs`) follows import aliases where `derive` is on: import maps, workspace members (root `imports`, member `name`/`exports`), tsconfig `paths` and package.json `workspaces` are read by the ts adapter, and `derive.aliases` of the selector config wins over them; a file under no member config is not covered, so list its aliases in `derive.aliases` (`scripts/lib/adapters/aliases.mjs`).
 
 ```markdown
 ## Test Evidence

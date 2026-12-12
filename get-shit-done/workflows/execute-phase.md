@@ -708,7 +708,7 @@ Before proceeding to verification, these gates must pass. They cannot be deferre
 
 `--pre-verifier` exempts the two artifacts the verifier itself writes (`{N}-VERIFICATION.md` existence/status and `ui_qa_ran`); running the gate without it before the verifier is circular. The final gate (after the verifier, no flag) still requires both.
 
-The phase-end test selection (`scripts/affected-tests.mjs`) reads import aliases itself where `derive` is on (import-map `imports`/`scopes`, tsconfig `paths`, package.json `workspaces`; `derive.aliases` wins, an invalid file is one warning and no narrower selection); no hand-kept alias list is needed.
+The phase-end test selection (`scripts/affected-tests.mjs`) reads import aliases itself where `derive` is on (import-map `imports`/`scopes`, tsconfig `paths`, package.json `workspaces`; `derive.aliases` wins, an invalid file is one warning and no narrower selection); a workspace member config also gets its root's `imports`/`scopes`, every member's `name` to `exports`, and its siblings' `imports` (members listed in the root's `workspace`, `*` globs allowed). Not read, so name them in `derive.aliases` (the documented override): a file under no member config (a repo-root script run with `--config`), a package `extends`, and a `scopes` key naming one file.
 
 Run the deterministic, git-diff-derived phase gate instead of self-reporting artifact existence. This single call replaces the prior "check `type: frontend`/`checkpoint: ui-qa`/`.tsx`/`.jsx` by hand" prose — it covers UI QA evidence, plus test/docs/e2e-plan/verification existence, from actual touched files and waivers, not plan self-reports:
 

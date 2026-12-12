@@ -1,10 +1,12 @@
 // Import aliases the project's own files declare, read for the ts adapter where derive is on: Deno `imports` and `scopes`
 // (deno.json, deno.jsonc and the importMap file it names; the nearest config up from the importing file), tsconfig/jsconfig
 // `compilerOptions.paths` + `baseUrl` (nearest config, following relative `extends`; package `extends` is skipped), and package.json
-// `workspaces` (package name to its directory). Order of power: derive.aliases of the selector config, then these (ts.mjs).
+// `workspaces` (package name to its directory). A workspace member config also gets its root's imports and scopes, every member's
+// `name` to `exports`, and the imports of its sibling members (a union only widens a selection). A file under no member config (a repo-root
+// script run with `--config`) and a workspace member list the reader cannot expand get nothing: `derive.aliases` is the override. Order of power: derive.aliases of the selector config, then these (ts.mjs).
 // An unreadable or invalid file is one stderr line and yields no entries: a selection never gets smaller than without this reader.
 import path from 'node:path';
-import { done, fail } from '../result.mjs';
+import { done, fail, unique } from '../result.mjs';
 
 const P = path.posix;
 const TOKENS = /"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
@@ -61,11 +63,36 @@ export function autoAliases(files, read, warn = (line) => process.stderr.write(`
         .sort((a, b) => b.dir.length - a.dir.length),
     };
   };
+  // Workspace: a root config lists its members (paths relative to the root, `*` globs allowed). A member inherits the root's
+  // `imports` and `scopes` under its own (the member wins), and members resolve each other by `name` and `exports`.
+  const denoConfigs = [...files].filter((f) => /(^|\/)deno\.jsonc?$/.test(f));
+  const membersOf = (rootFile) => {
+    const ws = load(rootFile)?.workspace;
+    const patterns = (Array.isArray(ws) ? ws : isObject(ws) && Array.isArray(ws.members) ? ws.members : []).filter((p) => typeof p === 'string' && !p.startsWith('!'));
+    return unique(patterns.flatMap((p) => {
+      const dir = joined(dirOf(rootFile), p);
+      const re = globRe(dir);
+      return denoConfigs.filter((f) => f !== rootFile && re.test(dirOf(f)));
+    }));
+  };
+  const roots = denoConfigs.filter((f) => load(f)?.workspace !== undefined).map((root) => ({ root, members: membersOf(root) }));
+  const exportTargets = (conf, base) => {
+    const ex = conf.exports;
+    const table = typeof ex === 'string' ? { '.': ex } : isObject(ex) ? ex : {};
+    return Object.entries(table).flatMap(([k, v]) => (typeof v === 'string' && typeof conf.name === 'string'
+      ? [[k === '.' ? conf.name : `${conf.name}/${k.replace(/^\.\//, '')}`, joined(base, v)]] : []));
+  };
+  const workspaceNames = (ws) => [ws.root, ...ws.members].flatMap((f) => (load(f) === null ? [] : exportTargets(load(f), dirOf(f))));
   const denoFor = (file) => {
     const conf = upFrom(file, ['deno.json', 'deno.jsonc'], files);
     if (conf === undefined) return [];
-    const { imports, scopes } = denoOf(conf);
-    return [...scopes.filter((s) => file.startsWith(s.dir)).flatMap((s) => s.entries), ...imports];
+    const scoped = (d) => [...d.scopes.filter((s) => file.startsWith(s.dir)).flatMap((s) => s.entries), ...d.imports];
+    const own = scoped(denoOf(conf));
+    const ws = roots.find((r) => r.members.includes(conf) || r.root === conf);
+    if (ws === undefined) return own;
+    const inherited = ws.root === conf ? [] : scoped(denoOf(ws.root));
+    const siblings = ws.members.filter((m) => m !== conf).flatMap((m) => denoOf(m).imports);
+    return [...own, ...inherited, ...workspaceNames(ws), ...siblings];
   };
 
   const pathEntries = (paths, base) => (isObject(paths) ? Object.entries(paths).flatMap(([k, v]) => {
