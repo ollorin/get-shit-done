@@ -7,7 +7,7 @@
 //   With a budget in the selector config, a run above it needs "keep:" lines or an owner scope (lib/budget.mjs).
 //   <record>.selection.json is written beside the record once the selector has run (a usage, record, ledger, scope or
 //   selector error writes nothing), refused by the budget or not: what the selector chose, why per changed path, hub and
-//   cuts (the candidates a cap dropped, with the cap) and budget outcome, the HEAD sha. The phase keeps it.
+//   cuts (the candidates a cap dropped, with the cap) and budget outcome, the HEAD sha and a sha256 of the selector config. The phase keeps it.
 // Exit: the command's exit code; 0 when nothing is selected (no command starts: a UI command given no spec arguments
 // runs every spec); 2 for a usage, record, ledger, scope, selector, review-addition or budget error (nothing runs).
 // style-gate:edge process entry point: reads the record, spawns the UI command and sets the exit code
@@ -63,16 +63,17 @@ function plan(argv) {
   if (!decided.ok) return decided;
   const affected = runAffected('specs', record.value.base);
   if (!affected.ok) return affected;
-  const { selection, candidates, changed, budget, head } = affected.value;
+  const { selection, candidates, changed, budget, head, digest } = affected.value;
   const run = planRun({ selection, candidates, additions: record.value.additions, scope: record.value.scope });
   if (!run.ok) return run;
   const kept = checkBudget({ run: run.value.run, candidates, budget, keeps: record.value.keeps, changed, scoped: record.value.scope !== undefined, widenedBy: selection.widenedBy });
-  return done({ command, file, record: record.value, selection, kept, head, ...run.value });
+  return done({ command, file, record: record.value, selection, kept, head, digest, ...run.value });
 }
 
-const savedRecord = ({ record, selection, run, notRun, dropped, kept, head }) => ({
+const savedRecord = ({ record, selection, run, notRun, dropped, kept, head, digest }) => ({
   base: record.base,
   head,
+  config: digest,
   selection: { full: selection.full, reason: selection.reason, buckets: selection.buckets, files: selection.files },
   paths: selection.paths ?? [],
   hubs: selection.hubs ?? [],

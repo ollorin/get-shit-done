@@ -808,12 +808,49 @@ describe('review fixes: barrels, statements, aliases, cuts, ignored candidates, 
   test('a selection widened by one harness path needs one keep line naming it, not one per spec', async () => {
     const { checkBudget } = await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'budget.mjs')).href);
     const candidates = Array.from({ length: 40 }, (_, i) => `e2e/s${i}.spec.ts`);
-    const input = { run: candidates, candidates, budget: { maxFiles: 15, maxPercent: 15 }, changed: ['playwright.config.ts'], scoped: false, widenedBy: 'playwright.config.ts' };
+    const input = { run: candidates, candidates, budget: { maxFiles: 15, maxPercent: 15 }, changed: ['playwright.config.ts'], scoped: false, widenedBy: ['playwright.config.ts'] };
     const refused = checkBudget({ ...input, keeps: [] });
     assert.strictEqual(refused.ok, false);
-    assert.match(refused.error, /keep: <a run spec> # playwright\.config\.ts/);
+    assert.match(refused.error, /playwright\.config\.ts widens the run; add one line "keep: <a run spec> # <path>/);
     const kept = checkBudget({ ...input, keeps: [{ file: 'e2e/s0.spec.ts', path: 'playwright.config.ts', behaviour: 'config' }] });
     assert.strictEqual(kept.ok, true);
+  });
+});
+
+describe('final review fixes: every widening path, budget-only explain, config digest', () => {
+  test('a run widened by two harness paths needs a keep line for each', async () => {
+    const { checkBudget } = await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'budget.mjs')).href);
+    const candidates = Array.from({ length: 40 }, (_, i) => `e2e/s${i}.spec.ts`);
+    const paths = ['playwright.config.ts', 'e2e/global-setup.ts'];
+    const input = { run: candidates, candidates, budget: { maxFiles: 15, maxPercent: 15 }, changed: paths, scoped: false, widenedBy: paths };
+    const keep = (p) => ({ file: 'e2e/s0.spec.ts', path: p, behaviour: 'harness' });
+    const one = checkBudget({ ...input, keeps: [keep(paths[0])] });
+    assert.strictEqual(one.ok, false);
+    assert.match(one.error, /e2e\/global-setup\.ts/);
+    assert.strictEqual(checkBudget({ ...input, keeps: paths.map(keep) }).ok, true);
+  });
+
+  test('selection names every path that widens it', async () => {
+    const { selectAffected, parseSelectorConfig } = await load();
+    const raw = { file_pattern: '^e2e/.*\\.spec\\.ts$', fallback: ['^playwright\\.config\\.ts$', '^e2e/global-setup\\.ts$'], bucket_files: { all: '^e2e/' }, budget: {} };
+    const config = parseSelectorConfig(raw, 'k');
+    assert.strictEqual(config.ok, true, config.error);
+    const r = selectAffected({ changed: ['playwright.config.ts', 'e2e/global-setup.ts'], all: ['e2e/a.spec.ts', 'playwright.config.ts', 'e2e/global-setup.ts'], config: config.value });
+    assert.deepStrictEqual([...r.value.widenedBy].sort(), ['e2e/global-setup.ts', 'playwright.config.ts']);
+  });
+
+  test('a budget-only profile still reports paths, hubs and cuts', async () => {
+    const { selectAffected, parseSelectorConfig } = await load();
+    const config = parseSelectorConfig({ file_pattern: '^t/.*\\.spec\\.ts$', map: [{ match: '^src/', files: ['t/a.spec.ts'] }], budget: {} }, 'k');
+    const r = selectAffected({ changed: ['src/x.ts'], all: ['t/a.spec.ts', 'src/x.ts'], config: config.value });
+    assert.deepStrictEqual([r.value.paths, r.value.hubs, r.value.cuts].map(Array.isArray), [true, true, true]);
+  });
+
+  test('the config digest follows the selector config and is a hex sha256', async () => {
+    const { configDigest } = await load();
+    const a = configDigest({ file_pattern: 'a' });
+    assert.match(a, /^[0-9a-f]{64}$/);
+    assert.notStrictEqual(a, configDigest({ file_pattern: 'b' }));
   });
 });
 

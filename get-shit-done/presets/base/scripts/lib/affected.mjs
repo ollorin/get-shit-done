@@ -40,6 +40,7 @@
 // The result's why lists, per changed path, the rule behind each bucket it selected. A changed candidate selects itself.
 // Failures are { ok: false, error } values; nothing here throws.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { adapterIds, adaptersOf, DEFAULT_ADAPTERS } from './adapters/index.mjs';
@@ -153,7 +154,7 @@ export function parseSelectorConfig(raw, key) {
     derive: derive.value,
     tiers: tiers.value,
     budget: budget.value,
-    explain: derive.value !== null && (derive.value.testSupport !== null || derive.value.maxDepth < Infinity || derive.value.hub !== null || derive.value.hubs.length > 0),
+    explain: budget.value !== null || (derive.value !== null && (derive.value.testSupport !== null || derive.value.maxDepth < Infinity || derive.value.hub !== null || derive.value.hubs.length > 0)),
   });
 }
 
@@ -349,7 +350,7 @@ export function selectAffected({ changed, all, config, graph = null }) {
   const unmapped = placed.find((x) => isSource(x.path) && x.files.length === 0 && x.buckets.length === 0);
   const why = fallbackHit ? `fallback path ${fallbackHit.path}` : unmapped && `unmapped path ${unmapped.path}`;
   const widened = why ? everyBucket : [];
-  const widenedBy = (fallbackHit ?? unmapped)?.path;
+  const widenedBy = unique(placed.filter((x) => harness(x.path) || (isSource(x.path) && x.files.length === 0 && x.buckets.length === 0)).map((x) => x.path));
   const buckets = unique([...placed.flatMap((x) => x.buckets), ...widened]);
   const bucketFiles = config.bucketFiles ? [...known].filter((f) => buckets.some((b) => config.bucketFiles.get(b).test(f))) : [];
   const fromChanges = unique([...placed.flatMap((x) => x.files), ...bucketFiles]);
@@ -482,6 +483,8 @@ const pinOnlyAt = (cwd, base, candidates, manifest, file) => {
 
 // Edge: git, the config file and (with derive) the graphed sources are read here. The value is { selection, candidates }.
 // base is required: the diff runs from merge-base(base, HEAD) to the working tree (committed, staged, unstaged, untracked).
+export const configDigest = (raw) => createHash('sha256').update(JSON.stringify(raw)).digest('hex');
+
 export function runAffected(key, base) {
   if (typeof base !== 'string' || base === '') return fail('a base ref argument is required');
   const top = gitRaw(['rev-parse', '--show-toplevel']);
@@ -512,7 +515,7 @@ export function runAffected(key, base) {
   const changed = [...diff.value, ...untracked.value].filter(harnessChange);
   const selection = selectAffected({ changed, all, config: config.value, graph: readGraph(cwd, all, config.value) });
   const head = gitRaw(['rev-parse', 'HEAD'], cwd);
-  return selection.ok ? done({ selection: selection.value, candidates, changed, budget: config.value.budget, head: head.ok ? head.value.trim() : null }) : selection;
+  return selection.ok ? done({ selection: selection.value, candidates, changed, budget: config.value.budget, digest: configDigest(raw.value), head: head.ok ? head.value.trim() : null }) : selection;
 }
 
 export function main(key, argv) {

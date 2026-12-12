@@ -1,6 +1,7 @@
 // The selection budget (config key budget: { max_files (15), max_percent (15) }, both optional once the key is present).
 // A run above the budget needs one "keep: <spec> # <changed path>: <behaviour>" line per spec above it, or an owner scope.
-// A selection widened by a harness (fallback or unmapped) path needs one such line naming that path, not one per spec.
+// A selection widened to every bucket (bucket_files) by harness (fallback or unmapped) paths needs one such line per widening
+// path, not one per spec. Without bucket_files nothing widens (full: true selects only the mapped specs): one line per spec above.
 // A keep line's spec and path are single tokens: a path with a space cannot be kept (the run is refused, fail closed).
 // Only the UI run (run-selected-specs.mjs) is checked; the test selection (affected-tests.mjs) has no budget.
 import { done, fail } from './result.mjs';
@@ -25,9 +26,10 @@ export function checkBudget({ run, candidates, budget, keeps, changed, scoped, w
   const stray = keeps.find((k) => !run.includes(k.file) || !changed.includes(k.path));
   if (stray) return fail(`keep line for ${stray.file} # ${stray.path} names a spec that does not run or a path the diff did not change`);
   if (widenedBy !== undefined) {
-    return keeps.some((k) => k.path === widenedBy)
+    const unkept = widenedBy.filter((w) => !keeps.some((k) => k.path === w));
+    return unkept.length === 0
       ? done({ outcome: 'kept over budget (widened)', allowed, run: run.length, widenedBy })
-      : fail(`${run.length} specs exceed the budget of ${allowed}: ${widenedBy} widens the run; add one line "keep: <a run spec> # ${widenedBy}: <behaviour>" or an owner scope`);
+      : fail(`${run.length} specs exceed the budget of ${allowed}: ${unkept.join(', ')} widen${unkept.length === 1 ? 's' : ''} the run; add one line "keep: <a run spec> # <path>: <behaviour>" for each`);
   }
   const kept = new Set(keeps.map((k) => k.file)).size;
   if (kept < over) {
