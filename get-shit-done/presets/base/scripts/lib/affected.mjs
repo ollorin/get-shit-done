@@ -52,7 +52,7 @@ import { adaptersOf, DEFAULT_ADAPTERS } from './adapters/index.mjs';
 import { sqlObjects } from './adapters/sql.mjs';
 import { pinOnlyManifest, ts } from './adapters/ts.mjs';
 import { edgeSelectors, NO_EDGES } from './edge-kinds.mjs';
-import { expandAlways, isGlob, withGroups } from './groups.mjs';
+import { conditionalFiles, expandAlways, isGlob, withGroups } from './groups.mjs';
 import { boundedReach, closure, hubOf } from './hubs.mjs';
 import { done, escapeRe, fail, unique, unsafeAlways } from './result.mjs';
 import { parseSelectorConfig } from './selector-config.mjs';
@@ -262,12 +262,13 @@ export function selectAffected({ changed, all, config, graph = null }) {
   const fromChanges = unique([...placed.flatMap((x) => x.files), ...bucketFiles]);
   const full = why !== undefined && widened.length === 0;
   const grouped = config.groups ? withGroups({ config, known, full, changed, fromChanges }) : null;
-  const files = grouped?.files ?? unique([...expandAlways(config.always, known), ...fromChanges]);
+  const plain = grouped ? [] : conditionalFiles(config.alwaysWhen, { changed, files: fromChanges, known, inGroupOf: () => false }).filter((f) => !fromChanges.includes(f));
+  const files = grouped?.files ?? unique([...expandAlways(config.always, known), ...plain, ...fromChanges]);
   // why: one line per changed path that selected a bucket, naming the rule; additive to the earlier output shape.
   const bucketWhy = [...new Set(placed.flatMap((x) => x.why))];
   const explain = {
     ...(config.explain ? { paths: placed.flatMap((x) => x.paths), hubs: placed.flatMap((x) => x.hubs), cuts: placed.flatMap((x) => x.cuts) } : {}),
-    ...(grouped ? { groups: grouped.groups, added: grouped.added } : {}),
+    ...(grouped ? { groups: grouped.groups, added: grouped.added } : plain.length > 0 ? { added: plain.map((file) => ({ file, added_by: 'always_run' })) } : {}),
   };
   // widenedBy names every path that widened the run: with a budget, as before, and with the integration kind or a cost rule.
   const widening = config.budget || config.integration ? { widenedBy } : {};
@@ -362,7 +363,7 @@ export function runAffected(key, base, own = []) {
   if (failed) return failed;
   const all = [...tracked.value, ...untracked.value];
   const candidates = unique(all.filter((f) => config.value.filePattern.test(f)));
-  const always = checkAlwaysRun(config.value.always, new Set(candidates));
+  const always = checkAlwaysRun([...config.value.always, ...config.value.alwaysWhen.flatMap((r) => r.files)], new Set(candidates));
   if (!always.ok) return always;
   const manifests = adaptersOfConfig(config.value).flatMap((a) => (a.manifest ? [a.manifest] : []));
   const harnessChange = (f) => {

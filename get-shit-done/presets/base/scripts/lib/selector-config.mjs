@@ -3,7 +3,7 @@
 import { adapterIds, adaptersOf, DEFAULT_ADAPTERS } from './adapters/index.mjs';
 import { parseBudget } from './budget.mjs';
 import { parseEdgeKinds } from './edge-kinds.mjs';
-import { parseGroups } from './groups.mjs';
+import { parseAlways, parseGroups } from './groups.mjs';
 import { parseAccountable, parseTiers } from './hubs.mjs';
 import { compile, compileAll, done, fail, isPlainObject, isStrings } from './result.mjs';
 
@@ -68,7 +68,7 @@ function parseDerive(raw, key, bucketFiles, tiers) {
 export function parseSelectorConfig(raw, key) {
   if (!isPlainObject(raw)) return fail(`${key} is not configured`);
   const { file_pattern: pattern, always_run: alwaysRaw = [], fallback = [], ignore = [], map = [], kind = 'unit' } = raw;
-  if (!isStrings(alwaysRaw) || !isStrings(fallback) || !isStrings(ignore)) {
+  if (!Array.isArray(alwaysRaw) || !isStrings(fallback) || !isStrings(ignore)) {
     return fail(`${key}.always_run, ${key}.fallback and ${key}.ignore must be arrays of strings`);
   }
   if (!['unit', 'integration'].includes(kind)) return fail(`${key}.kind must be "unit" or "integration"`);
@@ -87,13 +87,16 @@ export function parseSelectorConfig(raw, key) {
   const grouping = parseGroups(raw.groups, raw.smoke, key);
   const tiers = parseTiers(raw.tiers, key);
   const derive = bucketFiles.ok && tiers.ok ? parseDerive(raw.derive, key, bucketFiles.value, tiers.value) : bucketFiles;
-  const bad = [filePattern, fallbackRes, ignoreRes, mapRes, bucketFiles, tiers, budget, grouping, derive].find((r) => !r.ok);
+  const groupNames = grouping.ok && grouping.value.groups ? [...grouping.value.groups.keys()] : [];
+  const always = parseAlways(alwaysRaw, key, groupNames);
+  const bad = [filePattern, fallbackRes, ignoreRes, mapRes, bucketFiles, tiers, budget, grouping, derive, always].find((r) => !r.ok);
   if (bad) return bad;
   const integration = kind === 'integration';
   return done({
     filePattern: filePattern.value,
     integration,
-    always: alwaysRaw,
+    always: always.value.plain,
+    alwaysWhen: always.value.when,
     fallback: fallbackRes.value,
     ignore: ignoreRes.value,
     map: map.map((m, i) => ({ re: mapRes.value[i], files: m.files ?? [], buckets: m.buckets ?? [] })),
