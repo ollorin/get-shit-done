@@ -1,7 +1,8 @@
 // TypeScript / JavaScript graph: static, side-effect and dynamic imports and re-exports. A false edge (the words in a
-// string) only widens a selection. It claims every file but Dart, so a project with no `adapters` key keeps its graph.
+// string) only widens a selection. Aliases: derive.aliases first, then those read from the project (aliases.mjs). It claims every file but Dart, so a project with no `adapters` key keeps its graph.
 import path from 'node:path';
 import { unique } from '../result.mjs';
+import { autoAliases } from './aliases.mjs';
 
 const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"]([^'"\n]+)['"]/g;
 const SUFFIXES = ['', '.ts', '.tsx', '.mts', '.js', '.mjs', '.jsx', '.astro', '/index.ts', '/index.tsx', '/index.js', '/index.mjs', '/index.astro'];
@@ -12,7 +13,7 @@ const TYPE_IMPORT_RE = new RegExp(String.raw`\b(?:import|export)\s+type\s+${SPEC
 // "export * from 'x'" and "export { a } from 'x'": a barrel's re-export, the same module for the importer (no hop).
 const REEXPORT_RE = new RegExp(String.raw`\bexport\s+${SPECIFIERS}\s*from\s*['"][^'"\n]+['"]`, 'g');
 
-function resolveImport(from, specifier, aliases, files) {
+function resolveWith(from, specifier, aliases, files) {
   const alias = [...aliases].sort((a, b) => b[0].length - a[0].length)
     .find(([prefix]) => specifier === prefix || specifier.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`));
   const relative = specifier.startsWith('./') || specifier.startsWith('../');
@@ -22,12 +23,16 @@ function resolveImport(from, specifier, aliases, files) {
   return [...SUFFIXES.map((s) => target + s), ...SUFFIXES.map((s) => stem + s)].find((f) => files.has(f)) ?? null;
 }
 
+// Explicit derive.aliases first, then the aliases read from the project's own files (ctx.autoAliases, aliases.mjs).
+const resolveImport = (from, specifier, ctx) => resolveWith(from, specifier, ctx.aliases, ctx.files)
+  ?? resolveWith(from, specifier, ctx.autoAliases?.(from) ?? [], ctx.files);
+
 function edges(file, text, ctx) {
   const typeEnds = new Set([...text.matchAll(TYPE_IMPORT_RE)].map((m) => m.index + m[0].length));
   const reexportEnds = new Set([...text.matchAll(REEXPORT_RE)].map((m) => m.index + m[0].length));
   const kindAt = (end) => (typeEnds.has(end) ? 'type' : reexportEnds.has(end) ? 'reexport' : 'import');
   return [...text.matchAll(IMPORT_RE)]
-    .map((m) => ({ to: resolveImport(file, m[1], ctx.aliases, ctx.files), kind: kindAt(m.index + m[0].length) }))
+    .map((m) => ({ to: resolveImport(file, m[1], ctx), kind: kindAt(m.index + m[0].length) }))
     .filter((e) => e.to !== null);
 }
 
@@ -56,6 +61,7 @@ export const ts = {
   id: 'ts',
   claims: (f) => !f.endsWith('.dart'),
   edges,
+  context: (files, read) => ({ autoAliases: autoAliases(new Set(files), read) }),
   manifest: {
     match: /^package\.json$/,
     pinOnly: pinOnlyManifest,

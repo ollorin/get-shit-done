@@ -976,3 +976,125 @@ describe('delta review fixes: command path, type-only runtime files, Dart split 
     assert.strictEqual(one.files.length, 20);
   });
 });
+
+describe('import aliases read from the project (deno.json, import map, tsconfig, workspaces)', () => {
+  const gitIn = (dir, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' });
+  const J = (v) => JSON.stringify(v);
+  const imp = (spec) => `import { m } from '${spec}';`;
+  const fixture = (base, edit, { derive = {}, withDerive = true } = {}) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aff-alias-'));
+    gitIn(dir, 'init', '-q');
+    const tests = {
+      file_pattern: '^(t|apps/[^/]+/t)/.*\\.test\\.ts$',
+      ...(withDerive ? { derive: { sources: '^(src|t|apps|packages)/', routes: '^none$', ...derive } } : {}),
+    };
+    const put = (rel, text) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), text);
+    };
+    put('.planning/config.json', J({ stack: { affected: { tests } } }));
+    Object.entries(base).forEach(([f, t]) => put(f, t));
+    gitIn(dir, 'add', '-A');
+    gitIn(dir, 'commit', '-q', '-m', 'base');
+    Object.entries(edit).forEach(([f, t]) => put(f, t));
+    const r = spawnSync('node', [path.join(SCRIPTS, 'affected-tests.mjs'), 'HEAD'], { cwd: dir, encoding: 'utf8' });
+    fs.rmSync(dir, { recursive: true, force: true });
+    return { out: JSON.parse(r.stdout), err: r.stderr, status: r.status };
+  };
+  const selected = (r, files) => {
+    assert.strictEqual(r.out.full, false, r.out.reason);
+    assert.deepStrictEqual(r.out.files, files);
+  };
+
+  test('a Deno import map named by deno.json: a prefix entry resolves @scope/pkg, and a scope overrides it for files under it', () => {
+    const base = {
+      'deno.json': J({ importMap: 'apps/api/import_map.json' }),
+      'apps/api/import_map.json': J({ imports: { '@scope/pkg/': '../../src/pkg/' }, scopes: { '../../t/s/': { '@scope/pkg/': '../../src/other/' } } }),
+      'src/pkg/mod.ts': 'export const m = 1;',
+      'src/other/mod.ts': 'export const m = 1;',
+      't/a.test.ts': imp('@scope/pkg/mod.ts'),
+      't/s/c.test.ts': imp('@scope/pkg/mod.ts'),
+    };
+    selected(fixture(base, { 'src/pkg/mod.ts': 'export const m = 2;' }), ['t/a.test.ts']);
+    selected(fixture(base, { 'src/other/mod.ts': 'export const m = 2;' }), ['t/s/c.test.ts']);
+  });
+
+  test('the longest matching prefix wins', () => {
+    const base = {
+      'deno.json': J({ imports: { '@s/': './src/a/', '@s/deep/': './src/b/' } }),
+      'src/a/deep/m.ts': 'export const m = 1;',
+      'src/b/m.ts': 'export const m = 1;',
+      't/a.test.ts': imp('@s/deep/m.ts'),
+    };
+    selected(fixture(base, { 'src/b/m.ts': 'export const m = 2;' }), ['t/a.test.ts']);
+  });
+
+  test('the nearest deno.json wins over a root one', () => {
+    const base = {
+      'deno.json': J({ imports: { '@n/': './src/root/' } }),
+      'apps/api/deno.json': J({ imports: { '@n/': '../../src/api/' } }),
+      'src/root/m.ts': 'export const m = 1;',
+      'src/api/m.ts': 'export const m = 1;',
+      'apps/api/t/x.test.ts': imp('@n/m.ts'),
+      't/y.test.ts': imp('@n/m.ts'),
+    };
+    selected(fixture(base, { 'src/api/m.ts': 'export const m = 2;' }), ['apps/api/t/x.test.ts']);
+    selected(fixture(base, { 'src/root/m.ts': 'export const m = 2;' }), ['t/y.test.ts']);
+  });
+
+  test('tsconfig paths with baseUrl through a commented extends parent', () => {
+    const base = {
+      'tsconfig.base.json': '// shared\n{ "compilerOptions": { /* c */ "baseUrl": ".", "paths": { "@app/*": ["src/app/*"], }, }, }',
+      'tsconfig.json': J({ extends: './tsconfig.base.json' }),
+      'src/app/m.ts': 'export const m = 1;',
+      't/a.test.ts': imp('@app/m.ts'),
+    };
+    selected(fixture(base, { 'src/app/m.ts': 'export const m = 2;' }), ['t/a.test.ts']);
+  });
+
+  test('package.json workspaces map the package name to its directory', () => {
+    const base = {
+      'package.json': J({ workspaces: ['packages/*'] }),
+      'packages/core/package.json': J({ name: '@w/core' }),
+      'packages/core/util.ts': 'export const m = 1;',
+      't/a.test.ts': imp('@w/core/util.ts'),
+    };
+    selected(fixture(base, { 'packages/core/util.ts': 'export const m = 2;' }), ['t/a.test.ts']);
+  });
+
+  test('an invalid deno.json or a missing extends target is one warning line and the old selection', () => {
+    const lib = { 'src/pkg/m.ts': 'export const m = 1;', 't/a.test.ts': imp('@x/m.ts') };
+    const bad = fixture({ ...lib, 'deno.json': '{bad' }, { 'src/pkg/m.ts': 'export const m = 2;' });
+    assert.strictEqual(bad.status, 0, bad.err);
+    assert.strictEqual(bad.out.full, true);
+    assert.deepStrictEqual(bad.err.split('\n').filter((l) => /deno\.json/.test(l)).length, 1, bad.err);
+    const ext = fixture({ ...lib, 'tsconfig.json': J({ extends: './nope.json' }) }, { 'src/pkg/m.ts': 'export const m = 2;' });
+    assert.strictEqual(ext.status, 0, ext.err);
+    assert.strictEqual(ext.out.full, true);
+    assert.strictEqual(ext.err.split('\n').filter((l) => /tsconfig\.json/.test(l)).length, 1, ext.err);
+  });
+
+  test('derive.aliases in the selector config wins over an auto-read entry for the same prefix', () => {
+    const base = {
+      'deno.json': J({ imports: { '@e/': './src/auto/', '@f/': './src/auto/' } }),
+      't/b.test.ts': imp('@f/m.ts'),
+      'src/auto/m.ts': 'export const m = 1;',
+      'src/explicit/m.ts': 'export const m = 1;',
+      't/a.test.ts': imp('@e/m.ts'),
+    };
+    const derive = { aliases: { '@e/': 'src/explicit/' } };
+    selected(fixture(base, { 'src/explicit/m.ts': 'export const m = 2;' }, { derive }), ['t/a.test.ts']);
+    selected(fixture(base, { 'src/auto/m.ts': 'export const m = 2;' }, { derive }), ['t/b.test.ts']);
+  });
+
+  test('without a derive key an alias is not read: the change stays unmapped (full: true)', () => {
+    const base = {
+      'deno.json': J({ imports: { '@s/': './src/a/' } }),
+      'src/a/m.ts': 'export const m = 1;',
+      't/a.test.ts': imp('@s/m.ts'),
+    };
+    const r = fixture(base, { 'src/a/m.ts': 'export const m = 2;' }, { withDerive: false });
+    assert.strictEqual(r.out.full, true);
+    assert.strictEqual(r.err, '');
+  });
+});

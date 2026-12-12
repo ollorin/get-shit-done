@@ -29,6 +29,7 @@
 //   tiers, derive.edge_kinds, derive.max_depth, derive.hub, derive.hubs: test-support edges, the depth cap and hubs (hubs.mjs); a
 //                 barrel's re-export (export ... from) costs no hop, so a hub still selects the tests importing it through a barrel;
 //                 with explain on, the result's cuts lists, per path, the candidates a cap dropped and the cap
+//   derive.aliases wins over the aliases the ts adapter reads itself (import-map imports/scopes, tsconfig paths, package.json workspaces: adapters/aliases.mjs)
 //   derive.adapters optional [id]: the language adapters that build the import graph (default ["ts"]; ids: ts, dart,
 //                 sql; see adapters/); an adapter also owns the manifest (package.json, pubspec.yaml) whose
 //                 dev-only change is no harness change
@@ -175,8 +176,8 @@ const FREE_HOP = new Set(['part', 'reexport']);
 // texts: Map of graphed file to its text; files: every path in the tree. Returns a Map of file to the files it imports
 // (type-only edges are dropped; a file only type-imported is typeOnly). opts: adapters (default: ts), packages (Dart: package name to its pubspec directory).
 export function buildGraph(texts, files, aliases, opts = {}) {
-  const { adapters = [ts], packages = new Map() } = opts;
-  const ctx = { files, aliases, packages };
+  const { adapters = [ts], packages = new Map(), autoAliases } = opts;
+  const ctx = { files, aliases, packages, autoAliases };
   const raw = new Map([...texts].map(([f, text]) => [f, adapters.filter((a) => a.claims(f)).flatMap((a) => a.edges(f, text, ctx))]));
   const edges = new Map([...raw].map(([f, es]) => [f, es.filter((e) => FOLLOWED.has(e.kind))]));
   const targets = (m, keep) => new Set([...m.values()].flatMap((es) => es.filter(keep).map((e) => e.to)));
