@@ -651,7 +651,7 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
   });
 
   // Resume fixture: each stub appends "<name> <args>" to calls.txt (git-ignored); test_all answers by $MODE, the ui gate by $UI.
-  const SUMMARY_STUB = 'echo "test_all $*" >> calls.txt\ncase "$MODE" in\n  green) exit 0 ;;\n  red) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\n\'; exit 1 ;;\n  crash) echo boom; exit 1 ;;\nesac\nexit 2\n';
+  const SUMMARY_STUB = 'echo "test_all $*" >> calls.txt\ncase "$MODE" in\n  green) exit 0 ;;\n  red) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\n\'; exit 1 ;;\n  crash) echo boom; exit 1 ;;\n  rerun) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\nRerun: sh stub.sh --bucket x tests/b.test.js\\n\'; exit 1 ;;\n  failedline) printf \'boom\\nFailed files: unit tests/b.test.js\\n\'; exit 1 ;;\n  longrerun) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\nRerun: %05000d\\n\' 0; exit 1 ;;\n  tworeruns) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\nRerun: sh a\\nRerun: sh b\\n\'; exit 1 ;;\nesac\nexit 2\n';
   const LIST_STUB = 'echo "ui $*" >> calls.txt\ncase "${UI:-green}" in\n  green) exit 0 ;;\n  red) printf \'Running 2 tests using 1 worker\\n  1 failed\\n    [w] › tests/s.spec.js:3:1 › one\\n  1 passed (1s)\\n\'; exit 1 ;;\nesac\nexit 2\n';
   const resumeProject = () => {
     const root = project(
@@ -729,6 +729,31 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
       assert.strictEqual(fs.existsSync(marker(root)), false);
     }
     assert.deepStrictEqual(run('green').calls, ['typecheck', 'lint', 'test_all', 'gate', 'ui']);
+  });
+
+  test('G-r6 a Rerun line in the red log is printed verbatim and is the command the resumed run executes, instead of test_file plus the files', () => {
+    const { run } = resumeProject();
+    const red = run('rerun');
+    assert.strictEqual(red.rc, 1, red.out);
+    assert.match(red.out, /Rerun: sh stub\.sh --bucket x tests\/b\.test\.js\n/);
+    assert.deepStrictEqual(run('green').calls, ['test_all --bucket x tests/b.test.js', 'gate', 'ui']);
+  });
+
+  test('G-r7 a Failed files line is the failed set when the parser cannot read the log', () => {
+    const { run } = resumeProject();
+    const red = run('failedline');
+    assert.strictEqual(red.rc, 1, red.out);
+    assert.match(red.out, /    tests\/b\.test\.js: sh stub\.sh tests\/b\.test\.js\n/);
+    assert.deepStrictEqual(run('green').calls, ['test_all tests/b.test.js', 'gate', 'ui']);
+  });
+
+  test('G-r8 an over-long or repeated Rerun line is refused with a warning and the file form is used', () => {
+    for (const mode of ['longrerun', 'tworeruns']) {
+      const { run } = resumeProject();
+      const red = run(mode);
+      assert.match(red.out, /ignoring Rerun line/, mode + red.out);
+      assert.deepStrictEqual(run('green').calls, ['test_all tests/b.test.js', 'gate', 'ui'], mode);
+    }
   });
 
   test('G-r5 failed-files reads each report shape only when certain', async () => {

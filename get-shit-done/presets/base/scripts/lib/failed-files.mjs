@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 // Prints the failed test files of a run log, one per line, for the pre-PR gate's resume. Exit 0 only when the set is
 // certain; exit 1 (reason on stderr) means "rerun everything".
-//   node scripts/lib/failed-files.mjs <log>
+//   node scripts/lib/failed-files.mjs <log>           failed files, one per line
+//   node scripts/lib/failed-files.mjs --rerun <log>   the runner's own rerun command (exit 1 when there is none)
+// A runner may end a red log with "Failed files: <group> <file>..." and "Rerun: <ready command>"; only the last 20
+// lines are read, one such line each, no control character, at most 4096 characters; anything else is warned about on
+// stderr and ignored, so the report shapes below decide.
 // Two report shapes are read: a file summary (" FAIL  <file> > test" lines, one "Test Files  N failed | M passed (T)"
 // line) and a list report ("Running N tests using W workers", a "  N failed" count followed by its entries). Exactly one
 // shape must read the log as certain; a log neither reads, or both, is uncertain.
@@ -92,6 +96,32 @@ export const failedFiles = (log, isFile) => {
   return refuse(ok.length > 1 ? "the log reads as both report shapes" : results.map((r) => r.reason).join("; "));
 };
 
+const TAIL_LINES = 20;
+const MAX_LINE = 4096;
+const FILE_NAME = /^[A-Za-z0-9._][A-Za-z0-9._/-]*$/;
+const GROUP_NAME = /^[A-Za-z0-9._-]+$/;
+
+// runnerLine(log, prefix): { ok: true, value } for exactly one clean "<prefix> ..." line in the tail, else a refusal whose reason is "" when the line is absent.
+export const runnerLine = (log, prefix) => {
+  const found = log.split(/\r?\n/).slice(-TAIL_LINES).filter((l) => l.startsWith(prefix));
+  if (found.length === 0) return refuse("");
+  if (found.length > 1) return refuse("more than one " + prefix.trim() + " line");
+  const value = found[0].slice(prefix.length);
+  if (value.trim() === "" || found[0].length > MAX_LINE || /[\u0000-\u001f\u007f]/.test(value)) return refuse("a " + prefix.trim() + " line is empty, over " + MAX_LINE + " characters or holds a control character");
+  return { ok: true, value };
+};
+
+export const rerunCommand = (log) => runnerLine(log, "Rerun: ");
+
+// declaredFiles(log): the files of a "Failed files: <group> <file>..." line.
+export const declaredFiles = (log) => {
+  const line = runnerLine(log, "Failed files: ");
+  if (!line.ok) return line;
+  const [group, ...files] = line.value.split(" ");
+  const clean = GROUP_NAME.test(group ?? "") && files.length > 0 && files.every((f) => FILE_NAME.test(f) && !f.split("/").includes(".."));
+  return clean ? { ok: true, files: [...new Set(files)] } : refuse("a Failed files line is not '<group> <file>...' with safe paths");
+};
+
 const isFile = (p) => {
   try {
     return statSync(p).isFile();
@@ -100,15 +130,34 @@ const isFile = (p) => {
   }
 };
 
-const main = ([file]) => {
-  const read = (() => {
-    try {
-      return { ok: true, text: readFileSync(file, "utf8") };
-    } catch {
-      return refuse("cannot read the log");
-    }
-  })();
-  const result = read.ok ? failedFiles(read.text, isFile) : read;
+const readLog = (file) => {
+  try {
+    return { ok: true, text: readFileSync(file, "utf8") };
+  } catch {
+    return refuse("cannot read the log");
+  }
+};
+
+const warnUnlessAbsent = (result, what) => {
+  if (!result.ok && result.reason !== "") console.error("failed-files: ignoring " + what + " line: " + result.reason);
+};
+
+const main = (args) => {
+  const rerun = args[0] === "--rerun";
+  const read = readLog(rerun ? args[1] : args[0]);
+  if (!read.ok) {
+    console.error("failed-files: " + read.reason);
+    return 1;
+  }
+  if (rerun) {
+    const cmd = rerunCommand(read.text);
+    warnUnlessAbsent(cmd, "Rerun");
+    if (cmd.ok) console.log(cmd.value);
+    return cmd.ok ? 0 : 1;
+  }
+  const declared = declaredFiles(read.text);
+  warnUnlessAbsent(declared, "Failed files");
+  const result = declared.ok ? declared : failedFiles(read.text, isFile);
   if (!result.ok) {
     console.error("failed-files: " + result.reason);
     return 1;

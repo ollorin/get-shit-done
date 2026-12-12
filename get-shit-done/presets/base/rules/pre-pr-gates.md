@@ -42,3 +42,7 @@ Why: each full gate run holds the shared stack lock for a long time. Five full r
 ## Advisory check
 
 `node scripts/validation/freshness-tracker.mjs --map '<doc glob>=<code glob>,...'` lists documentation older than the code it describes. It is warn-only (exit 0 always), so it is not in `stack.gates[]`; run it before a docs-heavy change and update the stale pages it names.
+
+## Runner contract (optional)
+
+A project's test runner MAY end a red log, within its last 20 lines, with `Failed files: <group> <file>...` (only when the list is exact) and `Rerun: <ready command>`, one line each, no control character, at most 4096 characters. When present the gate uses them (`scripts/lib/failed-files.mjs`): the files are the failed set instead of the log parser's, and the `Rerun:` command is printed as written and run as it is on the resume, in place of `stack.commands.test_file` plus the files. A line that breaks these limits is warned about and ignored; with neither line the behaviour above is unchanged. Nothing is mandatory.
