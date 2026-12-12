@@ -620,9 +620,9 @@ describe('selection defects: ignore, harness_text and type-only imports', () => 
 
 describe('type-only changed file', () => {
   test('a source file only ever type-imported selects nothing and does not widen', async () => {
-    const files = { 'src/types.ts': 'export type T = string;', 'src/a.ts': 'import type { T } from "./types";', 'e2e/smoke.spec.ts': 'x' };
+    const files = { 'src/types.d.ts': 'export type T = string;', 'src/a.ts': 'import type { T } from "./types.d.ts";', 'e2e/smoke.spec.ts': 'x' };
     const raw = { file_pattern: '^e2e/.*\\.spec\\.ts$', always_run: ['e2e/smoke.spec.ts'], derive: { sources: '^(src|e2e)/', routes: '^src/pages/(.+?)\\.astro$' } };
-    const r = await select(raw, Object.keys(files), ['src/types.ts'], new Map(Object.entries(files)));
+    const r = await select(raw, Object.keys(files), ['src/types.d.ts'], new Map(Object.entries(files)));
     assert.deepStrictEqual([r.full, r.files], [false, ['e2e/smoke.spec.ts']]);
   });
 });
@@ -896,11 +896,12 @@ describe('delta review fixes: command path, type-only runtime files, Dart split 
     assert.deepStrictEqual(out.files, ['t/c.test.ts', 't/debit.test.ts']);
   });
 
-  test('a runtime file whose only importers use import type stays unmapped (full: true); a purely-types file selects nothing', () => {
+  test('a runtime file whose only importers use import type stays unmapped (full: true); a .d.ts file selects nothing', () => {
     const importer = { 't/h.test.ts': "import type { H } from '../src/handler.ts';" };
     const runtime = fixture({}, { ...importer, 'src/handler.ts': 'export type H = string;\nexport const handler = () => 1;' }, { 'src/handler.ts': 'export type H = string;\nexport const handler = () => 2;' });
     assert.strictEqual(runtime.full, true);
-    const types = fixture({}, { ...importer, 'src/handler.ts': 'export type H = string;' }, { 'src/handler.ts': 'export type H = number;' });
+    const dts = { 't/h.test.ts': "import type { H } from '../src/handler.d.ts';" };
+    const types = fixture({}, { ...dts, 'src/handler.d.ts': 'export type H = string;' }, { 'src/handler.d.ts': 'export type H = number;' });
     assert.strictEqual(types.full, false);
     assert.deepStrictEqual(types.files, []);
   });
@@ -921,12 +922,42 @@ describe('delta review fixes: command path, type-only runtime files, Dart split 
     });
   });
 
-  test('a types-only file (interfaces, multi-line types, declare, comments) selects nothing', () => {
-    const importer = { 't/h.test.ts': "import type { H } from '../src/handler.ts';" };
-    const types = '// c\nimport type { X } from "./x";\nexport interface I {\n  a: string;\n}\nexport type U =\n  | "a"\n  | "b";\nexport declare function f(): void;\nexport type { X };\n';
-    const out = fixture({}, { ...importer, 'src/handler.ts': types }, { 'src/handler.ts': `${types}/* more */ export type Z = 1;` });
-    assert.strictEqual(out.full, false);
-    assert.deepStrictEqual(out.files, []);
+  test('through the command: an ignored path with its own map entry selects the mapped test; an ignored path without one selects nothing', () => {
+    const base = { '.planning/STATE.md': 'a', '.planning/ROADMAP.md': 'a', 't/state.test.ts': 'x', 't/other.test.ts': 'x' };
+    const extra = { ignore: ['^\\.planning/'], map: [{ match: '^\\.planning/STATE\\.md$', files: ['t/state.test.ts'] }] };
+    const out = fixture({}, base, { '.planning/STATE.md': 'b', '.planning/ROADMAP.md': 'b' }, extra);
+    assert.deepStrictEqual([out.full, out.files], [false, ['t/state.test.ts']]);
+  });
+
+  test('only a .d.ts, .d.mts or .d.cts file selects nothing; its text is never read', () => {
+    const types = '// c\nexport interface I {\n  a: string;\n}\nexport type U = "a" | "b";\n';
+    ['d.ts', 'd.mts', 'd.cts'].forEach((ext) => {
+      const importer = { 't/h.test.ts': `import type { I } from '../src/handler.${ext}';` };
+      const out = fixture({}, { ...importer, [`src/handler.${ext}`]: types }, { [`src/handler.${ext}`]: `${types}export type Z = 1;` });
+      assert.deepStrictEqual([out.full, out.files], [false, []], ext);
+    });
+  });
+
+  test('every adversarial input of the type-only review is runtime: a type-importable .ts file never selects nothing', async () => {
+    const inputs = Object.entries(JSON.parse(fs.readFileSync(path.join(__dirname, 'preset-affected-runtime-inputs.json'), 'utf8')));
+    assert.strictEqual(inputs.length, 51);
+    const raw = { file_pattern: '^t/.*\\.test\\.ts$', derive: { sources: '^(src|t)/', routes: '^none$' } };
+    const rows = await Promise.all(inputs.map(async ([name, text]) => {
+      const files = { 'src/h.ts': text, 't/h.test.ts': "import type { R } from '../src/h.ts';" };
+      const r = await select(raw, Object.keys(files), ['src/h.ts'], new Map(Object.entries(files)));
+      return [name, r.full];
+    }));
+    assert.deepStrictEqual(rows.filter(([, full]) => full !== true).map(([name]) => name), []);
+  });
+
+  test('a 5 MB type-importable file classifies in well under a second', async () => {
+    const text = 'export type A = { a: number };\n'.repeat(Math.ceil(5e6 / 31));
+    const raw = { file_pattern: '^t/.*\\.test\\.ts$', derive: { sources: '^(src|t)/', routes: '^none$' } };
+    const files = { 'src/h.ts': text, 't/h.test.ts': "import type { A } from '../src/h.ts';" };
+    const t0 = Date.now();
+    const r = await select(raw, Object.keys(files), ['src/h.ts'], new Map(Object.entries(files)));
+    assert.strictEqual(r.full, true);
+    assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
   });
 
   test('a Dart conditional import split over lines gives an edge to every URI', async () => {

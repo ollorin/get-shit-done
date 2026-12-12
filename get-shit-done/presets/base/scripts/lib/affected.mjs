@@ -7,9 +7,10 @@
 //                 bucket_files it marks the result full: true (checked first, beats ignore); a file a harness path imports
 //                 is not itself a harness path (it selects the candidates that import it)
 //   ignore        regexes: a changed path matching one affects no test (docs, planning files): never unmapped; an ignored
-//                 file is also never selected as an importer's reach; a changed candidate that matches one still selects itself
-//                 (a changed file that is only ever type-imported and holds only type statements selects nothing and is not
-//                 unmapped: the type checker covers it; any other statement counts as runtime and stays unmapped, type-only-text.mjs)
+//                 file is also never selected as an importer's reach; a changed candidate that matches one still selects itself,
+//                 and a path with its own map entry still selects what the entry names
+//                 (a changed .d.ts, .d.mts or .d.cts file that is only ever type-imported selects nothing and is not unmapped:
+//                 it cannot hold runtime code; every other file, however type-looking, stays unmapped)
 //   map           [{ match: regex, files: [path templates, $1..$9 from the match], buckets: [names] }]: a changed path
 //                 selects the files and the buckets (either list may be empty, not both); a bucket name is only printed
 //   bucket_files  optional { bucket: regex }: a selected bucket also selects every candidate the regex matches; when set,
@@ -49,7 +50,6 @@ import { pinOnlyManifest, ts } from './adapters/ts.mjs';
 import { parseBudget } from './budget.mjs';
 import { boundedReach, hubOf, parseAccountable, parseTiers } from './hubs.mjs';
 import { done, fail, unique } from './result.mjs';
-import { isTypesOnlyText } from './type-only-text.mjs';
 
 export { pinOnlyManifest, sqlObjects };
 
@@ -326,8 +326,10 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
   };
   const migrations = graph && config.derive?.migrations;
   const place = (p) => (migrations?.match.test(p) ? placeMigration(p, migrations.objects) : placeReach(p));
-  // An ignored path selects nothing, except a changed candidate: it selects itself (its own test still runs).
-  return (p) => (ignored(p) ? { path: p, files: known.has(p) ? [p] : [], buckets: [], why: [], paths: [], hubs: [], cuts: [] } : place(p));
+  // An ignored path selects nothing, except a changed candidate (it selects itself: its own test still runs) and a path
+  // with its own map entry (the map names the tests that read it, such as a docs or planning checker).
+  const ownEntry = (p) => config.map.some((m) => m.re.test(p));
+  return (p) => (ignored(p) && !ownEntry(p) ? { path: p, files: known.has(p) ? [p] : [], buckets: [], why: [], paths: [], hubs: [], cuts: [] } : place(p));
 }
 
 // A fallback or unmapped path widens to every bucket_files bucket (full: false); a UI selection never means every
@@ -343,7 +345,7 @@ export function selectAffected({ changed, all, config, graph = null }) {
   const derived = graph && config.derive ? deriver(graph, known, config.derive, harness, ignored) : NO_DERIVE;
   const everyBucket = config.bucketFiles ? [...config.bucketFiles.keys()] : [];
   const placed = changed.map(placer({ config, known, graph, derived, everyBucket, ignored }));
-  const typesOnly = (p) => graph?.typeOnly?.has(p) === true && (/\.d\.[mc]?ts$/.test(p) || (graph.texts?.has(p) === true && isTypesOnlyText(graph.texts.get(p))));
+  const typesOnly = (p) => graph?.typeOnly?.has(p) === true && /\.d\.[mc]?ts$/.test(p);
   const isSource = (p) => !ignored(p) && !config.filePattern.test(p) && !typesOnly(p);
   const fallbackHit = placed.find((x) => harness(x.path));
   const unmapped = placed.find((x) => isSource(x.path) && x.files.length === 0 && x.buckets.length === 0);
