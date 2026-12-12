@@ -649,6 +649,106 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     assert.ok(files.some((f) => f.endsWith('ci-diagnose.mjs')));
     for (const f of files) assert.ok((fs.statSync(f).mode & 0o111) !== 0, `executable: ${path.basename(f)}`);
   });
+
+  // Resume fixture: each stub appends "<name> <args>" to calls.txt (git-ignored); test_all answers by $MODE, the ui gate by $UI.
+  const SUMMARY_STUB = 'echo "test_all $*" >> calls.txt\ncase "$MODE" in\n  green) exit 0 ;;\n  red) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\n\'; exit 1 ;;\n  crash) echo boom; exit 1 ;;\nesac\nexit 2\n';
+  const LIST_STUB = 'echo "ui $*" >> calls.txt\ncase "${UI:-green}" in\n  green) exit 0 ;;\n  red) printf \'Running 2 tests using 1 worker\\n  1 failed\\n    [w] › tests/s.spec.js:3:1 › one\\n  1 passed (1s)\\n\'; exit 1 ;;\nesac\nexit 2\n';
+  const resumeProject = () => {
+    const root = project(
+      { typecheck: 'echo typecheck >> calls.txt', lint: 'echo lint >> calls.txt', test_all: 'sh stub.sh', test_file: 'sh stub.sh {file}' },
+      [{ id: 'g', run: 'echo gate >> calls.txt' }, { id: 'ui', run: 'sh ui.sh' }],
+    );
+    const files = { 'stub.sh': SUMMARY_STUB, 'ui.sh': LIST_STUB, 'tests/a.test.js': '', 'tests/b.test.js': '', 'tests/s.spec.js': '', '.gitignore': '.tmp/\ncalls.txt\n' };
+    for (const [rel, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), text);
+    }
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'fixture');
+    const run = (mode, ui = 'green') => {
+      fs.writeFileSync(path.join(root, 'calls.txt'), '');
+      const r = spawnSync('sh', ['scripts/pre-pr-gate.sh'], { cwd: root, encoding: 'utf8', timeout: 60000, env: { ...process.env, MODE: mode, UI: ui } });
+      return { rc: r.status, out: r.stdout + r.stderr, calls: fs.readFileSync(path.join(root, 'calls.txt'), 'utf8').trim().split('\n').map((l) => l.trim()) };
+    };
+    return { root, run };
+  };
+  const progress = (root) => path.join(gitDirOf(root), '.pre-pr-passed.progress');
+
+  test('G-r1 after a red test_all it prints the failed file with its test_file command; a rerun on the same tree runs only that file and skips earlier passes', () => {
+    const { root, run } = resumeProject();
+    const red = run('red');
+    assert.strictEqual(red.rc, 1, red.out);
+    assert.deepStrictEqual(red.calls, ['typecheck', 'lint', 'test_all']);
+    assert.match(red.out, /failed files \(a gate rerun on this tree runs only these/);
+    assert.match(red.out, /    tests\/b\.test\.js: sh stub\.sh tests\/b\.test\.js\n/);
+    const still = run('red');
+    assert.strictEqual(still.rc, 1, 'a recorded red rerun that fails again stays red');
+    assert.deepStrictEqual(still.calls, ['test_all tests/b.test.js']);
+    assert.strictEqual(fs.existsSync(marker(root)), false);
+    const green = run('green');
+    assert.strictEqual(green.rc, 0, green.out);
+    assert.deepStrictEqual(green.calls, ['test_all tests/b.test.js', 'gate', 'ui']);
+    assert.match(green.out, /PASS {2}typecheck \(stack\.commands\.typecheck\) \(carried over/);
+    assert.match(green.out, /green on rerun:\n {2}- tests\/b\.test\.js/);
+    assert.ok(fs.existsSync(marker(root)));
+  });
+
+  test('G-r2 a red gate with a list report prints its rerun command and reruns only its failed spec; other gates carried over', () => {
+    const { root, run } = resumeProject();
+    const red = run('green', 'red');
+    assert.strictEqual(red.rc, 1, red.out);
+    assert.match(red.out, /    tests\/s\.spec\.js: sh ui\.sh 'tests\/s\.spec\.js'\n/);
+    const green = run('green');
+    assert.deepStrictEqual(green.calls, ['ui tests/s.spec.js']);
+    assert.strictEqual(green.rc, 0, green.out);
+    assert.ok(fs.existsSync(marker(root)));
+  });
+
+  test('G-r3 a tree change (an untracked file) or an uncertain log carries nothing over', () => {
+    const { root, run } = resumeProject();
+    run('red');
+    fs.writeFileSync(path.join(root, 'notes.txt'), 'x');
+    assert.deepStrictEqual(run('green').calls, ['typecheck', 'lint', 'test_all', 'gate', 'ui']);
+    fs.rmSync(path.join(root, 'notes.txt'));
+    assert.deepStrictEqual(run('crash').calls, ['typecheck', 'lint', 'test_all']);
+    assert.deepStrictEqual(run('green').calls, ['test_all', 'gate', 'ui']);
+  });
+
+  test('G-r4 a malformed record for this tree fails the gate, runs nothing, writes no marker and is removed', () => {
+    const { root, run } = resumeProject();
+    run('red');
+    const rec = progress(root);
+    const lines = fs.readFileSync(rec, 'utf8').trim().split('\n');
+    for (const bad of ['pass\t1-typecheck\textra', "failed\t3-test_all\ttests/x'; touch pwned; '.test.js", 'failed\t3-test_all\t../b.test.js', 'pass 1-typecheck', '']) {
+      fs.writeFileSync(rec, [lines[0], bad, ''].join('\n'));
+      const r = run('green');
+      assert.strictEqual(r.rc, 1, JSON.stringify(bad) + r.out);
+      assert.match(r.out, /malformed resume record line 2/);
+      assert.deepStrictEqual(r.calls, [''], 'nothing ran');
+      assert.strictEqual(fs.existsSync(rec), false);
+      assert.strictEqual(fs.existsSync(marker(root)), false);
+    }
+    assert.deepStrictEqual(run('green').calls, ['typecheck', 'lint', 'test_all', 'gate', 'ui']);
+  });
+
+  test('G-r5 failed-files reads each report shape only when certain', async () => {
+    const { failedFiles } = await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'failed-files.mjs')).href);
+    const exists = (f) => ['t/a.test.js', 't/b.test.js', 't/s.spec.js'].includes(f);
+    const sum = (fails, line, extra = '') => [...fails, extra, ` Test Files  ${line}`].join('\n');
+    assert.deepStrictEqual(failedFiles(sum([' FAIL  |p| t/b.test.js > one', ' FAIL  t/a.test.js > two'], '2 failed | 1 passed (3)'), exists), { ok: true, files: ['t/b.test.js', 't/a.test.js'] });
+    const list = (total, tail) => [`Running ${total} tests using 2 workers`, ...tail, ''].join('\n');
+    assert.deepStrictEqual(failedFiles(list(3, ['  1 failed', '    [x] › t/s.spec.js:3:1 › t', '  1 did not run', '  1 passed (1s)']), exists), { ok: true, files: ['t/s.spec.js'] });
+    for (const log of [
+      sum([' FAIL  t/b.test.js > one'], '1 failed (3)'),
+      sum([' FAIL  t/b.test.js > one'], '2 failed | 1 passed (3)'),
+      sum([' FAIL  t/b.test.js > one'], '1 failed | 2 passed (3)', 'Unhandled Errors'),
+      sum([' FAIL  t/gone.test.js > one'], '1 failed | 2 passed (3)'),
+      ' FAIL  t/b.test.js > one',
+      list(3, ['  1 failed', '    [x] › t/s.spec.js:3:1 › t', '  1 interrupted', '  1 passed (1s)']),
+      list(2, ['  1 failed', '    [x] › t/s.spec.js:3:1 › t', '  1 passed (1s)', '  1 error was not a part of any test']),
+      list(4, ['  2 failed', '    [x] › t/s.spec.js:3:1 › t', '  2 passed (1s)']),
+    ]) assert.strictEqual(failedFiles(log, exists).ok, false, log);
+  });
 });
 
 describe('canary gate, guard registry and sample guard (agnostic-M-08 8.8)', () => {

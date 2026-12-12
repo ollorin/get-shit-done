@@ -264,6 +264,13 @@
       "guarded": true
     },
     {
+      "src": "scripts/lib/failed-files.mjs",
+      "dest": "scripts/lib/failed-files.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": true
+    },
+    {
       "src": "scripts/validation/canary-gate.mjs",
       "dest": "scripts/validation/canary-gate.mjs",
       "kind": "whole",

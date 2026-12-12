@@ -11,6 +11,13 @@
 # removed at the start of every run and written at no other point than the end of a green run.
 # The gate does not take the stack lock itself (the lock leaves files under .tmp/, which a new project does not ignore).
 # A project whose commands use the shared stack runs it as: scripts/stack-lock.sh --label pre-pr-gate -- scripts/pre-pr-gate.sh
+# Resume: "$GITDIR/.pre-pr-passed.progress" records the checks that passed and, after a red test_all or stack.gates
+# entry whose failed files are certain (scripts/lib/failed-files.mjs), those files. It is keyed to HEAD plus the tree of
+# the working copy (tracked and untracked, ignored files excluded); a rerun on that tree skips the recorded passes and
+# runs that command with only the failed files appended (a command whose log names test files must end with the runner
+# call that takes them). Any other tree, an uncomputable tree or a tree that changed during the run records and reuses
+# nothing. A record for this tree with a line that is not "pass<TAB>key" or "failed|rerun<TAB>key<TAB>file" fails the
+# gate and is removed (the next run is a full run).
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd) || exit 1
@@ -21,7 +28,45 @@ MARKER="$GITDIR/.pre-pr-passed"
 rm -f "$MARKER"
 
 TMPD=$(mktemp -d "${TMPDIR:-/tmp}/pre-pr-gate.XXXXXX") || exit 1
-trap 'rm -rf "$TMPD"' EXIT
+
+# tree_state: "<HEAD> <tree of the working copy>", built in a scratch index so the real index is untouched.
+tree_state() {
+  _real=$(git rev-parse --git-path index) || return 1
+  rm -f "$TMPD/index"
+  if [ -f "$_real" ]; then cp "$_real" "$TMPD/index" || return 1; fi
+  _head=$(git rev-parse --verify -q HEAD) || return 1
+  GIT_INDEX_FILE="$TMPD/index" git add -A >/dev/null 2>&1 || return 1
+  _tree=$(GIT_INDEX_FILE="$TMPD/index" git write-tree) || return 1
+  echo "$_head $_tree"
+}
+
+PROGRESS="$GITDIR/.pre-pr-passed.progress"
+STATE=$(tree_state) || STATE=""
+: > "$TMPD/prev"
+if [ -n "$STATE" ] && [ -f "$PROGRESS" ] && [ "$(head -n 1 "$PROGRESS")" = "$STATE" ]; then
+  if ! awk -F'\t' 'NR == 1 { next }
+    $1 == "pass" && NF == 2 && $2 ~ /^[0-9]+-[A-Za-z0-9._-]+$/ { next }
+    ($1 == "failed" || $1 == "rerun") && NF == 3 && $2 ~ /^[0-9]+-[A-Za-z0-9._-]+$/ && $3 ~ /^[A-Za-z0-9._][A-Za-z0-9._\/-]*$/ && $3 !~ /(^|\/)\.\.(\/|$)/ { next }
+    { bad = 1; print "pre-pr-gate: malformed resume record line " NR ": " $0 > "/dev/stderr"; exit }
+    END { exit bad }' "$PROGRESS"; then
+    rm -rf "$PROGRESS" "$TMPD"
+    echo "pre-pr-gate: $PROGRESS is malformed and was removed; nothing is carried over. Re-run: scripts/pre-pr-gate.sh" >&2
+    exit 1
+  fi
+  tail -n +2 "$PROGRESS" > "$TMPD/prev" || { echo "pre-pr-gate: cannot read $PROGRESS" >&2; exit 1; }
+fi
+rm -f "$PROGRESS"
+: > "$TMPD/next"
+TAINTED=0
+CARRIED=0
+
+# Progress is saved on every exit, only when the tree is the one the run started on and never changed during it.
+save_progress() {
+  [ -n "$STATE" ] && [ "$TAINTED" -eq 0 ] && [ -s "$TMPD/next" ] || return 0
+  [ "$(tree_state)" = "$STATE" ] || return 0
+  { echo "$STATE"; cat "$TMPD/next"; } > "$PROGRESS.tmp" && mv "$PROGRESS.tmp" "$PROGRESS"
+}
+trap 'save_progress; rm -rf "$TMPD"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -38,6 +83,7 @@ if ! CONFIG="$CONFIG" node -e '
     if (cmds[k] === null || cmds[k] === "none") console.log("N\t" + k + "\t");
     else if (typeof cmds[k] === "string" && cmds[k].trim() !== "") console.log("C\t" + k + "\t" + one(cmds[k]));
   }
+  if (typeof cmds.test_file === "string" && cmds.test_file.includes("{file}")) console.log("C\ttest_file\t" + one(cmds.test_file));
   const bad = [];
   if (stack.gates !== undefined && !Array.isArray(stack.gates)) bad.push("stack.gates is not an array");
   const gates = Array.isArray(stack.gates) ? stack.gates : [];
@@ -54,7 +100,7 @@ if ! CONFIG="$CONFIG" node -e '
 fi
 
 TAB=$(printf '\t')
-CMD_typecheck=""; CMD_lint=""; CMD_test_all=""
+CMD_typecheck=""; CMD_lint=""; CMD_test_all=""; CMD_test_file=""
 UNCONFIGURED=""
 while IFS="$TAB" read -r kind a b; do
   if [ "$kind" = N ]; then UNCONFIGURED="$UNCONFIGURED $a"; continue; fi
@@ -63,6 +109,7 @@ while IFS="$TAB" read -r kind a b; do
     typecheck) CMD_typecheck="$b" ;;
     lint) CMD_lint="$b" ;;
     test_all) CMD_test_all="$b" ;;
+    test_file) CMD_test_file="$b" ;;
   esac
 done < "$TMPD/profile.tsv"
 
@@ -93,16 +140,26 @@ printf '*\n' > "$LOGDIR/.gitignore"
 
 # run_check <id> <name> <command>: runs through sh -c into $LOGDIR/<N>-<id>.log, prints one PASS/FAIL line and the last 15 lines on failure.
 # The counter keeps two checks whose ids sanitize alike (a/b, a_b) or equal a stage id from overwriting each other's log.
+# A check recorded as passed on this tree is not run again; every result is recorded under the same key.
 CHECK_N=0
 run_check() {
   CHECK_N=$((CHECK_N + 1))
-  LOG="$LOGDIR/$CHECK_N-$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_').log"
+  KEY="$CHECK_N-$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_')"
+  LOG="$LOGDIR/$KEY.log"
   shift
+  if grep -qxF "pass$TAB$KEY" "$TMPD/prev"; then
+    echo "  PASS  $1 (carried over: passed earlier on this tree)"
+    echo "pass$TAB$KEY" >> "$TMPD/next"
+    CARRIED=1
+    return 0
+  fi
   _start=$(date +%s)
   _rc=0
   sh -c "$2" </dev/null > "$LOG" 2>&1 || _rc=$?
+  if [ -n "$STATE" ] && [ "$(tree_state)" != "$STATE" ]; then TAINTED=1; fi
   if [ "$_rc" -eq 0 ]; then
     echo "  PASS  $1 ($(( $(date +%s) - _start ))s)"
+    echo "pass$TAB$KEY" >> "$TMPD/next"
     return 0
   fi
   echo "  FAIL  $1 ($(( $(date +%s) - _start ))s, exit $_rc)"
@@ -136,13 +193,49 @@ if ! print_summary "Stage 1"; then
   exit 1
 fi
 
+# resume_check <id> <name> <command> [<one-file command with {file}>]: run_check that, on this tree, runs only the
+# files of its last red run, appended to the command. "failed<TAB>key<TAB>file" lines name the files of the last red
+# run whose failed set was certain (scripts/lib/failed-files.mjs); "rerun<TAB>key<TAB>file" the files green on a rerun.
+resume_check() {
+  _key="$((CHECK_N + 1))-$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_')"
+  awk -F"$TAB" -v k="$_key" '$1 == "rerun" && $2 == k { print $3 }' "$TMPD/prev" > "$TMPD/rerun"
+  awk -F"$TAB" -v k="$_key" '$1 == "failed" && $2 == k { print $3 }' "$TMPD/prev" > "$TMPD/failed"
+  _cmd="$3"
+  _name="$2"
+  if [ -s "$TMPD/failed" ]; then
+    _cmd="$3$(sed "s/.*/ '&'/" "$TMPD/failed" | tr -d '\n')"
+    _name="$1, only the $(wc -l < "$TMPD/failed" | tr -d ' ') file(s) that failed earlier on this tree"
+    CARRIED=1
+  fi
+  _res=0
+  run_check "$1" "$_name" "$_cmd" || _res=$?
+  if [ "$_res" -eq 0 ]; then
+    cat "$TMPD/failed" >> "$TMPD/rerun"
+  # Only exit 1 is "tests failed": an interrupted run (130) can leave files unrun that its log does not show.
+  elif [ "$_res" -eq 1 ] && node scripts/lib/failed-files.mjs "$LOG" > "$TMPD/now-failed"; then
+    sed "s/^/failed$TAB$_key$TAB/" "$TMPD/now-failed" >> "$TMPD/next"
+    grep -vxF -f "$TMPD/now-failed" "$TMPD/failed" >> "$TMPD/rerun"
+    echo "  failed files (a gate rerun on this tree runs only these; rerun one after a fix with the command shown):"
+    while IFS= read -r _f; do
+      if [ -n "${4:-}" ]; then echo "    $_f: ${4%%"{file}"*}$_f${4#*"{file}"}"; else echo "    $_f: $3 '$_f'"; fi
+    done < "$TMPD/now-failed"
+  else
+    echo "  failed files not certain: the next run on this tree runs $1 in full"
+    : > "$TMPD/rerun"
+  fi
+  sort -u "$TMPD/rerun" | sed "s/^/rerun$TAB$_key$TAB/" >> "$TMPD/next"
+  return "$_res"
+}
+
 echo "--- Stage 2: tests, once ---"
 if [ -n "$CMD_test_all" ]; then
-  run_check test_all "test_all (stack.commands.test_all)" "$CMD_test_all" || {
+  TEST_RC=0
+  resume_check test_all "test_all (stack.commands.test_all)" "$CMD_test_all" "$CMD_test_file" || TEST_RC=1
+  if [ "$TEST_RC" -ne 0 ]; then
     print_summary "Stage 2"
     echo "Stage 2 is red: stopping before the gates. Fix the failures above and re-run: scripts/pre-pr-gate.sh"
     exit 1
-  }
+  fi
 fi
 
 echo "--- Stage 3: stack.gates ---"
@@ -151,7 +244,7 @@ GATES_RUN=0
 while IFS="$TAB" read -r kind a b; do
   [ "$kind" = G ] || continue
   GATES_RUN=$((GATES_RUN + 1))
-  run_check "$a" "gate $a" "$b" || true
+  resume_check "$a" "gate $a" "$b" || true
 done < "$TMPD/profile.tsv"
 if [ "$GATES_RUN" -ne "$GATES_CONFIGURED" ]; then
   echo "NOT CONFIGURED: stack.gates ran $GATES_RUN of $GATES_CONFIGURED configured gates; no marker written." >&2
@@ -160,6 +253,15 @@ fi
 
 if ! print_summary "pre-PR gate"; then
   echo "Fix the failures above, then re-run: scripts/pre-pr-gate.sh"
+  exit 1
+fi
+awk -F"$TAB" '$1 == "rerun" { print $3 }' "$TMPD/next" | sort -u > "$TMPD/rerun"
+if [ -s "$TMPD/rerun" ]; then
+  echo "Test files red once on this tree and green on rerun:"
+  sed 's/^/  - /' "$TMPD/rerun"
+fi
+if [ "$CARRIED" -eq 1 ] && { [ "$TAINTED" -eq 1 ] || [ "$(tree_state)" != "$STATE" ]; }; then
+  echo "pre-pr-gate: the tree changed during a run that reused earlier passes; no marker written. Re-run: scripts/pre-pr-gate.sh" >&2
   exit 1
 fi
 
