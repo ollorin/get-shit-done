@@ -5,24 +5,27 @@
 //   gsd-tools test-worklist (--phase N | --dir <path>) [--no-run] [--out <file>]
 //   gsd-tools verify steward-return (--phase N | --worklist <file>) --file <return.md>
 //
-// Profile keys (stack.commands): test_file runs once per in-diff file ({file} filled, never a bypass flag).
-//   test_timing (optional): one command, run from the project root, that prints per-file durations as JSON, either
-//     [{"file": "<path relative to the root>", "seconds": 1.2}, ...] or {"<path>": 1.2, ...}. When defined it replaces the per-file runs.
-//   residue_check (optional): prints one integer, the rows or files tests left behind (0 is clean). Run before the timed
-//     runs and after each file; a file after which the count rose is in residue.moved.
+// Files: phase mode lists the test files of the phase's own commits only; --dir lists every test file under the directory.
+// Profile keys (stack.commands), all run from the project root with {file} a root-relative path:
+//   test_timing (optional): the only source of seconds. One command that prints per-file durations as JSON, either
+//     [{"file": "<path relative to the root>", "seconds": 1.2}, ...] or {"<path>": 1.2, ...}, read from the runner's existing
+//     logs. Without it no file is run to be timed.
+//   residue_check (optional): prints one integer, the rows or files tests left behind (0 is clean). Run before and after each
+//     in-diff file, which runs once through test_file ({file} filled); a file after which the count rose is in residue.moved.
 // --no-run never executes any profile command, so it also skips residue_check.
+// actionable: the files that give the steward work: seconds >= SLOW_SECONDS, or in residue.moved. Empty means no dispatch.
 //
-// Duplicate candidates (JS/TS test syntax only; `unsupported` lists the other extensions found): same normalized title,
-// identical normalized body (identifiers, numbers and strings replaced), or 4-token-shingle Jaccard >= SIMILARITY.
+// Duplicate candidates (JS/TS test syntax only; `unsupported` lists the other extensions found): identical normalized body
+// (identifiers, numbers and strings replaced). Looser kinds (similar body, same title) were dropped: across 3 phases every
+// candidate a steward merged was an identical body, and ~1% of all candidates were acted on.
 
 const fs = require('fs');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
 const { splitRowCells } = require('./md-table.js');
 
-const SIMILARITY = 0.95;
 const MIN_BODY_TOKENS = 25;
-const SHINGLE = 4;
+const SLOW_SECONDS = 10;
 const JS_EXT = new Set(['.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts']);
 const CODE_EXT = new Set([...JS_EXT, '.py', '.go', '.rs', '.rb', '.java', '.kt', '.dart', '.swift', '.php', '.cs', '.sh']);
 const NOT_TEST_DIR = /(^|\/)(fixtures?|helpers?|__snapshots__|mocks?|node_modules)(\/|$)/;
@@ -154,45 +157,22 @@ function extractCases(src) {
   return cases;
 }
 
-const normTitle = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-
-function shingles(tokens) {
-  const out = new Set();
-  for (let i = 0; i + SHINGLE <= tokens.length; i++) out.add(tokens.slice(i, i + SHINGLE).join(' '));
-  return out;
-}
-
-function jaccard(a, b) {
-  let common = 0;
-  for (const s of a) if (b.has(s)) common++;
-  return common / (a.size + b.size - common);
-}
-
 // files: [{file, in_diff, ext, source}]. A pair is reported when at least one side is in the diff.
 function duplicateCandidates(files) {
   const unsupported = [...new Set(files.filter((f) => !JS_EXT.has(f.ext)).map((f) => f.ext))].sort();
   const cases = [];
   for (const f of files.filter((x) => JS_EXT.has(x.ext))) {
     for (const c of extractCases(f.source)) {
-      const long = c.tokens.length >= MIN_BODY_TOKENS;
-      cases.push({ file: f.file, in_diff: f.in_diff, line: c.line, title: c.title, nt: c.title ? normTitle(c.title) : '', key: c.tokens.join(' '), long, sh: long ? shingles(c.tokens) : null });
+      if (c.tokens.length >= MIN_BODY_TOKENS) cases.push({ file: f.file, in_diff: f.in_diff, line: c.line, title: c.title, key: c.tokens.join(' ') });
     }
   }
   cases.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
-  // Each case is paired once, with its closest earlier case: a cluster of k look-alikes yields k-1 rows, not k(k-1)/2.
+  // Each case is paired once, with its first earlier identical case: a cluster of k look-alikes yields k-1 rows, not k(k-1)/2.
   const found = [];
   for (let j = 1; j < cases.length; j++) {
     const b = cases[j];
-    if (!b.long) continue;
-    let best = null;
-    for (let i = 0; i < j; i++) {
-      const a = cases[i];
-      if (!a.long || (!a.in_diff && !b.in_diff)) continue;
-      const s = a.key === b.key ? 1 : jaccard(a.sh, b.sh);
-      const kind = a.key === b.key ? 'same_body' : s >= SIMILARITY ? 'similar_body' : a.nt && a.nt === b.nt && s >= 0.5 ? 'same_title' : null;
-      if (kind && (!best || s > best.s)) best = { s, kind, a };
-    }
-    if (best) found.push({ kind: best.kind, similarity: Math.round(best.s * 100) / 100, a: { file: best.a.file, line: best.a.line, title: best.a.title }, b: { file: b.file, line: b.line, title: b.title } });
+    const a = cases.slice(0, j).find((x) => x.key === b.key && (x.in_diff || b.in_diff));
+    if (a) found.push({ kind: 'same_body', similarity: 1, a: { file: a.file, line: a.line, title: a.title }, b: { file: b.file, line: b.line, title: b.title } });
   }
   return { unsupported, candidates: found.map((c, i) => ({ id: `D${i + 1}`, ...c })) };
 }
@@ -215,11 +195,7 @@ function listFiles({ cwd, base, dir, own }) {
   }
   // `own`: files of the phase's own tagged commits, so other lanes merged after the base stay out.
   const changed = git(cwd, ['diff', '--name-only', '--diff-filter=ACMR', `${base}..HEAD`, '--', '.', ':!.planning']).filter((f) => isTestFile(f) && (!own || own.has(f)));
-  const set = new Set(changed);
-  const dirs = [...new Set(changed.map((f) => path.posix.dirname(f)))];
-  const siblings = dirs.flatMap((d) => fs.readdirSync(path.join(cwd, d), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.posix.join(d, e.name)))
-    .filter((f) => !set.has(f) && isTestFile(f));
-  return [...changed.map((file) => ({ file, in_diff: true })), ...siblings.map((file) => ({ file, in_diff: false }))].sort((a, b) => (a.file < b.file ? -1 : 1));
+  return changed.sort().map((file) => ({ file, in_diff: true }));
 }
 
 const shellQuote = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -265,30 +241,40 @@ function buildWorklist(opts) {
   const result = { source: dir ? { dir } : { base }, files, duplicate_candidates: dup.candidates, unsupported: dup.unsupported };
   const hasResidue = real(commands.residue_check);
   result.residue = hasResidue ? 'skipped (--no-run)' : 'not configured';
+  result.actionable = [];
   if (!run) return result;
-  if (!real(commands.test_file) && !real(commands.test_timing)) throw new Error('stack.commands.test_file is not configured: cannot measure (use --no-run to skip)');
-  let timings;
-  const residue = hasResidue ? { before: readCount(cwd, commands.residue_check), after: null, moved: [] } : null;
-  if (real(commands.test_timing)) {
-    timings = timingsFromCommand(cwd, commands.test_timing, inDiff);
-  } else {
-    timings = [];
-    let last = residue ? residue.before : 0;
+  const hasTiming = real(commands.test_timing);
+  if (hasResidue && !real(commands.test_file)) throw new Error('stack.commands.test_file is not configured: residue_check needs one run per file (use --no-run to skip)');
+  let timings = hasTiming ? timingsFromCommand(cwd, commands.test_timing, inDiff) : null;
+  if (hasResidue) {
+    const residue = { before: readCount(cwd, commands.residue_check), after: null, moved: [] };
+    const runTimings = [];
+    let last = residue.before;
     for (const file of inDiff) {
       const t0 = process.hrtime.bigint();
       const r = sh(cwd, fillFile(commands.test_file, file));
       const seconds = Number(process.hrtime.bigint() - t0) / 1e9;
-      timings.push(r.status === 0 ? { file, seconds: round(seconds), rc: 0 } : { file, seconds: null, rc: r.status === null ? -1 : r.status });
-      if (residue) {
-        const now = readCount(cwd, commands.residue_check);
-        if (now !== last) residue.moved.push({ file, before: last, after: now });
-        last = now;
-      }
+      runTimings.push(r.status === 0 ? { file, seconds: round(seconds), rc: 0 } : { file, seconds: null, rc: r.status === null ? -1 : r.status });
+      const now = readCount(cwd, commands.residue_check);
+      if (now !== last) residue.moved.push({ file, before: last, after: now });
+      last = now;
     }
+    residue.after = readCount(cwd, commands.residue_check);
+    result.residue = residue;
+    if (!timings) timings = runTimings;
   }
-  if (residue) { residue.after = readCount(cwd, commands.residue_check); result.residue = residue; }
-  timings.sort((a, b) => (a.seconds === null) - (b.seconds === null) || (b.seconds || 0) - (a.seconds || 0) || (a.file < b.file ? -1 : 1));
-  result.timings = timings;
+  if (timings) {
+    timings.sort((a, b) => (a.seconds === null) - (b.seconds === null) || (b.seconds || 0) - (a.seconds || 0) || (a.file < b.file ? -1 : 1));
+    result.timings = timings;
+  }
+  const moved = hasResidue ? result.residue.moved.map((m) => m.file) : [];
+  result.actionable = inDiff
+    .map((file) => {
+      const t = (timings || []).find((x) => x.file === file);
+      const why = [t && t.seconds >= SLOW_SECONDS ? `slow ${t.seconds} s` : null, moved.includes(file) ? 'residue' : null].filter(Boolean);
+      return why.length ? { file, why: why.join(', ') } : null;
+    })
+    .filter(Boolean);
   return result;
 }
 
@@ -361,4 +347,4 @@ function checkReturn(text, worklist) {
   return errors;
 }
 
-module.exports = { isTestFile, tokenize, extractCases, duplicateCandidates, buildWorklist, parseReturn, checkReturn, SIMILARITY, MIN_BODY_TOKENS };
+module.exports = { isTestFile, tokenize, extractCases, duplicateCandidates, buildWorklist, parseReturn, checkReturn, MIN_BODY_TOKENS, SLOW_SECONDS };

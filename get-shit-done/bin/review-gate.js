@@ -240,7 +240,7 @@ function staleRecordErrors(execGit, cwd, phaseDir, phaseNumber, names, touched, 
     for (const [gate, { head, paths }] of newest) {
       const d = headDrift(execGit, cwd, head, paths ? inPathsFor(head, paths) : inSrcFor(head));
       if (d.error) errors.push(`gates.txt section ${gate} ${d.error}`);
-      else if (d.files.length > 0) errors.push(`gates.txt section ${gate} is stale: ${d.files.slice(0, 3).join(', ')}${d.files.length > 3 ? ' ...' : ''} changed after its head ${head.slice(0, 9)}: re-run it and append a newly stamped section`);
+      else if (d.files.length > 0) errors.push(`gates.txt section ${gate} is stale: ${d.files.slice(0, 3).join(', ')}${d.files.length > 3 ? ' ...' : ''} changed after its head ${head.slice(0, 9)}: re-run only the test files covering those changes (gsd-test-protocol.md test_cost_rule item 4) and append a section of the same gate stamped with \`--paths\` the changed files`);
     }
   }
   return errors;
@@ -259,7 +259,7 @@ function gatesAfterFixError(execGit, cwd, phaseDir, phaseNumber) {
   try { v2 = String((require('gray-matter')(fs.readFileSync(path.join(phaseDir, `${phaseNumber}-REVIEW.md`), 'utf8')).data || {}).format).trim() === 'v2'; } catch { v2 = false; }
   if (heads.length === 0 && !v2) return null;
   const open = fixes.find((f) => !heads.some((h) => execGit(cwd, ['merge-base', '--is-ancestor', f.sha, h]).exitCode === 0));
-  return open ? `captures/gates.txt has no stamped section at or after fix commit ${open.sha.slice(0, 9)} (${open.subject}): re-run every stack.gates entry and append a section with \`gsd-tools capture stamp captures/gates.txt --gate <name>\` (rigour.md rule 12)` : null;
+  return open ? `captures/gates.txt has no stamped section at or after fix commit ${open.sha.slice(0, 9)} (${open.subject}): re-run the stack.gates entries that run no test suite, plus the failed test files by name and those covering the fix (gsd-test-protocol.md test_cost_rule item 4), and append a section with \`gsd-tools capture stamp captures/gates.txt --gate <name> --paths <the files the fix changed>\` (rigour.md rule 12)` : null;
 }
 
 // `gsd-tools capture stamp <file> [--gate <name>] [--paths a,b]`: refuses while tracked source has uncommitted changes (the stamp

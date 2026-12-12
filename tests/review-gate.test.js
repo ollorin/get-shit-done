@@ -254,6 +254,17 @@ describe('head stamps: freshness is git diff <head>..HEAD on the proven paths', 
     fs.writeFileSync(gates, 'old unstamped capture\n');
     assert.deepStrictEqual(only(/./), []);
   });
+  test('gates.txt: after a fix, a narrow section of the same gate (paths = the fixed file) clears a stale whole-bucket section', () => {
+    const { d, pd, gates } = repo();
+    rg.stampHead(execGit, d, gates, { gate: 'bucket' });
+    commit(d, 'docs: gates');
+    put(d, 'src/a.js', '2'); commit(d, 'fix(01-review): f');
+    const errs = () => rg.staleRecordErrors(execGit, d, pd, '01', [], ['src/a.js']).join('\n');
+    assert.match(errs(), /section bucket is stale: src\/a\.js.*--paths/);
+    rg.stampHead(execGit, d, gates, { gate: 'bucket', paths: 'src/a.js' });
+    commit(d, 'docs: rerun failed file');
+    assert.strictEqual(errs(), '');
+  });
   test('gates.txt: a section stamped paths=src,docs is not staled by a docs-only commit', () => {
     const { d, pd, gates } = repo();
     rg.stampHead(execGit, d, gates, { gate: 'unit', paths: 'src,docs' });

@@ -7,7 +7,7 @@ Find and fix, across an existing suite, the duplicated tests, the slow tests and
 <step name="units">
 Read the profile (`gsd-tools profile get stack.commands`, `gsd-tools profile get stack.gates`, `.planning/STACK-PROFILE.md`) for the test commands and for how the project groups tests (buckets, directories). Units = the directories or buckets named in `$ARGUMENTS`, else every one the profile or the tree defines.
 
-Rank slowest first: per-file or per-bucket seconds from the latest `{phase_dir}/captures/gates.txt` or the runner's own timing output (one timed run of a unit through the profile's `test_file` command is enough; never the full suite). No timing available: rank by test file count.
+Rank slowest first: per-file or per-bucket seconds from the latest `{phase_dir}/captures/gates.txt`, the profile's `test_timing` or the runner's existing logs; never a run only to rank, never the full suite. No timing available: rank by test file count.
 
 Time box: `--minutes N` from `$ARGUMENTS`, default 60. Stop starting units when it is spent and say which were not audited.
 </step>

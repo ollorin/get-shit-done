@@ -64,12 +64,10 @@ describe('duplicateCandidates', () => {
     assert.strictEqual(W.duplicateCandidates([f]).candidates.length, 0);
   });
 
-  test('same normalized title with a similar body is a same_title candidate', () => {
+  test('a similar but not identical body is not a candidate, even under the same title', () => {
     const body = BODY_A.replace('assert.ok(r.headers.etag);', 'assert.ok(r.headers.etag); assert.ok(r.id);');
     const f = file('a.test.js', `test('Returns the Item!', () => { ${BODY_A} });\ntest('returns the item', () => { ${body} });`);
-    const c = W.duplicateCandidates([f]).candidates;
-    assert.strictEqual(c.length, 1);
-    assert.ok(['same_title', 'similar_body', 'same_body'].includes(c[0].kind));
+    assert.strictEqual(W.duplicateCandidates([f]).candidates.length, 0);
   });
 
   test('a pair of two files that are both not in the diff is not reported', () => {
@@ -109,12 +107,13 @@ function repo(workMsg = 'work') {
 }
 
 describe('buildWorklist', () => {
-  test('files: diff files plus siblings, flagged in_diff; non-test source is not listed; no-run omits timings and never runs commands', () => {
+  test('files: the diff\'s test files only (no untouched sibling); non-test source is not listed; no-run omits timings and never runs commands', () => {
     const { root, base } = repo();
     const marker = path.join(root, 'ran.txt');
     const commands = { test_file: `node -e "require('fs').writeFileSync('${marker}','x')" {file}`, residue_check: `node -e "require('fs').writeFileSync('${marker}','x')"` };
     const w = W.buildWorklist({ cwd: root, base, commands, run: false });
-    assert.deepStrictEqual(w.files.map((f) => [f.file, f.in_diff]), [['tests/bad.test.js', true], ['tests/leak.test.js', true], ['tests/new.test.js', true], ['tests/old.test.js', false], ['tests/slow.test.js', true]]);
+    assert.deepStrictEqual(w.files.map((f) => [f.file, f.in_diff]), [['tests/bad.test.js', true], ['tests/leak.test.js', true], ['tests/new.test.js', true], ['tests/slow.test.js', true]]);
+    assert.deepStrictEqual(w.actionable, []);
     assert.strictEqual(w.timings, undefined);
     assert.strictEqual(fs.existsSync(marker), false);
     assert.strictEqual(w.residue, 'skipped (--no-run)');
@@ -142,18 +141,29 @@ describe('buildWorklist', () => {
     assert.deepStrictEqual(secs, [...secs].sort((x, y) => y - x));
     assert.strictEqual(w.timings[w.timings.length - 1].seconds, null);
     assert.deepStrictEqual(w.residue, { before: 0, after: 1, moved: [{ file: 'tests/leak.test.js', before: 0, after: 1 }] });
+    assert.deepStrictEqual(w.actionable, [{ file: 'tests/leak.test.js', why: 'residue' }]);
   });
 
-  test('test_timing, when defined, supplies the seconds instead of per-file runs', () => {
+  test('test_timing, when defined, supplies the seconds; a file at or over SLOW_SECONDS is actionable', () => {
     const { root, base } = repo();
-    const commands = { test_file: 'exit 9', test_timing: `node -e "console.log(JSON.stringify([{file:'tests/new.test.js',seconds:4.5},{file:'tests/slow.test.js',seconds:9},{file:'other.js',seconds:99}]))"` };
+    const commands = { test_file: 'exit 9', test_timing: `node -e "console.log(JSON.stringify([{file:'tests/new.test.js',seconds:4.5},{file:'tests/slow.test.js',seconds:12},{file:'other.js',seconds:99}]))"` };
     const w = W.buildWorklist({ cwd: root, base, commands, run: true });
-    assert.deepStrictEqual(w.timings.map((t) => [t.file, t.seconds]), [['tests/slow.test.js', 9], ['tests/new.test.js', 4.5]]);
+    assert.deepStrictEqual(w.timings.map((t) => [t.file, t.seconds]), [['tests/slow.test.js', 12], ['tests/new.test.js', 4.5]]);
+    assert.deepStrictEqual(w.actionable, [{ file: 'tests/slow.test.js', why: 'slow 12 s' }]);
   });
 
-  test('run with test_file none is an error', () => {
+  test('without test_timing and residue_check no test file is run to be timed', () => {
     const { root, base } = repo();
-    assert.throws(() => W.buildWorklist({ cwd: root, base, commands: { test_file: 'none' }, run: true }), /test_file/);
+    const marker = path.join(root, 'ran.txt');
+    const w = W.buildWorklist({ cwd: root, base, commands: { test_file: `node -e "require('fs').writeFileSync('${marker}','x')" {file}` }, run: true });
+    assert.strictEqual(fs.existsSync(marker), false);
+    assert.strictEqual(w.timings, undefined);
+    assert.deepStrictEqual(w.actionable, []);
+  });
+
+  test('residue_check with test_file none is an error', () => {
+    const { root, base } = repo();
+    assert.throws(() => W.buildWorklist({ cwd: root, base, commands: { test_file: 'none', residue_check: 'echo 0' }, run: true }), /test_file/);
   });
 
   test('directory mode: every test file under the directory is in_diff', () => {

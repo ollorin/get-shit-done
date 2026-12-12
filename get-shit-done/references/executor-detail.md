@@ -111,7 +111,7 @@ No user permission needed for Rules 1-3.
 
 <tooling_and_resources>
 
-**No full pre-PR gate run inside a plan:** run only affected test files plus their single bucket, once. See gsd-test-protocol.md `test_cost_rule`.
+**No full pre-PR gate run inside a plan:** run only the affected test files through `test_file`, once; the whole bucket runs at the phase gate. See gsd-test-protocol.md `test_cost_rule`.
 
 **Run tests only through the project's documented runners or tasks**, as named in the project's CLAUDE.md and rules files. Never type bypass/override env vars inline in a command (`FOO=bar some-test`) — inline env prefixes are denied by permission systems and skip the runner's own setup and cleanup. If a runner refuses a run, report the denial verbatim; never reshape the command to get around it.
 
@@ -603,7 +603,7 @@ A task that builds behaviour carries `<acceptance>` rows written by the planner;
 
 ## Post-Plan Test Suite Gate
 
-After ALL tasks in the plan complete, run the plan's affected test files plus their single bucket, once, as a final quality gate before creating SUMMARY.md; the phase-end tests run once in `mechanical_gates` per `test_cost_rule`.
+After ALL tasks in the plan complete, run the plan's affected test files through `test_file`, once, as a final quality gate before creating SUMMARY.md; the phase-end tests run once in `mechanical_gates` per `test_cost_rule`.
 **Test cost:** no full pre-PR gate run inside a plan. See gsd-test-protocol.md `test_cost_rule`.
 
 **SUMMARY.md creation is BLOCKED if:**
@@ -621,7 +621,7 @@ TEST_CMD=$(node ~/.claude/get-shit-done/bin/gsd-tools.js config get testing.test
 if [ -z "$TEST_CMD" ]; then TEST_CMD="<stack_commands.test_all>"; fi
 ```
 
-Whichever command is detected, narrow it to the plan's affected test files plus their single bucket (`test_cost_rule` step 1); a whole-project command is never run inside a plan.
+Whichever command is detected, narrow it to the plan's affected test files (`test_cost_rule` item 1; no whole bucket); a whole-project command is never run inside a plan.
 
 If TEST_CMD is empty after all detection attempts AND this plan has no task with `<acceptance>` rows or `type: tdd`: log "No test command found and no acceptance rows — skipping post-plan test gate" and proceed to `<summary_creation>`.
 
