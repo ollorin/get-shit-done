@@ -7,7 +7,7 @@
 //                 bucket_files it marks the result full: true (checked first, beats ignore); a file a harness path imports
 //                 is not itself a harness path (it selects the candidates that import it)
 //   ignore        regexes: a changed path matching one affects no test (docs, planning files): never unmapped; an ignored
-//                 file is also never selected as an importer's reach
+//                 file is also never selected as an importer's reach; a changed candidate that matches one still selects itself
 //   map           [{ match: regex, files: [path templates, $1..$9 from the match], buckets: [names] }]: a changed path
 //                 selects the files and the buckets (either list may be empty, not both); a bucket name is only printed
 //   bucket_files  optional { bucket: regex }: a selected bucket also selects every candidate the regex matches; when set,
@@ -19,9 +19,13 @@
 //                 a candidate in that set is selected, and a page file in that set selects each candidate whose text (or
 //                 the text of a file it imports) names the page's route
 //   derive.routes_in_text optional boolean: routes is matched against the text of each source file ($1 of every match is a
-//                 route it declares, as a router table does) instead of against its path
-//   budget        optional { max_files, max_percent }: a run above it needs keep lines (budget.mjs, run-selected-specs.mjs)
-//   tiers, derive.edge_kinds, derive.max_depth, derive.hub, derive.hubs: test-support edges, the depth cap and hubs (hubs.mjs)
+//                 route it declares, as a router table does) instead of against its path; a central router that imports every
+//                 page makes one page change select every spec naming a route of that router, so use one route file per screen
+//   budget        optional { max_files, max_percent }: a UI run (run-selected-specs.mjs only, not the test selection) above it needs
+//                 keep lines (budget.mjs)
+//   tiers, derive.edge_kinds, derive.max_depth, derive.hub, derive.hubs: test-support edges, the depth cap and hubs (hubs.mjs); a
+//                 barrel's re-export (export ... from) costs no hop, so a hub still selects the tests importing it through a barrel;
+//                 with explain on, the result's cuts lists, per path, the candidates a cap dropped and the cap
 //   derive.adapters optional [id]: the language adapters that build the import graph (default ["ts"]; ids: ts, dart,
 //                 sql; see adapters/); an adapter also owns the manifest (package.json, pubspec.yaml) whose
 //                 dev-only change is no harness change
@@ -155,7 +159,9 @@ export function parseSelectorConfig(raw, key) {
 // Windows-style paths are not handled.
 const expand = (template, match) => template.replace(/\$(\d)/g, (_, i) => match[Number(i)] ?? '');
 
-const FOLLOWED = new Set(['import', 'part']);
+const FOLLOWED = new Set(['import', 'part', 'reexport']);
+// An edge that costs the importer no hop: the same library (Dart part) or a barrel's re-export (TS export ... from).
+const FREE_HOP = new Set(['part', 'reexport']);
 
 // texts: Map of graphed file to its text; files: every path in the tree. Returns a Map of file to the files it imports
 // (type-only edges are dropped). opts: adapters (default: ts), packages (Dart: package name to its pubspec directory).
@@ -165,7 +171,7 @@ export function buildGraph(texts, files, aliases, opts = {}) {
   const edges = new Map([...texts].map(([f, text]) => [f, adapters.filter((a) => a.claims(f)).flatMap((a) => a.edges(f, text, ctx)).filter((e) => FOLLOWED.has(e.kind))]));
   return {
     deps: new Map([...edges].map(([f, es]) => [f, unique(es.map((e) => e.to))])),
-    parts: new Set([...edges].flatMap(([f, es]) => es.filter((e) => e.kind === 'part').map((e) => `${f}\0${e.to}`))),
+    parts: new Set([...edges].flatMap(([f, es]) => es.filter((e) => FREE_HOP.has(e.kind)).map((e) => `${f}\0${e.to}`))),
   };
 }
 
@@ -214,10 +220,10 @@ function deriver(graph, known, derive, harness, ignored) {
   };
   const isPart = (from, to) => (graph.parts ?? new Set()).has(`${from}\0${to}`);
   const walk = (p, maxDepth) => boundedReach(p, reverse, { isPart, enter: (f) => !ignored(f), maxDepth });
-  return { reach: (p) => walk(p, derive.maxDepth), direct: (p) => walk(p, 1), routeSpecs };
+  return { reach: (p) => walk(p, derive.maxDepth), direct: (p) => walk(p, 1), uncapped: (p) => walk(p, Infinity), routeSpecs };
 }
 
-const NO_DERIVE = { reach: (p) => [p], direct: (p) => [p], routeSpecs: () => [] };
+const NO_DERIVE = { reach: (p) => [p], direct: (p) => [p], uncapped: (p) => [p], routeSpecs: () => [] };
 
 // The graphed files (other than the migration) whose text names the object as a schema-qualified token.
 const callersOf = (texts, object, self, isSupport) => {
@@ -232,6 +238,11 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
     const match = m.re.exec(p);
     return match ? m.files.map((t) => expand(t, match)).filter((f) => known.has(f)) : [];
   });
+  // The candidates a cap (test_support, max_depth, hub) cut from p's reach: what the saved record lists as dropped.
+  const cutBy = (p, cause, files) => {
+    const lost = derived.uncapped(p).filter((q) => known.has(q) && !files.includes(q));
+    return lost.length === 0 ? [] : [{ path: p, cause, files: lost }];
+  };
   const bucketsFor = (p) => config.map.flatMap((m) => (m.re.test(p) ? m.buckets : []));
   // A map entry that matches the changed path itself is the specific rule: the map entries of its importers are skipped.
   const placeReach = (p) => {
@@ -242,7 +253,10 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
     const routed = support ? [] : derived.routeSpecs(reach);
     const files = unique([...candidates, ...mapped.flatMap(mappedFor), ...routed]);
     const hub = support || !config.derive ? null : hubOf(p, { count: files.length, total: known.size }, config.derive);
-    return hub ? placeHub(p, hub) : placeFlat(p, { support, mapped, candidates, routed, files });
+    if (hub) return placeHub(p, hub);
+    const cause = support ? 'test_support: direct importers only' : `max_depth ${config.derive?.maxDepth}`;
+    const capped = support || (config.derive?.maxDepth ?? Infinity) < Infinity;
+    return { ...placeFlat(p, { support, mapped, candidates, routed, files }), cuts: capped ? cutBy(p, cause, files) : [] };
   };
   const placeFlat = (p, { support, mapped, candidates, routed, files }) => {
     const via = mapped.filter((q) => bucketsFor(q).length > 0);
@@ -255,6 +269,7 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
       why: buckets.length === 0 ? [] : [`${p}: buckets ${buckets.join(', ')} by the map entries of ${via.join(', ')}`],
       paths: edges.filter(([, n]) => n > 0).map(([edge, n]) => `${p}: kind=${support ? 'test_support' : 'source'}, edge=${edge}, n=${n}`),
       hubs: [],
+      cuts: [],
     };
   };
   // A hub selects its tier, the candidates that import it directly or name its own route, and what the map names for it.
@@ -270,6 +285,7 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
       why: buckets.length === 0 ? [] : [`${p}: buckets ${buckets.join(', ')} by its own map entry`],
       paths: [`${p}: kind=hub, edge=import, n=${files.length} (${hub.declared ? 'declared hub' : `reach ${pct}% of candidates`}; tier ${hub.tier ?? 'none'}, direct users)`],
       hubs: [{ path: p, declared: hub.declared, percent: pct, tier: hub.tier ?? null, selected: files.length }],
+      cuts: cutBy(p, 'hub: direct importers only', files),
     };
   };
   // A changed migration selects through the files that name its objects, plus, for every object (a table is reached
@@ -277,7 +293,7 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
   // (none: every bucket); a statement the parser cannot place widens to every bucket.
   const placeMigration = (p, rules) => {
     const objects = sqlObjects(graph.sql?.get(p));
-    if (!objects.ok) return { path: p, files: [], buckets: everyBucket, why: [`${p}: ${objects.error}; every named bucket`], paths: [], hubs: [] };
+    if (!objects.ok) return { path: p, files: [], buckets: everyBucket, why: [`${p}: ${objects.error}; every named bucket`], paths: [], hubs: [], cuts: [] };
     const callers = objects.value.map((o) => ({ o, files: callersOf(graph.texts, o, p, isSupport) }));
     const fromCallers = unique(callers.flatMap((c) => c.files)).map(placeReach);
     const ruleFor = (o) => rules.find((r) => r.re.test(o))?.buckets ?? everyBucket;
@@ -288,6 +304,7 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
       buckets: unique([...fromCallers.flatMap((x) => x.buckets), ...ruled.flatMap((x) => x.buckets)]),
       paths: [...fromCallers.flatMap((x) => x.paths), `${p}: kind=source, edge=migration, n=${unique(fromCallers.flatMap((x) => x.files)).length}`],
       hubs: fromCallers.flatMap((x) => x.hubs),
+      cuts: fromCallers.flatMap((x) => x.cuts),
       why: [
         ...ruled.filter((x) => x.buckets.length > 0).map(({ o, files, buckets }) => `${p}: ${o} buckets ${buckets.join(', ')}; named by ${files.join(', ') || 'no file'}`),
         ...fromCallers.flatMap((x) => x.why),
@@ -296,7 +313,8 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
   };
   const migrations = graph && config.derive?.migrations;
   const place = (p) => (migrations?.match.test(p) ? placeMigration(p, migrations.objects) : placeReach(p));
-  return (p) => (ignored(p) ? { path: p, files: [], buckets: [], why: [], paths: [], hubs: [] } : place(p));
+  // An ignored path selects nothing, except a changed candidate: it selects itself (its own test still runs).
+  return (p) => (ignored(p) ? { path: p, files: known.has(p) ? [p] : [], buckets: [], why: [], paths: [], hubs: [], cuts: [] } : place(p));
 }
 
 // A fallback or unmapped path widens to every bucket_files bucket (full: false); a UI selection never means every
@@ -317,16 +335,17 @@ export function selectAffected({ changed, all, config, graph = null }) {
   const unmapped = placed.find((x) => isSource(x.path) && x.files.length === 0 && x.buckets.length === 0);
   const why = fallbackHit ? `fallback path ${fallbackHit.path}` : unmapped && `unmapped path ${unmapped.path}`;
   const widened = why ? everyBucket : [];
+  const widenedBy = (fallbackHit ?? unmapped)?.path;
   const buckets = unique([...placed.flatMap((x) => x.buckets), ...widened]);
   const bucketFiles = config.bucketFiles ? [...known].filter((f) => buckets.some((b) => config.bucketFiles.get(b).test(f))) : [];
   const fromChanges = unique([...placed.flatMap((x) => x.files), ...bucketFiles]);
   const files = unique([...config.always, ...fromChanges]);
   // why: one line per changed path that selected a bucket, naming the rule; additive to the earlier output shape.
   const bucketWhy = [...new Set(placed.flatMap((x) => x.why))];
-  const explain = config.explain ? { paths: placed.flatMap((x) => x.paths), hubs: placed.flatMap((x) => x.hubs) } : {};
+  const explain = config.explain ? { paths: placed.flatMap((x) => x.paths), hubs: placed.flatMap((x) => x.hubs), cuts: placed.flatMap((x) => x.cuts) } : {};
   if (why) {
     return done(widened.length > 0
-      ? { full: false, files, buckets, reason: `${why} widens to every named bucket`, why: bucketWhy, ...explain }
+      ? { full: false, files, buckets, reason: `${why} widens to every named bucket`, ...(config.budget ? { widenedBy } : {}), why: bucketWhy, ...explain }
       : { full: true, files, buckets, reason: why, why: bucketWhy, ...explain });
   }
   const namedOnly = buckets.filter((b) => !config.bucketFiles?.has(b));
@@ -478,7 +497,8 @@ export function runAffected(key, base) {
   };
   const changed = [...diff.value, ...untracked.value].filter(harnessChange);
   const selection = selectAffected({ changed, all, config: config.value, graph: readGraph(cwd, all, config.value) });
-  return selection.ok ? done({ selection: selection.value, candidates, changed, budget: config.value.budget }) : selection;
+  const head = gitRaw(['rev-parse', 'HEAD'], cwd);
+  return selection.ok ? done({ selection: selection.value, candidates, changed, budget: config.value.budget, head: head.ok ? head.value.trim() : null }) : selection;
 }
 
 export function main(key, argv) {

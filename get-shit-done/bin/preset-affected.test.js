@@ -741,3 +741,61 @@ describe('edge kinds, depth cap and hubs', () => {
     assert.deepStrictEqual(r.value.files, ['e2e/b.spec.ts']);
   });
 });
+
+describe('review fixes: barrels, statements, aliases, cuts, ignored candidates, widened budget', () => {
+  const BASE = { file_pattern: '^t/.*\\.test\\.ts$', derive: { sources: '^(src|t)/', routes: '^none$' } };
+  const run = (files, raw, changed) => select(raw, Object.keys(files), changed, new Map(Object.entries(files)));
+
+  test('a hub keeps the changed file own test that imports it through a barrel, and the record lists what the hub cut', async () => {
+    const files = {
+      'src/wallet/debit.ts': 'export const debit = 1;',
+      'src/wallet/index.ts': "export * from './debit.ts';",
+      't/debit.test.ts': "import { debit } from '../src/wallet/index.ts';",
+      't/a.test.ts': "import '../src/wallet/other.ts';",
+      't/c.test.ts': 'x',
+    };
+    const raw = { ...BASE, tiers: { smoke: ['t/c.test.ts'] }, derive: { ...BASE.derive, hubs: [{ match: '^src/wallet/debit\\.ts$', smoke: 'smoke' }] } };
+    const r = await run(files, raw, ['src/wallet/debit.ts']);
+    assert.deepStrictEqual(r.files, ['t/c.test.ts', 't/debit.test.ts']);
+    const deep = { ...files, 'src/wallet/mid.ts': "import './debit.ts';", 't/deep.test.ts': "import '../src/wallet/mid.ts';" };
+    const cut = await run(deep, raw, ['src/wallet/debit.ts']);
+    assert.deepStrictEqual(cut.cuts, [{ path: 'src/wallet/debit.ts', cause: 'hub: direct importers only', files: ['t/deep.test.ts'] }]);
+  });
+
+  test('a semicolon-less type alias does not turn the next value re-export into a type-only edge', async () => {
+    const files = {
+      'src/money.ts': 'export const debit = 1',
+      'src/index.ts': "export type Cents = number\nexport { debit } from './money'",
+      't/wallet.test.ts': "import { debit } from '../src/index'",
+      't/money.test.ts': "import { debit } from '../src/money'",
+    };
+    assert.deepStrictEqual((await run(files, BASE, ['src/money.ts'])).files, ['t/money.test.ts', 't/wallet.test.ts']);
+  });
+
+  test('an import-map alias resolves on its longest prefix whatever the order', async () => {
+    const files = {
+      'src/infra/index.ts': 'export const db = 1;',
+      'src/infra/testing/index.ts': 'export const fake = 1;',
+      't/a.test.ts': "import { fake } from '@igaming/infrastructure/testing';",
+      't/b.test.ts': "import { fake } from '../src/infra/testing/index.ts';",
+    };
+    const raw = { ...BASE, derive: { ...BASE.derive, aliases: { '@igaming/infrastructure': 'src/infra/index.ts', '@igaming/infrastructure/testing': 'src/infra/testing/index.ts' } } };
+    assert.deepStrictEqual((await run(files, raw, ['src/infra/testing/index.ts'])).files, ['t/a.test.ts', 't/b.test.ts']);
+  });
+
+  test('a changed test matching ignore still selects itself', async () => {
+    const files = { 'src/a.ts': 'export const a = 1;', 't/legacy/a.test.ts': "import '../../src/a.ts';" };
+    assert.deepStrictEqual((await run(files, { ...BASE, ignore: ['^t/legacy/'] }, ['t/legacy/a.test.ts'])).files, ['t/legacy/a.test.ts']);
+  });
+
+  test('a selection widened by one harness path needs one keep line naming it, not one per spec', async () => {
+    const { checkBudget } = await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'budget.mjs')).href);
+    const candidates = Array.from({ length: 40 }, (_, i) => `e2e/s${i}.spec.ts`);
+    const input = { run: candidates, candidates, budget: { maxFiles: 15, maxPercent: 15 }, changed: ['playwright.config.ts'], scoped: false, widenedBy: 'playwright.config.ts' };
+    const refused = checkBudget({ ...input, keeps: [] });
+    assert.strictEqual(refused.ok, false);
+    assert.match(refused.error, /keep: <a run spec> # playwright\.config\.ts/);
+    const kept = checkBudget({ ...input, keeps: [{ file: 'e2e/s0.spec.ts', path: 'playwright.config.ts', behaviour: 'config' }] });
+    assert.strictEqual(kept.ok, true);
+  });
+});

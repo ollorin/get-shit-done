@@ -1,6 +1,8 @@
 // Dart graph: relative and own-package ("package:<name>/...", resolved to <pubspec dir>/lib/...) imports and
 // exports; "part" and "part of" are same-library edges. pubspec.yaml is the manifest: a change confined to dev_dependencies
 // is pin-only unless a changed package is one a candidate imports.
+// Limit: with routes_in_text, a central router that imports every page makes one page change select every test naming a
+// route of that router; use one route file per screen.
 import path from 'node:path';
 import { unique } from '../result.mjs';
 

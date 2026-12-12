@@ -1,5 +1,7 @@
 // The selection budget (config key budget: { max_files (15), max_percent (15) }, both optional once the key is present).
 // A run above the budget needs one "keep: <spec> # <changed path>: <behaviour>" line per spec above it, or an owner scope.
+// A selection widened by a harness (fallback or unmapped) path needs one such line naming that path, not one per spec.
+// Only the UI run (run-selected-specs.mjs) is checked; the test selection (affected-tests.mjs) has no budget.
 import { done, fail } from './result.mjs';
 
 export function parseBudget(raw, key) {
@@ -13,7 +15,7 @@ const allowedRuns = (budget, candidates) => Math.min(budget.maxFiles, Math.max(1
 
 // run: the specs that will run; keeps: parsed keep lines; changed: the diff's paths; scoped: an owner scope decision stands.
 // The value is the outcome the saved record prints; an error value refuses the run.
-export function checkBudget({ run, candidates, budget, keeps, changed, scoped }) {
+export function checkBudget({ run, candidates, budget, keeps, changed, scoped, widenedBy }) {
   if (!budget) return done({ outcome: 'no budget' });
   const allowed = allowedRuns(budget, candidates.length);
   const over = run.length - allowed;
@@ -21,6 +23,11 @@ export function checkBudget({ run, candidates, budget, keeps, changed, scoped })
   if (over <= 0) return done({ outcome: 'within budget', allowed, run: run.length });
   const stray = keeps.find((k) => !run.includes(k.file) || !changed.includes(k.path));
   if (stray) return fail(`keep line for ${stray.file} # ${stray.path} names a spec that does not run or a path the diff did not change`);
+  if (widenedBy !== undefined) {
+    return keeps.some((k) => k.path === widenedBy)
+      ? done({ outcome: 'kept over budget (widened)', allowed, run: run.length, widenedBy })
+      : fail(`${run.length} specs exceed the budget of ${allowed}: ${widenedBy} widens the run; add one line "keep: <a run spec> # ${widenedBy}: <behaviour>" or an owner scope`);
+  }
   const kept = new Set(keeps.map((k) => k.file)).size;
   if (kept < over) {
     return fail(`${run.length} specs exceed the budget of ${allowed}: ${over} need a "keep: <spec> # <changed path>: <behaviour>" line (${kept} given); "review: ok" alone is refused`);

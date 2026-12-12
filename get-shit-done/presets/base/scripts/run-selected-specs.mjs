@@ -5,8 +5,9 @@
 //   record: the review record (scripts/lib/affected.mjs parseSelectionRecord); the spec paths are appended to the command.
 //   A record's scope line needs an active owner decision in .planning/DECISIONS.jsonl (at the git top level) naming the record.
 //   With a budget in the selector config, a run above it needs "keep:" lines or an owner scope (lib/budget.mjs).
-//   <record>.selection.json is written beside the record on every run, refused or not: what the selector chose, why per
-//   changed path, hub and budget outcome. The phase keeps it.
+//   <record>.selection.json is written beside the record once the selector has run (a usage, record, ledger, scope or
+//   selector error writes nothing), refused by the budget or not: what the selector chose, why per changed path, hub and
+//   cuts (the candidates a cap dropped, with the cap) and budget outcome, the HEAD sha. The phase keeps it.
 // Exit: the command's exit code; 0 when nothing is selected (no command starts: a UI command given no spec arguments
 // runs every spec); 2 for a usage, record, ledger, scope, selector, review-addition or budget error (nothing runs).
 // style-gate:edge process entry point: reads the record, spawns the UI command and sets the exit code
@@ -62,18 +63,20 @@ function plan(argv) {
   if (!decided.ok) return decided;
   const affected = runAffected('specs', record.value.base);
   if (!affected.ok) return affected;
-  const { selection, candidates, changed, budget } = affected.value;
+  const { selection, candidates, changed, budget, head } = affected.value;
   const run = planRun({ selection, candidates, additions: record.value.additions, scope: record.value.scope });
   if (!run.ok) return run;
-  const kept = checkBudget({ run: run.value.run, candidates, budget, keeps: record.value.keeps, changed, scoped: record.value.scope !== undefined });
-  return done({ command, file, record: record.value, selection, kept, ...run.value });
+  const kept = checkBudget({ run: run.value.run, candidates, budget, keeps: record.value.keeps, changed, scoped: record.value.scope !== undefined, widenedBy: selection.widenedBy });
+  return done({ command, file, record: record.value, selection, kept, head, ...run.value });
 }
 
-const savedRecord = ({ record, selection, run, notRun, dropped, kept }) => ({
+const savedRecord = ({ record, selection, run, notRun, dropped, kept, head }) => ({
   base: record.base,
+  head,
   selection: { full: selection.full, reason: selection.reason, buckets: selection.buckets, files: selection.files },
   paths: selection.paths ?? [],
   hubs: selection.hubs ?? [],
+  cuts: selection.cuts ?? [],
   why: selection.why,
   run, notRun, dropped,
   additions: record.additions,
@@ -101,6 +104,7 @@ function report({ record, selection, run, notRun, dropped, kept }) {
     ...dropped.map((f) => `  ${f} # owner decision ${record.scope.decision}`), ...notRun.map((f) => `  ${f}`),
     `WHY ${selection.why.length} (the rule behind each selected bucket):`, ...selection.why.map((w) => `  ${w}`),
     ...(selection.paths ? [`PATHS ${selection.paths.length} (what each changed path selected):`, ...selection.paths.map((w) => `  ${w}`)] : []),
+    ...(selection.cuts?.length > 0 ? [`CUT ${selection.cuts.length} (candidates a cap dropped from a path's reach; the saved record lists them):`, ...selection.cuts.map((c) => `  ${c.path}: ${c.cause}, ${c.files.length} dropped`)] : []),
     `BUDGET ${kept.ok ? kept.value.outcome : 'refused'}`,
     ...record.keeps.map((k) => `  ${k.file} # keep: ${k.path}: ${k.behaviour}`),
   ].join('\n');
