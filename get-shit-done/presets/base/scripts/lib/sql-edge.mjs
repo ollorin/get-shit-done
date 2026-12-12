@@ -4,7 +4,7 @@
 // a string literal outside a type or interface declaration (a generated types file names every object as a key).
 import { sqlObjectsLoose, sqlWriters } from './adapters/sql.mjs';
 import { sqlClosure } from './sql-closure.mjs';
-import { done, escapeRe, unique } from './result.mjs';
+import { escapeRe, unique } from './result.mjs';
 
 const bare = (name) => name.slice(name.lastIndexOf('.') + 1);
 
