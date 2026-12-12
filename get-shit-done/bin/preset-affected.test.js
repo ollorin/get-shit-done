@@ -187,7 +187,7 @@ describe('derived spec selection, widening buckets and the empty-selection error
     const graph = { texts, sql, deps: importGraph(texts, new Set(all), parsed.value.derive.aliases) };
     const r = selectAffected({ changed: ['db/m/1.sql'], all, config: parsed.value, graph });
     assert.ok(r.ok, r.error);
-    assert.deepStrictEqual([r.value.full, r.value.buckets, r.value.files], [false, [], ['e2e/admin-staff.spec.ts']]);
+    assert.deepStrictEqual([r.value.full, r.value.buckets, r.value.files, r.value.why], [false, [], ['e2e/admin-staff.spec.ts'], []]);
   });
 
   test('sqlObjects reads top-level statements only; an unqualified object is an error value', async () => {
@@ -222,13 +222,12 @@ describe('selection record and run plan', () => {
   const CANDIDATES = ['e2e/a.spec.ts', 'e2e/b.spec.ts', 'e2e/c.spec.ts'];
   const SELECTION = { full: false, files: ['e2e/a.spec.ts'], buckets: [], reason: 'changed paths mapped' };
 
-  test('the review only adds; NOT RUN lists the rest; full: true is an error, never a run of every spec', async () => {
+  test('the review only adds; NOT RUN lists the rest; full: true runs the selection as it is; an empty run has no arguments', async () => {
     const { planRun } = await load();
     const r = planRun({ selection: SELECTION, candidates: CANDIDATES, additions: [{ file: 'e2e/c.spec.ts', reason: 'r' }] });
     assert.deepStrictEqual(r.value, { run: ['e2e/a.spec.ts', 'e2e/c.spec.ts'], notRun: ['e2e/b.spec.ts'], dropped: [], args: ['e2e/a.spec.ts', 'e2e/c.spec.ts'] });
-    const full = planRun({ selection: { ...SELECTION, full: true }, candidates: CANDIDATES, additions: [] });
-    assert.strictEqual(full.ok, false);
-    assert.strictEqual(planRun({ selection: { ...SELECTION, files: [] }, candidates: CANDIDATES, additions: [] }).ok, false, 'an empty run would hand the UI command no spec arguments');
+    assert.deepStrictEqual(planRun({ selection: { ...SELECTION, full: true }, candidates: CANDIDATES, additions: [] }).value.args, ['e2e/a.spec.ts']);
+    assert.deepStrictEqual(planRun({ selection: { ...SELECTION, files: [] }, candidates: CANDIDATES, additions: [] }).value, { run: [], notRun: CANDIDATES, dropped: [], args: [] });
     assert.strictEqual(planRun({ selection: SELECTION, candidates: CANDIDATES, additions: [{ file: 'x.ts', reason: 'r' }] }).ok, false);
   });
 
@@ -259,6 +258,10 @@ describe('selection record and run plan', () => {
     for (const rows of [[], [OWNER, { ...OWNER, status: 'superseded' }], [{ ...OWNER, kind: 'assumption' }], [{ ...OWNER, source: 'opus-ruling' }], [{ ...OWNER, id: 'D-8' }], [{ ...OWNER, answer: 'phases/45/captures/ui-selection.txt' }]]) {
       assert.deepStrictEqual(ownerDecision(rows, 'D-7', REC), { ok: false, error: `scope decision D-7 is not an active owner decision in the ledger naming ${REC}` }, JSON.stringify(rows));
     }
+    for (const answer of [`x${REC}`, `${REC}.bak`, `a/${REC}`, `${REC}/x`]) {
+      assert.strictEqual(ownerDecision([{ ...OWNER, answer }], 'D-7', REC).ok, false, `the record named only as part of ${answer}`);
+    }
+    assert.strictEqual(ownerDecision([{ ...OWNER, answer: `record (${REC}), runs` }], 'D-7', REC).ok, true);
     for (const bad of ['scope: e2e/a.spec.ts', 'scope: ../e2e/a.spec.ts # D-7', 'scope: /e2e/a.spec.ts # D-7']) {
       assert.strictEqual(parseSelectionRecord(`base: main\nreview: ok\n${bad}\n`).ok, false, bad);
     }
@@ -413,8 +416,9 @@ describe('selector CLIs on a temp git repo', () => {
 
   test('run-selected-specs honours a scope only on an active owner decision in the ledger and prints what it drops', () => {
     const dir = repo();
-    const rows = [{ id: 'D-1', kind: 'decision', source: 'owner-chat', status: 'active', answer: '.git/rec.txt and .git/rec2.txt' }, { id: 'D-2', kind: 'decision', source: 'owner-chat', status: 'superseded', answer: '.git/rec.txt and .git/rec2.txt' }];
+    const rows = [{ id: 'D-1', kind: 'decision', source: 'owner-chat', status: 'active', answer: '.git/rec.txt and .git/rec2.txt' }, { id: 'D-2', kind: 'decision', source: 'owner-chat', status: 'superseded', answer: '.git/rec.txt and .git/rec2.txt' }, { id: 'D-3', kind: 'decision', source: 'Chief 2026-12-01', status: 'active', answer: '.git/rec3.txt' }];
     write(dir, '.planning/DECISIONS.jsonl', rows.map((r) => JSON.stringify(r)).join('\n'));
+    write(dir, '.planning/config.json', JSON.stringify({ project: { owner_title: 'Chief' }, stack: { affected: { specs: SPECS, tests: TESTS } } }));
     gitIn(dir, 'add', '-A');
     gitIn(dir, 'commit', '-q', '-m', 'ledger');
     fs.writeFileSync(path.join(dir, 'e2e', 'cart.spec.ts'), 'y');
@@ -429,6 +433,20 @@ describe('selector CLIs on a temp git repo', () => {
     assert.strictEqual(bad.status, 2);
     assert.match(bad.stderr, /scope decision D-2 is not an active owner decision in the ledger/);
     assert.doesNotMatch(bad.stdout, /ARGS/);
+    write(dir, '.git/rec3.txt', 'base: HEAD\nreview: ok\nscope: e2e/log*.spec.ts # D-3\n');
+    assert.match(run(dir, 'run-selected-specs.mjs', '.git/rec3.txt', '--', ...echo).stdout, /ARGS\["e2e\/login\.spec\.ts"\]$/, 'a source starting with project.owner_title is the owner');
+  });
+
+  test('run-selected-specs with nothing selected starts no UI command and exits 0', () => {
+    const dir = repo();
+    write(dir, '.planning/config.json', JSON.stringify({ stack: { affected: { specs: { ...SPECS, always_run: [] } } } }));
+    gitIn(dir, 'commit', '-q', '-am', 'no always-run');
+    write(dir, '.git/rec.txt', 'base: HEAD\nreview: ok\n');
+    const echo = ['node', '-e', 'process.stdout.write("ARGS" + JSON.stringify(process.argv.slice(1)))'];
+    const r = run(dir, 'run-selected-specs.mjs', '.git/rec.txt', '--', ...echo);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /no spec selected: the UI command is not started/);
+    assert.doesNotMatch(r.stdout, /ARGS/);
   });
 
   test('the base argument is required', () => {
@@ -448,15 +466,22 @@ describe('selector CLIs on a temp git repo', () => {
     assert.strictEqual(run(dir, 'affected-tests.mjs', 'no-such-ref').status, 2);
   });
 
-  test('a package.json change confined to dependency pins and overrides is no fallback path; any other key is', () => {
+  test('a package.json change confined to devDependencies is no fallback path unless a candidate imports the package; dependencies, overrides and other keys are', () => {
     const dir = repo();
-    write(dir, 'package.json', JSON.stringify({ name: 'x', scripts: { a: 'a' }, dependencies: { ws: '8.0.0' } }));
+    const pkg = { name: 'x', scripts: { a: 'a' }, dependencies: { ws: '8.0.0' }, devDependencies: { lint: '1.0.0', '@t/runner': '1.0.0' } };
+    write(dir, 'package.json', JSON.stringify(pkg));
+    write(dir, 'tests/unit/a.test.ts', "import { test } from '@t/runner/core';");
     gitIn(dir, 'add', '-A');
     gitIn(dir, 'commit', '-q', '-m', 'pkg');
-    write(dir, 'package.json', JSON.stringify({ name: 'x', scripts: { a: 'a' }, dependencies: { ws: '8.23.0' }, overrides: { ws: '8.23.0' } }));
-    assert.strictEqual(JSON.parse(run(dir, 'affected-tests.mjs', 'HEAD').stdout).full, false);
-    write(dir, 'package.json', JSON.stringify({ name: 'x', scripts: { a: 'b' }, dependencies: { ws: '8.0.0' } }));
-    assert.strictEqual(JSON.parse(run(dir, 'affected-tests.mjs', 'HEAD').stdout).full, true);
+    const fullAfter = (next) => {
+      write(dir, 'package.json', JSON.stringify({ ...pkg, ...next }));
+      return JSON.parse(run(dir, 'affected-tests.mjs', 'HEAD').stdout).full;
+    };
+    assert.strictEqual(fullAfter({ devDependencies: { lint: '2.0.0', '@t/runner': '1.0.0' } }), false);
+    assert.strictEqual(fullAfter({ devDependencies: { lint: '1.0.0', '@t/runner': '2.0.0' } }), true, 'a package a candidate imports');
+    assert.strictEqual(fullAfter({ dependencies: { ws: '8.23.0' } }), true);
+    assert.strictEqual(fullAfter({ overrides: { ws: '8.23.0' } }), true);
+    assert.strictEqual(fullAfter({ scripts: { a: 'b' } }), true);
   });
 
   test('a renamed file counts both its old and new path as changed', () => {

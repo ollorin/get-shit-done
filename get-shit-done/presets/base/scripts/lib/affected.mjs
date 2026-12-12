@@ -20,7 +20,7 @@
 //   derive.migrations optional { match: regex, objects?: [{ match: regex on "schema.name", buckets }] }: a changed path
 //                 matching it is parsed for the schema-qualified objects it creates or changes (sqlObjects); each graphed
 //                 file naming an object selects as if it had changed, and every object adds the buckets of the first
-//                 objects entry matching it (none: every bucket); an unparsed statement widens to every bucket
+//                 objects entry matching it (none: every bucket_files bucket); an unparsed statement widens to every bucket
 // The result's why lists, per changed path, the rule behind each bucket it selected. A changed candidate selects itself.
 // Failures are { ok: false, error } values; nothing here throws.
 import { spawnSync } from 'node:child_process';
@@ -265,7 +265,7 @@ function placer({ config, known, graph, derived, everyBucket }) {
       files: unique(fromCallers.flatMap((x) => x.files)),
       buckets: unique([...fromCallers.flatMap((x) => x.buckets), ...ruled.flatMap((x) => x.buckets)]),
       why: [
-        ...ruled.map(({ o, files, buckets }) => `${p}: ${o} buckets ${buckets.join(', ')}; named by ${files.join(', ') || 'no file'}`),
+        ...ruled.filter((x) => x.buckets.length > 0).map(({ o, files, buckets }) => `${p}: ${o} buckets ${buckets.join(', ')}; named by ${files.join(', ') || 'no file'}`),
         ...fromCallers.flatMap((x) => x.why),
       ],
     };
@@ -330,11 +330,12 @@ export function parseSelectionRecord(text) {
 
 // A record's scope stands only on a decision the owner made: the ledger's last row for the id (.planning/DECISIONS.jsonl)
 // is an active decision whose source starts with "owner" or the project's owner title (owner-chat, "<title>-answer", "<title> <date>").
-// Any other source, a ruling included, is refused; so is a decision whose answer does not name the record (repo-relative).
+// Any other source, a ruling included, is refused; so is a decision whose answer does not name the record (repo-relative)
+// as a whole path ("x/rec.txt" is not named by "ax/rec.txt" or "x/rec.txt.bak").
 export function ownerDecision(rows, id, record, title = 'owner') {
   const row = rows.findLast((r) => isPlainObject(r) && r.id === id);
   const owner = row?.kind === 'decision' && row.status === 'active' && new RegExp(`^(?:owner|${escapeRe(title)})(?:$|[-:\\s])`, 'i').test(String(row.source));
-  const names = typeof record === 'string' && record !== '' && String(row?.answer).includes(record);
+  const names = typeof record === 'string' && record !== '' && new RegExp(`(?<![\\w./-])${escapeRe(record)}(?![\\w./-])`).test(String(row?.answer));
   return owner && names ? done(id) : fail(`scope decision ${id} is not an active owner decision in the ledger naming ${record}`);
 }
 
@@ -348,34 +349,40 @@ function scopeFiles(scope, candidates) {
 }
 
 // What runs: the selection (or the candidates a scope names instead) plus the review's additions, never every candidate
-// by default (the whole suite is the UI command run by hand). full: true means no bucket_files could widen a harness or
-// unmapped path: an error, not a run. A scope may also name candidates the diff did not select. dropped: the selected
+// (the whole suite runs only in the milestone gate). full: true (a harness or unmapped path with no bucket_files to widen
+// to) runs the selection as it is. An empty run runs nothing: the caller must not start a UI command with no spec
+// arguments, which would run every spec. A scope may also name candidates the diff did not select. dropped: the selected
 // specs a scope does not run.
 export function planRun({ selection, candidates, additions, scope = null }) {
-  if (selection.full) return fail(`selection is full: true (${selection.reason}); set bucket_files so the path widens to named buckets`);
   const unknown = additions.find((a) => !candidates.includes(a.file));
   if (unknown) return fail(`review addition ${JSON.stringify(unknown.file)} is not a known candidate`);
   const scoped = scopeFiles(scope, candidates);
   if (!scoped.ok) return scoped;
   const run = unique([...(scoped.value ?? selection.files), ...additions.map((a) => a.file)]);
-  if (run.length === 0) return fail('nothing to run: a UI command given no spec arguments would run every spec');
   const dropped = selection.files.filter((f) => !run.includes(f));
   return done({ run, notRun: candidates.filter((c) => !run.includes(c) && !dropped.includes(c)), dropped, args: run });
 }
 
-const PIN_KEYS = new Set(['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'overrides']);
-const withoutPins = (text) => {
+const parseManifest = (text) => {
   try {
     const parsed = JSON.parse(text);
-    return isPlainObject(parsed) ? JSON.stringify(Object.entries(parsed).filter(([k]) => !PIN_KEYS.has(k))) : null;
+    return isPlainObject(parsed) ? parsed : null;
   } catch { return null; }
 };
+const devOf = (m) => (isPlainObject(m.devDependencies) ? m.devDependencies : {});
+const withoutDev = (m) => JSON.stringify(Object.entries(m).filter(([k]) => k !== 'devDependencies'));
 
-// A package.json change confined to the dependency and override keys is no harness change: no spec imports it.
-export function pinOnlyManifest(before, after) {
-  const [a, b] = [withoutPins(before), withoutPins(after)];
-  return a !== null && a === b;
+// A package.json change confined to devDependencies is no harness change, unless a changed package is one a candidate
+// imports (imported: package names, such as the UI driver); dependencies and overrides ship in the served app.
+export function pinOnlyManifest(before, after, imported = new Set()) {
+  const [a, b] = [parseManifest(before), parseManifest(after)];
+  if (a === null || b === null || withoutDev(a) !== withoutDev(b)) return false;
+  const [da, db] = [devOf(a), devOf(b)];
+  return !unique([...Object.keys(da), ...Object.keys(db)]).some((n) => da[n] !== db[n] && imported.has(n));
 }
+
+// The package a bare import specifier names ("@scope/pkg/sub" -> "@scope/pkg", "pkg/sub" -> "pkg").
+const packageOf = (s) => s.split('/').slice(0, s.startsWith('@') ? 2 : 1).join('/');
 
 // A large repository lists more than Node's 1 MiB spawnSync default (ENOBUFS would fail every run closed).
 const GIT_MAX_BUFFER = 256 * 1024 * 1024;
@@ -417,10 +424,11 @@ function readGraph(cwd, all, config) {
   return { texts, sql, deps: importGraph(texts, new Set(all), config.derive.aliases) };
 }
 
-const pinOnlyAt = (cwd, base) => {
+const importedBy = (cwd, files) => new Set(files.flatMap((f) => [...(readText(cwd, f) ?? '').matchAll(IMPORT_RE)].map((m) => packageOf(m[1]))));
+const pinOnlyAt = (cwd, base, candidates) => {
   const before = gitRaw(['show', `${base}:package.json`], cwd);
   const after = readText(cwd, 'package.json');
-  return before.ok && after !== null && pinOnlyManifest(before.value, after);
+  return before.ok && after !== null && pinOnlyManifest(before.value, after, importedBy(cwd, candidates));
 };
 
 // Edge: git, the config file and (with derive) the graphed sources are read here. The value is { selection, candidates }.
@@ -447,7 +455,7 @@ export function runAffected(key, base) {
   const candidates = unique(all.filter((f) => config.value.filePattern.test(f)));
   const always = checkAlwaysRun(config.value.always, new Set(candidates));
   if (!always.ok) return always;
-  const changed = [...diff.value, ...untracked.value].filter((f) => f !== 'package.json' || !pinOnlyAt(cwd, mergeBase.value.trim()));
+  const changed = [...diff.value, ...untracked.value].filter((f) => f !== 'package.json' || !pinOnlyAt(cwd, mergeBase.value.trim(), candidates));
   const selection = selectAffected({ changed, all, config: config.value, graph: readGraph(cwd, all, config.value) });
   return selection.ok ? done({ selection: selection.value, candidates }) : selection;
 }

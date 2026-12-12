@@ -1,10 +1,11 @@
-// Runs the UI specs a reviewed selection names: the stack.affected.specs selector over the record's base, plus the review's
-// additions; no run-every-spec outcome (a harness or unmapped path widens to the named buckets; the whole suite is the UI
-// command run by hand). Prints what runs and what does not, then the command.
+// Runs the UI specs a reviewed selection names (the phase-end run of .claude/rules/pre-pr-gates.md item 2): the
+// stack.affected.specs selector over the record's base, plus the review's additions; never every spec (the whole suite is
+// the milestone gate's UI run). Prints what runs and what does not, then the command; with nothing selected, no command.
 // Usage: node scripts/run-selected-specs.mjs <record> -- <ui command> [args...]
 //   record: the review record (scripts/lib/affected.mjs parseSelectionRecord); the spec paths are appended to the command.
 //   A record's scope line needs an active owner decision in .planning/DECISIONS.jsonl (at the git top level) naming the record.
-// Exit: the command's exit code; 2 for a usage, record, ledger, scope, selector or review-addition error (nothing runs).
+// Exit: the command's exit code; 0 when nothing is selected (no command starts: a UI command given no spec arguments
+// runs every spec); 2 for a usage, record, ledger, scope, selector or review-addition error (nothing runs).
 // style-gate:edge process entry point: reads the record, spawns the UI command and sets the exit code
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -82,6 +83,8 @@ const planned = plan(process.argv);
 if (!planned.ok) {
   process.stderr.write(`run-selected-specs: ${planned.error}\n`);
   process.exitCode = 2;
+} else if (planned.value.args.length === 0) {
+  process.stdout.write(`${report(planned.value)}\nno spec selected: the UI command is not started\n`);
 } else {
   process.stdout.write(`${report(planned.value)}\n`);
   const [cmd, ...args] = planned.value.command;
