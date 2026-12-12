@@ -10,7 +10,8 @@ const bare = (name) => name.slice(name.lastIndexOf('.') + 1);
 
 const STRING = /(["'])(?:\\.|(?!\1)[^\\\n])*\1/y;
 const REGEX = /\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/y;
-const before = (text, i) => text.slice(Math.max(0, i - 200), i).trimEnd().slice(-1);
+const BEFORE_REGEX = /(?:^|[(,=:[!&|?{};]|=>|(?<![\w$.])(?:return|typeof|case|in|of|void|delete|throw|new|yield|await|else|do))$/;
+const regexAllowed = (text, i) => BEFORE_REGEX.test(text.slice(Math.max(0, i - 200), i).trimEnd());
 
 // The index just past the template starting at `i`, or `i` when it is unterminated: a ${} expression may hold any literal,
 // a backtick included, so it is walked by pastExpr rather than matched by a regex.
@@ -46,7 +47,7 @@ function pastLiteral(text, i) {
   if (pair === '//') return text.indexOf('\n', i) < 0 ? text.length : text.indexOf('\n', i);
   if (pair === '/*') return text.indexOf('*/', i + 2) < 0 ? text.length : text.indexOf('*/', i + 2) + 2;
   if (text[i] === '`') return pastTemplate(text, i);
-  const sticky = { '"': STRING, "'": STRING }[text[i]] ?? (text[i] === '/' && (before(text, i) === '' || '(,=:[!&|?{};'.includes(before(text, i))) ? REGEX : null);
+  const sticky = { '"': STRING, "'": STRING }[text[i]] ?? (text[i] === '/' && regexAllowed(text, i) ? REGEX : null);
   if (sticky === null) return i;
   sticky.lastIndex = i; // style-gate:ignore a module regex's own cursor, reset before every use
   const m = sticky.exec(text);
@@ -111,8 +112,37 @@ export function sqlNames(text, migrationTexts) {
   return sqlClosure(migrationTexts, unique([...loose.value.objects, ...writers]));
 }
 
+// Per run (keyed by the texts map): each file's identifier set and string-literal text, built once however many names ask.
+const indexes = new WeakMap();
+const wordSet = (text) => new Set((text.match(/\w+/g) ?? []).map((w) => w.toLowerCase()));
+const fileIndex = (texts, f, t) => {
+  const perFile = indexes.get(texts) ?? indexes.set(texts, new Map()).get(texts);
+  const hit = perFile.get(f);
+  if (hit?.text === t) return hit;
+  const entry = { text: t, raw: wordSet(t), literal: null, literalWords: null };
+  perFile.set(f, entry); // style-gate:ignore the per-run index's own map
+  return entry;
+};
+const literalOf = (entry) => {
+  if (entry.literal === null) {
+    entry.literal = stringText(entry.text); // style-gate:ignore lazy memo of the entry
+    entry.literalWords = wordSet(entry.literal); // style-gate:ignore same
+  }
+  return entry;
+};
+
 // The graphed files (other than the migration) mentioning the object: a candidate or helper anywhere, a source in a string.
+// A \w-only name is one lookup in the file's identifier set; any other name falls back to the boundary regex on the same text.
 export function mentionsOf({ texts, name, self, skip, isCandidate, isMigration }) {
-  const re = new RegExp(`(?<!\\w)${escapeRe(bare(name))}(?!\\w)`, 'i');
-  return [...texts].filter(([f, t]) => f !== self && !skip(f) && !isMigration(f) && re.test(isCandidate(f) ? t : stringText(t))).map(([f]) => f);
+  const word = bare(name);
+  const plain = /^\w+$/.test(word);
+  const re = plain ? null : new RegExp(`(?<!\\w)${escapeRe(word)}(?!\\w)`, 'i');
+  const key = word.toLowerCase();
+  const hits = (f, t) => {
+    const entry = fileIndex(texts, f, t);
+    if (isCandidate(f)) return plain ? entry.raw.has(key) : re.test(entry.text);
+    const lit = literalOf(entry);
+    return plain ? lit.literalWords.has(key) : re.test(lit.literal);
+  };
+  return [...texts].filter(([f, t]) => f !== self && !skip(f) && !isMigration(f) && hits(f, t)).map(([f]) => f);
 }

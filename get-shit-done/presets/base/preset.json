@@ -641,6 +641,13 @@
       "guarded": false
     },
     {
+      "src": "scripts/lib/sql-comments.mjs",
+      "dest": "scripts/lib/sql-comments.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
       "src": "scripts/lib/http-edge.mjs",
       "dest": "scripts/lib/http-edge.mjs",
       "kind": "whole",

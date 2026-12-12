@@ -3,22 +3,23 @@
 // naming one, and the tables a trigger function fires on with the writers of those tables. A body that cannot be read is an
 // error value: the caller widens, with the reason.
 import { sqlWriters } from './adapters/sql.mjs';
+import { withoutSqlComments } from './sql-comments.mjs';
 import { done, fail, unique } from './result.mjs';
 
 const NAME = '(?:"?\\w+"?\\.)?"?(\\w+)"?';
 const FUNCTION_RE = new RegExp(`create(?: or replace)? (?:function|procedure)\\s+${NAME}((?:(?!;)[\\s\\S])*?)(?:\\$(\\w*)\\$([\\s\\S]*?)\\$\\3\\$|\\bas\\s+'((?:[^']|'')*)')`, 'gi');
 const FUNCTION_START_RE = /\bcreate(?: or replace)? (?:function|procedure)\s+(?:"?\w+"?\.)?"?(\w+)/i;
 const BLANK_RE = /\$(\w*)\$[\s\S]*?\$\1\$|'(?:[^']|'')*'/g;
-const COMMENT_RE = /--[^\n]*|\/\*[\s\S]*?\*\//g;
 const TRIGGER_RE = new RegExp(`^create(?: or replace)?(?: constraint)? trigger "?\\w+"? .*? \\bon ${NAME} .*? execute (?:function|procedure) ${NAME}`, 'i');
 const POLICY_RE = new RegExp(`^create policy ("[^"]+"|\\w+) on ${NAME}`, 'i');
 const VIEW_RE = new RegExp(`^create(?: or replace)?(?: materialized)? view ${NAME}`, 'i');
 const tokens = (text) => new Set(text.toLowerCase().match(/[a-z_][a-z0-9_$]*/g) ?? []);
 
 // The definitions of one migration text, or an error value naming a function whose body is unreadable.
-function definitionsOf(text) {
+function definitionsOf(raw) {
+  const text = withoutSqlComments(raw);
   const functions = [...text.matchAll(FUNCTION_RE)].map((m) => ({ kind: 'function', name: m[1].toLowerCase(), tokens: tokens(m[4] ?? m[5] ?? '') }));
-  const rest = text.replace(FUNCTION_RE, ' ').replace(COMMENT_RE, ' ');
+  const rest = text.replace(FUNCTION_RE, ' ');
   const stray = FUNCTION_START_RE.exec(rest.replace(BLANK_RE, ' ').replace(/\$(\w*)\$/g, ' '));
   if (stray) return fail(`the body of function ${stray[1]} is unreadable (no dollar-quoted or quoted body)`);
   const statements = rest.replace(BLANK_RE, ' ').split(';').map((s) => s.replace(/\s+/g, ' ').trim());

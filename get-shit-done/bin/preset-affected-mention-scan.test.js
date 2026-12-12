@@ -77,6 +77,14 @@ describe('the scan walks literals and comments as the brace scan does', () => {
   same('a block comment line starting with the word type', `/*\ntype of thing is here\n*/\n${MENTION}\n`);
   same('a block comment line starting with the word interface', `/*\ninterface notes for later;\n*/\n${MENTION}\n`);
   same('an apostrophe in a comment before the name', `// it's here\n${MENTION}\n`);
+  same('a regex holding // after return', `export const a = (u) => { return /\\/\\//.test(u) ? "wallet_ledger" : ""; };\n`);
+  same('a regex holding // after =>', `export const a = (u) => /^https?:\\/\\//.test(u) && "wallet_ledger";\n`);
+  same('a regex holding a quote after return', `export const a = (u) => { return /"/.test(u) ? "wallet_ledger" : ""; };\n`);
+  same('a regex holding a quote after =>', `export const a = (u) => /'/.test(u) && "wallet_ledger";\n`);
+  for (const kw of ['typeof', 'case', 'in', 'of', 'void', 'delete', 'throw', 'new', 'yield', 'await', 'else', 'do']) {
+    same(`a regex holding // after ${kw}`, `${kw} /\\/\\//; ${MENTION}\n`);
+  }
+  same('a division is no regex: a name after a/b stays', `const r = (a) / 2; const s = a / b; ${MENTION}\n`);
 
   test('control: a name only inside a comment is not a mention', () => {
     const r = run('// "wallet_ledger"\nexport const z = 1;\n');

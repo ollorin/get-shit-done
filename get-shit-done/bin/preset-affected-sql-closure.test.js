@@ -117,3 +117,42 @@ describe('mention scan of long and multi-line literals (H2)', () => {
     assert.deepStrictEqual([r.full, r.files], [false, ['tests/a.test.ts', 'tests/b.test.ts', 'tests/direct.test.ts']]);
   });
 });
+
+describe('comments are not definitions or part of one (H1)', () => {
+  afterEach(cleanup);
+  const stmt = (name, body) => `create or replace function public.${name}() returns int language sql as $$ ${body} $$;\n`;
+  const change = (dir) => { write(dir, 'migrations/002.sql', fn('inner_fn', 'select 2')); return selected(dir); };
+
+  test('a ; in a comment between the header and AS $$ leaves the body readable, so the closure narrows', () => {
+    const header = 'create or replace function public.outer_fn() returns int language sql security definer\n  -- catalog/operator; kept apart\n  as $$ select inner_fn() $$;\n';
+    const dir = repo(CFG, { 'migrations/001.sql': fn('inner_fn', 'select 1') + header, ...mention('inner_fn', 'outer_fn', 'idle') });
+    const r = change(dir);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual([r.full, r.files], [false, ['tests/inner_fn.test.ts', 'tests/outer_fn.test.ts']]);
+  });
+
+  test('a comment reading CREATE FUNCTION x( defines nothing and swallows nothing', () => {
+    const text = fn('inner_fn', 'select 1') + '-- CREATE FUNCTION grants PUBLIC EXECUTE to nobody\n' + stmt('outer_fn', 'select inner_fn()') + '/* create function ghost() returns int language sql as $$ select inner_fn() $$; */\n';
+    const dir = repo(CFG, { 'migrations/001.sql': text, ...mention('inner_fn', 'outer_fn', 'ghost', 'grants') });
+    const r = change(dir);
+    assert.deepStrictEqual([r.full, r.files], [false, ['tests/inner_fn.test.ts', 'tests/outer_fn.test.ts']]);
+  });
+
+  test('a nested block comment ends at its own closing mark', () => {
+    const text = fn('inner_fn', 'select 1') + '/* outer /* inner */ create function ghost() returns int language sql as $$ select inner_fn() $$; */\n' + stmt('outer_fn', 'select inner_fn()');
+    const dir = repo(CFG, { 'migrations/001.sql': text, ...mention('inner_fn', 'outer_fn', 'ghost') });
+    assert.deepStrictEqual(change(dir).files, ['tests/inner_fn.test.ts', 'tests/outer_fn.test.ts']);
+  });
+
+  test("-- and /* inside a string literal are no comment: the statement after them on the line is kept", () => {
+    const text = fn('inner_fn', 'select 1') + 'create table public.t (x int);\ninsert into public.t values (\'--\'); insert into public.t values (\'/*\'); create policy p on public.t using (inner_fn() > 0);\nselect 1 /* end */;\n';
+    const dir = repo(CFG, { 'migrations/001.sql': text, ...mention('inner_fn', 't', 'idle') });
+    assert.deepStrictEqual(change(dir).files, ['tests/inner_fn.test.ts', 'tests/t.test.ts']);
+  });
+
+  test('-- and /* inside a dollar-quoted body are body text: the function after it is still defined and its caller is found', () => {
+    const text = fn('inner_fn', 'select 1') + stmt('mid_fn', 'select inner_fn() /* open') + stmt('low_fn', 'select mid_fn() -- tail') + stmt('outer_fn', 'select low_fn()');
+    const dir = repo(CFG, { 'migrations/001.sql': text, ...mention('inner_fn', 'mid_fn', 'low_fn', 'outer_fn', 'idle') });
+    assert.deepStrictEqual(change(dir).files, ['tests/inner_fn.test.ts', 'tests/low_fn.test.ts', 'tests/mid_fn.test.ts', 'tests/outer_fn.test.ts']);
+  });
+});
