@@ -1,15 +1,16 @@
 // Entry of scripts/affected-specs.mjs and scripts/affected-tests.mjs: prints the selection as one JSON line.
 // Usage: <script> <base-ref> [<record>]   (base-ref required: diffs merge-base(base-ref, HEAD) to the working tree)
 //   record: the review record (review-record.mjs; its keep lines serve a budget). With a record, <record>.<key>.selection.json is
-//   written once the selector has run (saved-record.mjs), refused by the budget or not. Without a record a budget configured
+//   written once the selector has run (a stale one is removed first, so a refused or failed run leaves none) (saved-record.mjs), refused by the budget or not. Without a record a budget configured
 //   in the selector config still applies, with no keep lines. No budget key: no check.
+// The printed files are the run: the selection plus the record's add: lines.
 // Exit: 0 selected (and within the budget), 2 config, base, git, record or budget failure.
 // style-gate:edge process entry point: reads the record, writes the saved record and the output
 import fs from 'node:fs';
 import { checkBudget, budgetedRun } from './budget.mjs';
 import { runAffected } from './affected.mjs';
 import { parseSelectionRecord, planRun } from './review-record.mjs';
-import { saveRecord } from './saved-record.mjs';
+import { clearRecord, recordPaths, saveRecord } from './saved-record.mjs';
 import { done, fail } from './result.mjs';
 
 function readRecord(file, base) {
@@ -18,9 +19,11 @@ function readRecord(file, base) {
 }
 
 function plan(key, argv) {
+  const cleared = argv[3] === undefined ? done(null) : clearRecord(`${argv[3]}.${key}.selection.json`);
+  if (!cleared.ok) return cleared;
   const record = readRecord(argv[3], argv[2]);
   if (!record.ok) return record;
-  const affected = runAffected(key, argv[2]);
+  const affected = runAffected(key, argv[2], argv[3] === undefined ? [] : recordPaths(argv[3]));
   if (!affected.ok) return affected;
   const { selection, candidates, changed, budget, head, digest } = affected.value;
   const run = planRun({ selection, candidates, additions: record.value.additions, scope: null });
@@ -37,6 +40,6 @@ export function main(key, argv) {
     process.stderr.write(`affected-${key}: ${refusal.error}\n`);
     return 2;
   }
-  process.stdout.write(`${JSON.stringify(planned.value.selection)}\n`);
+  process.stdout.write(`${JSON.stringify({ ...planned.value.selection, files: planned.value.run })}\n`);
   return 0;
 }

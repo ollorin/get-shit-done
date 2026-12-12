@@ -146,4 +146,49 @@ describe('affected-tests budget, record, groups and smoke', () => {
     assert.strictEqual(r.status, 0, r.stderr);
     assert.deepStrictEqual(JSON.parse(r.stdout).files, ['tests/scan.test.ts']);
   });
+
+  test('an add: line of the record is printed with the selection, the same files the budget counts', () => {
+    const dir = repo({ ...NO_BUCKETS, groups: GROUPS, budget: { max_files: 10, max_percent: 100 } });
+    write(dir, 'src/u/y.ts', 'n');
+    record(dir, 'base: HEAD\nreview: add\nadd: tests/wallet/w.test.ts # the wallet flow\n');
+    const r = tests(dir, '.git/rec.txt');
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(JSON.parse(r.stdout).files, saved(dir).run);
+    assert.ok(JSON.parse(r.stdout).files.includes('tests/wallet/w.test.ts'), r.stdout);
+  });
+
+  test('a record kept in the working tree, and the saved record beside it, are never changed paths of the diff', () => {
+    const dir = repo({ ...NO_BUCKETS, groups: GROUPS });
+    write(dir, 'src/u/y.ts', 'n');
+    write(dir, 'cap/rec.txt', 'base: HEAD\nreview: ok\n');
+    const first = tests(dir, 'cap/rec.txt');
+    const again = tests(dir, 'cap/rec.txt');
+    for (const r of [first, again]) {
+      assert.strictEqual(r.status, 0, r.stderr);
+      assert.deepStrictEqual([JSON.parse(r.stdout).full, JSON.parse(r.stdout).files], [false, ['tests/misc/u.test.ts', 'tests/scan.test.ts']]);
+    }
+    const ui = node(dir, 'run-selected-specs.mjs', 'cap/rec.txt', '--', 'node', '-e', '0');
+    assert.strictEqual(ui.status, 0, ui.stderr);
+    assert.deepStrictEqual(JSON.parse(tests(dir, 'cap/rec.txt').stdout).full, false);
+  });
+
+  test('a refused or failed run leaves no saved record of an earlier run, and a symlink at its place is replaced, never followed', () => {
+    const dir = repo({ ...NO_BUCKETS, groups: GROUPS, smoke: ['wallet'] });
+    write(dir, 'src/u/y.ts', 'n');
+    record(dir, 'base: HEAD\nreview: ok\n');
+    assert.strictEqual(tests(dir, '.git/rec.txt').status, 0);
+    const savedFile = path.join(dir, '.git/rec.txt.tests.selection.json');
+    assert.ok(fs.existsSync(savedFile));
+    record(dir, 'base: HEAD\n');
+    assert.strictEqual(tests(dir, '.git/rec.txt').status, 2);
+    assert.strictEqual(fs.existsSync(savedFile), false, 'the stale record is gone');
+    const victim = path.join(dir, '.git/victim.txt');
+    fs.writeFileSync(victim, 'keep');
+    fs.symlinkSync(victim, savedFile);
+    record(dir, 'base: HEAD\nreview: ok\n');
+    assert.strictEqual(tests(dir, '.git/rec.txt').status, 0);
+    assert.strictEqual(fs.readFileSync(victim, 'utf8'), 'keep');
+    assert.strictEqual(fs.lstatSync(savedFile).isSymbolicLink(), false);
+    assert.strictEqual(saved(dir).budget.added, 2);
+  });
 });

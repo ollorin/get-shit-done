@@ -439,7 +439,8 @@ const canonical = (v) => (Array.isArray(v) ? v.map(canonical) : v !== null && ty
   ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])])) : v);
 export const configDigest = (raw) => createHash('sha256').update(JSON.stringify(canonical(raw))).digest('hex');
 
-export function runAffected(key, base) {
+// own: record files of this run (relative to the working directory) that are never changed paths.
+export function runAffected(key, base, own = []) {
   if (typeof base !== 'string' || base === '') return fail('a base ref argument is required');
   const top = gitRaw(['rev-parse', '--show-toplevel']);
   if (!top.ok) return top;
@@ -466,7 +467,8 @@ export function runAffected(key, base) {
     const manifest = manifests.find((m) => m.match.test(f));
     return !manifest || !pinOnlyAt(cwd, mergeBase.value.trim(), candidates, manifest, f);
   };
-  const changed = [...diff.value, ...untracked.value].filter(harnessChange);
+  const ownPaths = new Set(own.map((p) => path.relative(cwd, path.resolve(p)).split(path.sep).join('/')));
+  const changed = [...diff.value, ...untracked.value].filter((f) => !ownPaths.has(f)).filter(harnessChange);
   const selection = selectAffected({ changed, all, config: config.value, graph: readGraph(cwd, all, config.value) });
   const head = gitRaw(['rev-parse', 'HEAD'], cwd);
   return selection.ok ? done({ selection: selection.value, candidates, changed, budget: config.value.budget, digest: configDigest(raw.value), head: head.ok ? head.value.trim() : null }) : selection;

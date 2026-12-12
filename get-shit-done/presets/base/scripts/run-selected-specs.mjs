@@ -6,7 +6,7 @@
 //   A record's scope line needs an active owner decision in .planning/DECISIONS.jsonl (at the git top level) naming the record.
 //   With a budget in the selector config, a run above it needs "keep:" lines or an owner scope (lib/budget.mjs).
 //   <record>.selection.json is written beside the record once the selector has run (a usage, record, ledger, scope or
-//   selector error writes nothing), refused by the budget or not: what the selector chose, why per changed path, hub and
+//   selector error writes nothing and removes a record of an earlier run), refused by the budget or not: what the selector chose, why per changed path, hub and
 //   cuts (the candidates a cap dropped, with the cap) and budget outcome, the HEAD sha and a sha256 of the selector config. The phase keeps it.
 // Exit: the command's exit code; 0 when nothing is selected (no command starts: a UI command given no spec arguments
 // runs every spec); 2 for a usage, record, ledger, scope, selector, review-addition or budget error (nothing runs).
@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { budgetedRun, checkBudget } from './lib/budget.mjs';
-import { saveRecord as saveSelection } from './lib/saved-record.mjs';
+import { clearRecord, recordPaths, saveRecord as saveSelection } from './lib/saved-record.mjs';
 import { ownerDecision, parseSelectionRecord, planRun, runAffected } from './lib/affected.mjs';
 
 const fail = (error) => ({ ok: false, error });
@@ -56,13 +56,15 @@ const checkScope = (scope, file) => {
 function plan(argv) {
   const [file, sep, ...command] = argv.slice(2);
   if (!file || sep !== '--' || command.length === 0) return fail('usage: run-selected-specs.mjs <record> -- <ui command> [args...]');
+  const cleared = clearRecord(`${file}.selection.json`);
+  if (!cleared.ok) return cleared;
   const text = readRecord(file);
   if (!text.ok) return text;
   const record = parseSelectionRecord(text.value);
   if (!record.ok) return record;
   const decided = checkScope(record.value.scope, file);
   if (!decided.ok) return decided;
-  const affected = runAffected('specs', record.value.base);
+  const affected = runAffected('specs', record.value.base, recordPaths(file));
   if (!affected.ok) return affected;
   const { selection, candidates, changed, budget, head, digest } = affected.value;
   const run = planRun({ selection, candidates, additions: record.value.additions, scope: record.value.scope });
