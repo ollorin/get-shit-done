@@ -3,6 +3,7 @@
 // key, the functions of any migration that write the table. A name matches a test anywhere; a production file only inside
 // a string literal outside a type or interface declaration (a generated types file names every object as a key).
 import { sqlObjectsLoose, sqlWriters } from './adapters/sql.mjs';
+import { sqlClosure } from './sql-closure.mjs';
 import { done, escapeRe, unique } from './result.mjs';
 
 const bare = (name) => name.slice(name.lastIndexOf('.') + 1);
@@ -53,14 +54,16 @@ export function withoutTypeDecls(text) {
   return cuts.reduceRight((acc, [a, b]) => acc.slice(0, a) + '\n' + acc.slice(b), text);
 }
 
-export const stringText = (text) => [...withoutTypeDecls(text).matchAll(/(['"`])((?:\\.|(?!\1)[^\\\n]){1,200})\1/g)].map((m) => m[2]).join('\n');
+// A quoted string is one line; a template may span lines; no length cap (a longer literal only adds matches).
+const LITERAL_RE = /(['"])((?:\\.|(?!\1)[^\\\n])*)\1|`((?:\\[\s\S]|[^`\\])*)`/g;
+export const stringText = (text) => [...withoutTypeDecls(text).matchAll(LITERAL_RE)].map((m) => m[2] ?? m[3]).join('\n');
 
 // The names a changed migration reaches: result value { names, ... } or an error value (widen: an unplaced or wide statement).
 export function sqlNames(text, migrationTexts) {
   const loose = sqlObjectsLoose(text);
   if (!loose.ok) return loose;
   const writers = sqlWriters(migrationTexts, loose.value.writes);
-  return done(unique([...loose.value.objects, ...writers]));
+  return sqlClosure(migrationTexts, unique([...loose.value.objects, ...writers]));
 }
 
 // The graphed files (other than the migration) mentioning the object: a candidate or helper anywhere, a source in a string.

@@ -115,6 +115,18 @@ describe('sql edge kind', () => {
     assert.deepStrictEqual([r.status, r.full], [0, true]);
     assert.match(r.reason, /migrations\/003\.sql/);
   });
+  test('a grant on a schema beside a placeable statement is still wide (the wide-statement rule, not the object pattern, decides)', () => {
+    const dir = repo(cfg(), FILES);
+    write(dir, 'migrations/003.sql', 'create or replace function apply_bonus() returns void as $f$ begin null; end $f$ language plpgsql;\nrevoke usage on schema public from reader;');
+    const r = selected(dir);
+    assert.deepStrictEqual([r.status, r.full], [0, true]);
+    assert.match(r.reason, /unmapped path migrations\/003\.sql/);
+  });
+  test('under the integration kind a helper (test_support) naming a changed object selects the tests importing it', () => {
+    const dir = repo(cfg(), { ...FILES, 'tests/helpers/db.ts': 'export const seed = () => rpc("apply_bonus");', 'tests/uses-helper.test.ts': 'import { seed } from "./helpers/db.ts";' });
+    write(dir, 'migrations/003.sql', 'create or replace function apply_bonus() returns void as $f$ begin null; end $f$ language plpgsql;');
+    assert.deepStrictEqual(selected(dir).files, ['tests/bonus.test.ts', 'tests/handler.test.ts', 'tests/uses-helper.test.ts']);
+  });
 });
 
 describe('integration kind: no hub, depth or test_support cap', () => {

@@ -76,4 +76,13 @@ describe('cost rule', () => {
       assert.strictEqual(select(repo({ ...BASE, cost }, FILES)).status, 2, JSON.stringify(cost));
     }
   });
+  test('an estimate equal to the full run is the whole suite; one second under stays partial', () => {
+    const at = repo({ ...BASE, cost: { ...BASE.cost, full_run_seconds: 20 } }, FILES);
+    write(at, 'src/a.ts', 'export const a = 1;');
+    const r = selected(at);
+    assert.deepStrictEqual([r.full, r.wholeSuite, r.cost], [true, true, { estimated: 20, limit: 20 }]);
+    const under = repo({ ...BASE, cost: { ...BASE.cost, full_run_seconds: 21 } }, FILES);
+    write(under, 'src/a.ts', 'export const a = 1;');
+    assert.deepStrictEqual([selected(under).full, selected(under).files], [false, ['tests/fast/f1.test.ts', 'tests/fast/f2.test.ts']]);
+  });
 });

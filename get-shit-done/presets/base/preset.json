@@ -634,6 +634,20 @@
       "guarded": false
     },
     {
+      "src": "scripts/lib/sql-closure.mjs",
+      "dest": "scripts/lib/sql-closure.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
+      "src": "scripts/lib/http-edge.mjs",
+      "dest": "scripts/lib/http-edge.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
       "src": "scripts/lib/groups.mjs",
       "dest": "scripts/lib/groups.mjs",
       "kind": "whole",

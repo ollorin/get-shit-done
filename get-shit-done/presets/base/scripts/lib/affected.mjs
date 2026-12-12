@@ -43,7 +43,8 @@
 //                 file naming an object selects as if it had changed, and every object adds the buckets of the first
 //                 objects entry matching it (none: every bucket_files bucket); an unparsed statement widens to every bucket
 //   kind          optional "unit" (default) or "integration": no hub, depth or test_support cap, and a full selection is every candidate
-//   derive.edge_kinds.endpoint, .path, .sql, .http   test-side edges (edge-kinds.mjs, sql-edge.mjs)
+//   derive.edge_kinds.endpoint, .path, .sql, .http   test-side edges (edge-kinds.mjs, sql-edge.mjs, sql-closure.mjs, http-edge.mjs); under integration test_support
+//                 stays a helper of the test side and of the mention scan (it only loses the direct-importers cap)
 //   always_run    entries may be { when: [globs], when_group: [names], files: [globs] }: added when a changed path or a selected group matches
 //   cost          optional { full_run_seconds, default_file_seconds, files, groups }: an estimate at or above the full run is the whole suite (cost.mjs)
 //   a deleted, renamed, unreadable or invalid test or test_support file widens to its group or bucket, else the whole suite (missing.mjs)
@@ -146,6 +147,7 @@ const callersOf = (texts, object, self, isSupport) => {
 // Places one changed path: the candidates it selects, the buckets it names and why.
 function placer({ config, known, graph, derived, everyBucket, ignored }) {
   const isSupport = (f) => config.derive?.testSupport?.test(f) ?? false;
+  const skipSupport = (f) => !config.integration && isSupport(f);
   const mappedFor = (p) => config.map.flatMap((m) => {
     const match = m.re.exec(p);
     return match ? m.files.map((t) => expand(t, match)).filter((f) => known.has(f)) : [];
@@ -167,10 +169,12 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
     const sideEdges = { endpoint: derived.endpointSpecs(reach), path: derived.pathSpecs([p]) };
     const files = unique([...candidates, ...mapped.flatMap(mappedFor), ...routed, ...sideEdges.endpoint, ...sideEdges.path]);
     const hub = support || !config.derive || config.integration ? null : hubOf(p, { count: files.length, total: known.size }, config.derive);
-    if (hub) return placeHub(p, hub);
+    const sqlCalled = derived.httpWide(own);
+    const widen = sqlCalled.length === 0 ? {} : { widen: `${p} is called over http from SQL (${sqlCalled.join(', ')}): the tests of the calling functions are not traced` };
+    if (hub) return { ...placeHub(p, hub), ...widen };
     const cause = support ? 'test_support: direct importers only' : `max_depth ${config.derive?.maxDepth}`;
     const capped = support || (config.derive?.maxDepth ?? Infinity) < Infinity;
-    return { ...placeFlat(p, { support, mapped, candidates, routed, sideEdges, files }), cuts: capped ? cutBy(p, cause, files) : [] };
+    return { ...placeFlat(p, { support, mapped, candidates, routed, sideEdges, files }), ...widen, cuts: capped ? cutBy(p, cause, files) : [] };
   };
   const placeFlat = (p, { support, mapped, candidates, routed, sideEdges = { endpoint: [], path: [] }, files }) => {
     const via = mapped.filter((q) => bucketsFor(q).length > 0);
@@ -210,7 +214,7 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
     const loose = config.derive.edges.sql;
     const objects = loose ? sqlNames(graph.sql?.get(p), graph.sql) : sqlObjects(graph.sql?.get(p));
     if (!objects.ok) return { path: p, files: [], buckets: everyBucket, why: [`${p}: ${objects.error}; every named bucket`], paths: [], hubs: [], cuts: [] };
-    const callers = objects.value.map((o) => ({ o, files: loose ? mentionsOf({ texts: graph.texts, name: o, self: p, skip: isSupport, isCandidate: (f) => known.has(f) || isSupport(f), isMigration: (f) => migrations.match.test(f) }) : callersOf(graph.texts, o, p, isSupport) }));
+    const callers = objects.value.map((o) => ({ o, files: loose ? mentionsOf({ texts: graph.texts, name: o, self: p, skip: skipSupport, isCandidate: (f) => known.has(f) || isSupport(f), isMigration: (f) => migrations.match.test(f) }) : callersOf(graph.texts, o, p, skipSupport) }));
     const readers = derived.pathSpecs([p]).filter((f) => known.has(f));
     const fromCallers = [...unique(callers.flatMap((c) => c.files)).map(placeReach), ...readers.map(placeReach)];
     const ruleFor = (o) => rules.find((r) => r.re.test(o))?.buckets ?? everyBucket;
@@ -265,9 +269,10 @@ export function selectAffected({ changed, all, config, graph = null, missing = [
   const isSource = (p) => !ignored(p) && !config.filePattern.test(p) && !typesOnly(p);
   const fallbackHit = placed.find((x) => harness(x.path));
   const unmapped = placed.find((x) => isSource(x.path) && x.files.length === 0 && x.buckets.length === 0);
-  const why = fallbackHit ? `fallback path ${fallbackHit.path}` : unmapped && `unmapped path ${unmapped.path}`;
+  const wideHit = placed.find((x) => x.widen !== undefined);
+  const why = fallbackHit ? `fallback path ${fallbackHit.path}` : wideHit ? wideHit.widen : unmapped && `unmapped path ${unmapped.path}`;
   const widened = why ? everyBucket : [];
-  const widenedBy = unique(placed.filter((x) => harness(x.path) || (isSource(x.path) && x.files.length === 0 && x.buckets.length === 0)).map((x) => x.path));
+  const widenedBy = unique(placed.filter((x) => x.widen !== undefined || harness(x.path) || (isSource(x.path) && x.files.length === 0 && x.buckets.length === 0)).map((x) => x.path));
   const gone = widenMissing({ missing, config, known });
   const buckets = unique([...placed.flatMap((x) => x.buckets), ...widened, ...gone.buckets]);
   const bucketFiles = config.bucketFiles ? [...known].filter((f) => buckets.some((b) => config.bucketFiles.get(b).test(f))) : [];

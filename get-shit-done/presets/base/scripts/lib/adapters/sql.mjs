@@ -12,7 +12,7 @@ const SQL_OBJECT_RE = new RegExp(`^(?:${[
   `create (?:unique )?index(?: concurrently)?(?: if not exists)?(?: ${ID})? on(?: only)?`,
   `(?:create(?: or replace)?(?: constraint)?|alter|drop) (?:trigger|policy)(?: if exists)? ${ID} (?:(?:before|after|instead of) .+? )?on`,
   'comment on (?:function|table|column|view|type)',
-  '(?:grant|revoke) .+? on(?: function| table)?',
+  '(?:grant|revoke) .+? on(?: function| table| sequence| procedure| routine| type| domain)?',
   'insert into', 'update(?: only)?', 'delete from',
 ].join('|')}) ("?\\w+"?)(?:\\.("?\\w+"?))?`, 'i');
 const unquote = (id) => id.replace(/"/g, '').toLowerCase();
@@ -40,10 +40,12 @@ export function sqlObjects(text) {
 // role, schema, a grant on all objects or on a schema) and any statement the pattern cannot place are an error value: the
 // caller widens. value: { objects: names (schema-qualified when written so), writes: tables whose writers a trigger or a
 // cascading foreign key reaches }.
-const SQL_WIDE_RE = /^(?:do\b|alter default privileges|(?:create|alter|drop) (?:extension|role|user|schema|publication|subscription|database|system)\b|(?:grant|revoke) .+ (?:on all .+ in schema|on schema|in schema)\b)/i;
+const SQL_WIDE_RE = /^(?:do\b|alter default privileges|(?:create|alter|drop) (?:extension|role|user|schema|publication|subscription|database|system)\b|(?:grant|revoke) .+ (?:on all .+ in schema|on schema|in schema|on (?:language|database|tablespace|foreign|large|parameter))\b)/i;
 const LOOSE_ALSO_RE = /\b(?:references|execute (?:function|procedure)|from|join) ("?\w+"?)(?:\.("?\w+"?))?/gi;
 const NOT_OBJECTS = new Set(['select', 'lateral', 'only', 'unnest', 'values', 'generate_series']);
-const TRIGGER_RE = /^(?:create(?: or replace)?(?: constraint)? trigger|alter trigger)\b/i;
+const TRIGGER_RE = /^(?:create(?: or replace)?(?: constraint)? trigger|alter trigger|drop trigger)\b/i;
+// A table whose rules change (a constraint, a policy, a drop): the writers of the table are reached.
+const TABLE_RULES_RE = /^(?:(?:alter|drop) table|(?:create|alter|drop) policy)\b/i;
 const CASCADE_RE = /\breferences ("?\w+"?)(?:\.("?\w+"?))?.*?\bon (?:delete|update) (?:cascade|set null|set default)/gi;
 const nameOf = (a, b) => (b === undefined ? unquote(a) : `${unquote(a)}.${unquote(b)}`);
 
@@ -56,8 +58,9 @@ export function sqlObjectsLoose(text) {
   const targets = placed.map(({ m }) => nameOf(m[1], m[2]));
   const also = placed.flatMap(({ s }) => [...s.matchAll(LOOSE_ALSO_RE)].map((a) => nameOf(a[1], a[2])).filter((n) => !NOT_OBJECTS.has(n)));
   const triggered = placed.filter(({ s }) => TRIGGER_RE.test(s)).map(({ m }) => unquote(m[2] ?? m[1]).split('.').pop());
+  const ruled = placed.filter(({ s }) => TABLE_RULES_RE.test(s)).map(({ m }) => unquote(m[2] ?? m[1]));
   const cascaded = placed.flatMap(({ s }) => [...s.matchAll(CASCADE_RE)].map((a) => unquote(a[2] ?? a[1])));
-  return done({ objects: unique([...targets, ...also]), writes: unique([...triggered, ...cascaded]) });
+  return done({ objects: unique([...targets, ...also]), writes: unique([...triggered, ...ruled, ...cascaded]) });
 }
 
 // The functions of the migration texts (Map or list of texts) whose dollar-quoted body writes one of the tables.
