@@ -1,0 +1,49 @@
+// The sql edge kind (derive.edge_kinds.sql): which tests and handlers a changed migration reaches by the bare names it touches.
+// A name is an object the migration creates or changes (schema-qualified or not) plus, for a trigger or a cascading foreign
+// key, the functions of any migration that write the table. A name matches a test anywhere; a production file only inside
+// a string literal outside a type or interface declaration (a generated types file names every object as a key).
+import { sqlObjectsLoose, sqlWriters } from './adapters/sql.mjs';
+import { done, escapeRe, unique } from './result.mjs';
+
+const bare = (name) => name.slice(name.lastIndexOf('.') + 1);
+
+// The end of the type or interface declaration starting at `from`, or -1 when none can be found (nothing is then stripped).
+function declEnd(text, from) {
+  const state = { depth: 0, alias: false }; // style-gate:ignore the scan's own local state
+  for (let i = from; i < text.length; i += 1) { // style-gate:ignore loop counter of a scan over a whole file
+    const ch = text[i];
+    if ('{(['.includes(ch)) state.depth += 1; // style-gate:ignore same
+    if ('})]'.includes(ch)) state.depth -= 1; // style-gate:ignore same
+    if (ch === '=' && state.depth === 0) state.alias = true; // style-gate:ignore same
+    const lineEnd = ch === '\n' && state.alias && !/[=|&,<(]\s*$/.test(text.slice(from, i)) && !/^\s*[|&]/.test(text.slice(i));
+    if (state.depth === 0 && (ch === ';' || (ch === '}' && !state.alias) || lineEnd)) return ch === '\n' ? i : i + 1;
+    if (state.depth < 0) return -1;
+  }
+  return -1;
+}
+
+export function withoutTypeDecls(text) {
+  const decl = /(?:^|\n)[ \t]*(?:export\s+)?(?:declare\s+)?(?:interface|type)\s+\w+/g;
+  const cuts = [];
+  for (const m of text.matchAll(decl)) {
+    const end = declEnd(text, m.index + m[0].length);
+    if (end > m.index && (cuts.length === 0 || m.index >= cuts[cuts.length - 1][1])) cuts.push([m.index, end]); // style-gate:ignore the function's own local list
+  }
+  return cuts.reduceRight((acc, [a, b]) => acc.slice(0, a) + '\n' + acc.slice(b), text);
+}
+
+export const stringText = (text) => [...withoutTypeDecls(text).matchAll(/(['"`])((?:\\.|(?!\1)[^\\\n]){1,200})\1/g)].map((m) => m[2]).join('\n');
+
+// The names a changed migration reaches: result value { names, ... } or an error value (widen: an unplaced or wide statement).
+export function sqlNames(text, migrationTexts) {
+  const loose = sqlObjectsLoose(text);
+  if (!loose.ok) return loose;
+  const writers = sqlWriters(migrationTexts, loose.value.writes);
+  return done(unique([...loose.value.objects, ...writers]));
+}
+
+// The graphed files (other than the migration) mentioning the object: a candidate or helper anywhere, a source in a string.
+export function mentionsOf({ texts, name, self, skip, isCandidate, isMigration }) {
+  const re = new RegExp(`(?<!\\w)${escapeRe(bare(name))}(?!\\w)`, 'i');
+  return [...texts].filter(([f, t]) => f !== self && !skip(f) && !isMigration(f) && re.test(isCandidate(f) ? t : stringText(t))).map(([f]) => f);
+}

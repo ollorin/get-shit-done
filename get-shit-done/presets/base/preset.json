@@ -599,6 +599,27 @@
       "guarded": false
     },
     {
+      "src": "scripts/lib/edge-kinds.mjs",
+      "dest": "scripts/lib/edge-kinds.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
+      "src": "scripts/lib/selector-config.mjs",
+      "dest": "scripts/lib/selector-config.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
+      "src": "scripts/lib/sql-edge.mjs",
+      "dest": "scripts/lib/sql-edge.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
       "src": "scripts/lib/groups.mjs",
       "dest": "scripts/lib/groups.mjs",
       "kind": "whole",

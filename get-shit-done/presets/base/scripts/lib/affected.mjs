@@ -48,124 +48,19 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { adapterIds, adaptersOf, DEFAULT_ADAPTERS } from './adapters/index.mjs';
+import { adaptersOf, DEFAULT_ADAPTERS } from './adapters/index.mjs';
 import { sqlObjects } from './adapters/sql.mjs';
 import { pinOnlyManifest, ts } from './adapters/ts.mjs';
-import { parseBudget } from './budget.mjs';
-import { expandAlways, isGlob, parseGroups, withGroups } from './groups.mjs';
-import { boundedReach, hubOf, parseAccountable, parseTiers } from './hubs.mjs';
-import { done, escapeRe, fail, isPlainObject, unique, unsafeAlways } from './result.mjs';
+import { edgeSelectors, NO_EDGES } from './edge-kinds.mjs';
+import { expandAlways, isGlob, withGroups } from './groups.mjs';
+import { boundedReach, closure, hubOf } from './hubs.mjs';
+import { done, escapeRe, fail, unique, unsafeAlways } from './result.mjs';
+import { parseSelectorConfig } from './selector-config.mjs';
+import { mentionsOf, sqlNames } from './sql-edge.mjs';
 
-export { pinOnlyManifest, sqlObjects };
+export { parseSelectorConfig, pinOnlyManifest, sqlObjects };
 export { ownerDecision, parseSelectionRecord, planRun } from './review-record.mjs';
 
-const isStrings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string');
-// A bucket name reaches a shell as --bucket=<name>: a positive rule, no separators or metacharacters.
-const BUCKET_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const isEntry = (m) => {
-  if (!m || typeof m.match !== 'string') return false;
-  const { files = [], buckets = [] } = m;
-  return isStrings(files) && isStrings(buckets) && files.length + buckets.length > 0;
-};
-
-function compile(source, what) {
-  if (typeof source !== 'string') return fail(`${what} must be a string`);
-  try { return done(new RegExp(source)); } catch { return fail(`${what} is not a valid regex`); }
-}
-
-function compileAll(sources, what) {
-  const results = sources.map((s, i) => compile(s, `${what}[${i}]`));
-  const bad = results.find((r) => !r.ok);
-  return bad ?? done(results.map((r) => r.value));
-}
-
-function parseBucketFiles(raw, key, map) {
-  if (raw === undefined) return done(null);
-  if (!isPlainObject(raw)) return fail(`${key}.bucket_files must be an object of bucket name to regex`);
-  const names = Object.keys(raw);
-  if (!names.every((n) => BUCKET_RE.test(n))) return fail(`${key}.bucket_files names must match ${BUCKET_RE.source}`);
-  const compiled = compileAll(names.map((n) => raw[n]), `${key}.bucket_files`);
-  if (!compiled.ok) return compiled;
-  const missing = map.flatMap((m) => m.buckets ?? []).find((b) => !Object.hasOwn(raw, b));
-  if (missing !== undefined) return fail(`${key}.map bucket ${missing} has no ${key}.bucket_files entry`);
-  return done(new Map(names.map((n, i) => [n, compiled.value[i]])));
-}
-
-function parseMigrations(raw, key, bucketFiles) {
-  if (raw === undefined) return done(null);
-  const what = `${key}.derive.migrations`;
-  const rawObjects = isPlainObject(raw) ? raw.objects ?? [] : null;
-  const okObjects = isPlainObject(raw) && Object.keys(raw).every((k) => k === 'match' || k === 'objects')
-    && Array.isArray(rawObjects)
-    && rawObjects.every((o) => isPlainObject(o) && isStrings(o.buckets) && o.buckets.length > 0);
-  if (!okObjects) return fail(`${what} must be { match, objects?: [{ match, buckets }] } with buckets non-empty`);
-  const names = rawObjects.flatMap((o) => o.buckets);
-  if (names.length > 0 && (!bucketFiles || !names.every((b) => bucketFiles.has(b)))) return fail(`${what} buckets need ${key}.bucket_files entries`);
-  const m = compile(raw.match, `${what}.match`);
-  const objects = compileAll(rawObjects.map((o) => o.match), `${what}.objects`);
-  const bad = [m, objects].find((x) => !x.ok);
-  return bad ?? done({ match: m.value, objects: rawObjects.map((o, i) => ({ re: objects.value[i], buckets: o.buckets })) });
-}
-
-function parseDerive(raw, key, bucketFiles, tiers) {
-  if (raw === undefined) return done(null);
-  if (!isPlainObject(raw)) return fail(`${key}.derive must be an object`);
-  const { sources, routes, aliases = {}, harness_text: harnessText = [], adapters = DEFAULT_ADAPTERS, routes_in_text: routesInText = false } = raw;
-  if (typeof routesInText !== 'boolean') return fail(`${key}.derive.routes_in_text must be a boolean`);
-  if (!isStrings(adapters) || !adapters.every((id) => adapterIds().includes(id))) {
-    return fail(`${key}.derive.adapters must list ids from ${adapterIds().join(', ')}`);
-  }
-  if (!isStrings(harnessText)) return fail(`${key}.derive.harness_text must be an array of regex strings`);
-  if (!isPlainObject(aliases) || !Object.values(aliases).every((d) => typeof d === 'string')) {
-    return fail(`${key}.derive.aliases must map import prefixes to directories`);
-  }
-  const s = compile(sources, `${key}.derive.sources`);
-  const r = compile(routes, `${key}.derive.routes`);
-  const m = parseMigrations(raw.migrations, key, bucketFiles);
-  const h = compileAll(harnessText, `${key}.derive.harness_text`);
-  const accountable = parseAccountable(raw, tiers, key);
-  const bad = [s, r, m, h, accountable].find((x) => !x.ok);
-  return bad ?? done({ sources: s.value, routes: r.value, aliases: Object.entries(aliases), migrations: m.value, harnessText: h.value, routesInText, adapters: adaptersOf(adapters), ...accountable.value });
-}
-
-export function parseSelectorConfig(raw, key) {
-  if (!isPlainObject(raw)) return fail(`${key} is not configured`);
-  const { file_pattern: pattern, always_run: always = [], fallback = [], ignore = [], map = [] } = raw;
-  if (!isStrings(always) || !isStrings(fallback) || !isStrings(ignore)) {
-    return fail(`${key}.always_run, ${key}.fallback and ${key}.ignore must be arrays of strings`);
-  }
-  if (!Array.isArray(map) || !map.every(isEntry)) {
-    return fail(`${key}.map must be an array of { match, files, buckets } with files or buckets non-empty`);
-  }
-  if (!map.every((m) => (m.buckets ?? []).every((b) => BUCKET_RE.test(b)))) {
-    return fail(`${key}.map bucket names must match ${BUCKET_RE.source}`);
-  }
-  const filePattern = compile(pattern, `${key}.file_pattern`);
-  const fallbackRes = compileAll(fallback, `${key}.fallback`);
-  const ignoreRes = compileAll(ignore, `${key}.ignore`);
-  const mapRes = compileAll(map.map((m) => m.match), `${key}.map.match`);
-  const bucketFiles = parseBucketFiles(raw.bucket_files, key, map);
-  const budget = parseBudget(raw.budget, key);
-  const grouping = parseGroups(raw.groups, raw.smoke, key);
-  const tiers = parseTiers(raw.tiers, key);
-  const derive = bucketFiles.ok && tiers.ok ? parseDerive(raw.derive, key, bucketFiles.value, tiers.value) : bucketFiles;
-  const bad = [filePattern, fallbackRes, ignoreRes, mapRes, bucketFiles, tiers, budget, grouping, derive].find((r) => !r.ok);
-  if (bad) return bad;
-  return done({
-    filePattern: filePattern.value,
-    always,
-    fallback: fallbackRes.value,
-    ignore: ignoreRes.value,
-    map: map.map((m, i) => ({ re: mapRes.value[i], files: m.files ?? [], buckets: m.buckets ?? [] })),
-    bucketFiles: bucketFiles.value,
-    derive: derive.value,
-    tiers: tiers.value,
-    budget: budget.value,
-    groups: grouping.value.groups,
-    smoke: grouping.value.smoke,
-    explain: budget.value !== null || (derive.value !== null && (derive.value.testSupport !== null || derive.value.maxDepth < Infinity || derive.value.hub !== null || derive.value.hubs.length > 0)),
-  });
-}
 
 // $1..$9 only: "$12" is group 1 followed by the character 2. Paths are git paths, always "/"-separated;
 // Windows-style paths are not handled.
@@ -198,18 +93,6 @@ export function buildGraph(texts, files, aliases, opts = {}) {
 
 export const importGraph = (texts, files, aliases, opts) => buildGraph(texts, files, aliases, opts).deps;
 
-// Every file reachable from start along edges, entering only files enter() accepts (start always).
-function closure(start, edges, enter = () => true) {
-  const seen = new Set([start]);
-  const queue = [start];
-  while (queue.length > 0) {
-    for (const next of edges.get(queue.shift()) ?? []) {
-      if (!seen.has(next) && enter(next)) { seen.add(next); queue.push(next); } // style-gate:ignore the walk's own local set and queue
-    }
-  }
-  return [...seen];
-}
-
 // The route up to its first dynamic segment; "" (a root page) names no route a text search can tell apart.
 const routePrefix = (route) => {
   const segments = route.split('/');
@@ -221,7 +104,7 @@ const routePrefix = (route) => {
 // (fallback) file such as a page registry or an application file (one a page imports, such as a table of route constants):
 // those, like a seed script's constants, name routes the spec does not visit, and one changed page would select every
 // spec that imports them.
-function deriver(graph, known, derive, harness, ignored) {
+function deriver(graph, known, derive, harness, ignored, all) {
   const reverse = new Map();
   for (const [file, deps] of graph.deps) {
     for (const d of deps) reverse.set(d, [...(reverse.get(d) ?? []), file]); // style-gate:ignore the function's own local index
@@ -240,10 +123,12 @@ function deriver(graph, known, derive, harness, ignored) {
   };
   const isPart = (from, to) => (graph.parts ?? new Set()).has(`${from}\0${to}`);
   const walk = (p, maxDepth) => boundedReach(p, reverse, { isPart, enter: (f) => !ignored(f), maxDepth });
-  return { reach: (p) => walk(p, derive.maxDepth), direct: (p) => walk(p, 1), uncapped: (p) => walk(p, Infinity), routeSpecs };
+  const edges = derive.edges.endpoint || derive.edges.path
+    ? edgeSelectors({ kinds: derive.edges, graph, known, all, testSupport: derive.testSupport }) : NO_EDGES;
+  return { reach: (p) => walk(p, derive.maxDepth), direct: (p) => walk(p, 1), uncapped: (p) => walk(p, Infinity), routeSpecs, ...edges };
 }
 
-const NO_DERIVE = { reach: (p) => [p], direct: (p) => [p], uncapped: (p) => [p], routeSpecs: () => [] };
+const NO_DERIVE = { reach: (p) => [p], direct: (p) => [p], uncapped: (p) => [p], routeSpecs: () => [], ...NO_EDGES };
 
 // The graphed files (other than the migration) whose text names the object as a schema-qualified token.
 const callersOf = (texts, object, self, isSupport) => {
@@ -266,22 +151,24 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
   const bucketsFor = (p) => config.map.flatMap((m) => (m.re.test(p) ? m.buckets : []));
   // A map entry that matches the changed path itself is the specific rule: the map entries of its importers are skipped.
   const placeReach = (p) => {
-    const support = config.derive?.testSupport?.test(p) ?? false;
+    const support = !config.integration && (config.derive?.testSupport?.test(p) ?? false);
     const reach = support ? derived.direct(p) : derived.reach(p);
     const mapped = config.map.some((m) => m.re.test(p)) ? [p] : reach;
     const candidates = reach.filter((q) => known.has(q));
     const routed = support ? [] : derived.routeSpecs(reach);
-    const files = unique([...candidates, ...mapped.flatMap(mappedFor), ...routed]);
-    const hub = support || !config.derive ? null : hubOf(p, { count: files.length, total: known.size }, config.derive);
+    const sideEdges = { endpoint: derived.endpointSpecs(reach), path: derived.pathSpecs([p]) };
+    const files = unique([...candidates, ...mapped.flatMap(mappedFor), ...routed, ...sideEdges.endpoint, ...sideEdges.path]);
+    const hub = support || !config.derive || config.integration ? null : hubOf(p, { count: files.length, total: known.size }, config.derive);
     if (hub) return placeHub(p, hub);
     const cause = support ? 'test_support: direct importers only' : `max_depth ${config.derive?.maxDepth}`;
     const capped = support || (config.derive?.maxDepth ?? Infinity) < Infinity;
-    return { ...placeFlat(p, { support, mapped, candidates, routed, files }), cuts: capped ? cutBy(p, cause, files) : [] };
+    return { ...placeFlat(p, { support, mapped, candidates, routed, sideEdges, files }), cuts: capped ? cutBy(p, cause, files) : [] };
   };
-  const placeFlat = (p, { support, mapped, candidates, routed, files }) => {
+  const placeFlat = (p, { support, mapped, candidates, routed, sideEdges = { endpoint: [], path: [] }, files }) => {
     const via = mapped.filter((q) => bucketsFor(q).length > 0);
     const buckets = unique(mapped.flatMap(bucketsFor));
-    const edges = [['import', candidates.length], ['route', routed.filter((f) => !candidates.includes(f)).length]];
+    const fresh = (list) => list.filter((f) => !candidates.includes(f) && !routed.includes(f)).length;
+    const edges = [['import', candidates.length], ['route', routed.filter((f) => !candidates.includes(f)).length], ['endpoint', fresh(sideEdges.endpoint)], ['path', fresh(sideEdges.path)]];
     return {
       path: p,
       files,
@@ -312,10 +199,12 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
   // through functions no file names), the buckets of the first derive.migrations.objects entry matching "schema.name"
   // (none: every bucket); a statement the parser cannot place widens to every bucket.
   const placeMigration = (p, rules) => {
-    const objects = sqlObjects(graph.sql?.get(p));
+    const loose = config.derive.edges.sql;
+    const objects = loose ? sqlNames(graph.sql?.get(p), graph.sql) : sqlObjects(graph.sql?.get(p));
     if (!objects.ok) return { path: p, files: [], buckets: everyBucket, why: [`${p}: ${objects.error}; every named bucket`], paths: [], hubs: [], cuts: [] };
-    const callers = objects.value.map((o) => ({ o, files: callersOf(graph.texts, o, p, isSupport) }));
-    const fromCallers = unique(callers.flatMap((c) => c.files)).map(placeReach);
+    const callers = objects.value.map((o) => ({ o, files: loose ? mentionsOf({ texts: graph.texts, name: o, self: p, skip: isSupport, isCandidate: (f) => known.has(f) || isSupport(f), isMigration: (f) => migrations.match.test(f) }) : callersOf(graph.texts, o, p, isSupport) }));
+    const readers = derived.pathSpecs([p]).filter((f) => known.has(f));
+    const fromCallers = [...unique(callers.flatMap((c) => c.files)).map(placeReach), ...readers.map(placeReach)];
     const ruleFor = (o) => rules.find((r) => r.re.test(o))?.buckets ?? everyBucket;
     const ruled = callers.map(({ o, files }) => ({ o, files, buckets: ruleFor(o) }));
     return {
@@ -339,6 +228,15 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
   return (p) => (ignored(p) && !ownEntry(p) ? { path: p, files: known.has(p) ? [p] : [], buckets: [], why: [], paths: [], hubs: [], cuts: [] } : place(p));
 }
 
+// The whole suite (every candidate, every group) replaces a selection when the kind is integration and the selection is full (a
+// fallback or unmapped path with no bucket to widen to); else null.
+function wholeSuite({ config, known, full, files, grouped, changed }) {
+  if (!(config.integration && full)) return null;
+  const every = [...known].sort();
+  const all = config.groups ? withGroups({ config, known, full: true, changed, fromChanges: every }) : null;
+  return { files: every, reason: undefined, groups: all?.groups, extra: { wholeSuite: true } };
+}
+
 // A fallback or unmapped path widens to every bucket_files bucket (full: false); a UI selection never means every
 // candidate. Without bucket_files (the test selector) it marks full: true: the files are still only the selected ones and
 // the set is no regression net for the diff. A changed non-candidate, non-ignored path with nothing selected beyond
@@ -349,7 +247,7 @@ export function selectAffected({ changed, all, config, graph = null }) {
   if (strayTier) return fail(`tier ${strayTier[0]} entry ${JSON.stringify(strayTier[1])} is not a known candidate file`);
   const harness = (f) => config.fallback.some((re) => re.test(f));
   const ignored = (f) => config.ignore.some((re) => re.test(f));
-  const derived = graph && config.derive ? deriver(graph, known, config.derive, harness, ignored) : NO_DERIVE;
+  const derived = graph && config.derive ? deriver(graph, known, config.derive, harness, ignored, all) : NO_DERIVE;
   const everyBucket = config.bucketFiles ? [...config.bucketFiles.keys()] : [];
   const placed = changed.map(placer({ config, known, graph, derived, everyBucket, ignored }));
   const typesOnly = (p) => graph?.typeOnly?.has(p) === true && /\.d\.[mc]?ts$/.test(p);
@@ -371,10 +269,14 @@ export function selectAffected({ changed, all, config, graph = null }) {
     ...(config.explain ? { paths: placed.flatMap((x) => x.paths), hubs: placed.flatMap((x) => x.hubs), cuts: placed.flatMap((x) => x.cuts) } : {}),
     ...(grouped ? { groups: grouped.groups, added: grouped.added } : {}),
   };
+  // widenedBy names every path that widened the run: with a budget, as before, and with the integration kind or a cost rule.
+  const widening = config.budget || config.integration ? { widenedBy } : {};
+  const whole = wholeSuite({ config, known, full, files, grouped, changed });
+  if (whole) return done({ full: true, files: whole.files, buckets, reason: whole.reason ?? why, ...(why ? widening : {}), why: bucketWhy, ...explain, ...whole.extra, ...(whole.groups ? { groups: whole.groups, added: [] } : {}) });
   if (why) {
     return done(widened.length > 0
-      ? { full: false, files, buckets, reason: `${why} widens to every named bucket`, ...(config.budget ? { widenedBy } : {}), why: bucketWhy, ...explain }
-      : { full: true, files, buckets, reason: why, why: bucketWhy, ...explain });
+      ? { full: false, files, buckets, reason: `${why} widens to every named bucket`, ...widening, why: bucketWhy, ...explain }
+      : { full: true, files, buckets, reason: why, ...(config.integration ? widening : {}), why: bucketWhy, ...explain });
   }
   const namedOnly = buckets.filter((b) => !config.bucketFiles?.has(b));
   if (changed.some(isSource) && fromChanges.length === 0 && namedOnly.length === 0) {

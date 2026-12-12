@@ -10,6 +10,7 @@ import { done, fail } from './result.mjs';
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const HUB_PERCENT = 25;
+const EDGE_KIND_NAMES = ['test_support', 'endpoint', 'path', 'sql'];
 
 export function parseTiers(raw, key) {
   if (raw === undefined) return done({});
@@ -42,7 +43,7 @@ function parseHubs(raw, tiers, key) {
 
 export function parseAccountable(raw, tiers, key) {
   const { edge_kinds: kinds = {}, max_depth: maxDepth } = raw;
-  if (!isPlainObject(kinds) || !Object.keys(kinds).every((k) => k === 'test_support')) return fail(`${key}.derive.edge_kinds supports only test_support`);
+  if (!isPlainObject(kinds) || !Object.keys(kinds).every((k) => EDGE_KIND_NAMES.includes(k))) return fail(`${key}.derive.edge_kinds supports only ${EDGE_KIND_NAMES.join(', ')}`);
   if (maxDepth !== undefined && !(Number.isInteger(maxDepth) && maxDepth >= 1)) return fail(`${key}.derive.max_depth must be an integer of 1 or more`);
   const testSupport = kinds.test_support === undefined ? done(null) : regexOf(kinds.test_support, `${key}.derive.edge_kinds.test_support`);
   const hubs = parseHubs(raw, tiers, key);
@@ -70,4 +71,16 @@ export function hubOf(p, { count, total }, derive) {
   const percent = total === 0 ? 0 : (count / total) * 100;
   if (declared) return { declared: true, percent, tier: declared.smoke ?? derive.hub?.smoke };
   return derive.hub && percent > derive.hub.maxPercent ? { declared: false, percent, tier: derive.hub.smoke } : null;
+}
+
+// Every file reachable from start along edges, entering only files enter() accepts (start always).
+export function closure(start, edges, enter = () => true) {
+  const seen = new Set([start]);
+  const queue = [start];
+  while (queue.length > 0) { // style-gate:ignore the walk's own local set and queue
+    for (const next of edges.get(queue.shift()) ?? []) {
+      if (!seen.has(next) && enter(next)) { seen.add(next); queue.push(next); } // style-gate:ignore same
+    }
+  }
+  return [...seen];
 }

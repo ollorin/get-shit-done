@@ -28,7 +28,7 @@ function plan(key, argv) {
   const { selection, candidates, changed, budget, head, digest } = affected.value;
   const run = planRun({ selection, candidates, additions: record.value.additions, scope: null });
   if (!run.ok) return run;
-  const kept = checkBudget({ run: budgetedRun(run.value.run, selection), candidates, budget, keeps: record.value.keeps, changed, scoped: false, widenedBy: selection.widenedBy });
+  const kept = selection.wholeSuite ? done({ outcome: 'whole suite' }) : checkBudget({ run: budgetedRun(run.value.run, selection), candidates, budget, keeps: record.value.keeps, changed, scoped: false, widenedBy: selection.widenedBy });
   return done({ record: record.value, selection, kept, head, digest, ...run.value });
 }
 
