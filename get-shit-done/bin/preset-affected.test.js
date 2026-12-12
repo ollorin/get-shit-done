@@ -549,3 +549,39 @@ describe('stack.affected profile shape', () => {
     assert.match(bad[0].key, /stack\.affected\.tests/);
   });
 });
+
+describe('selection defects: ignore, harness_text and type-only imports', () => {
+  const BASE = {
+    file_pattern: '^e2e/.*\\.spec\\.ts$',
+    always_run: ['e2e/smoke.spec.ts'],
+    ignore: ['^src/gen/'],
+    derive: { sources: '^(src|e2e)/', routes: '^src/pages/(.+?)\\.astro$', aliases: { '@/': 'src/' }, harness_text: ['^e2e/registry\\.ts$'] },
+  };
+  const FILES = {
+    'src/pages/admin/staff.astro': 'import { grid } from "@/lib/grid";',
+    'src/lib/grid.ts': 'import type { Row } from "./row"; export const grid = 1;',
+    'src/lib/row.ts': 'export type Row = string;',
+    'src/gen/types.ts': 'export const t = 1;',
+    'e2e/staff.spec.ts': 'test("s", () => go("/admin/staff"));',
+    'e2e/other.spec.ts': 'import "./registry"; import "../src/gen/types";',
+    'e2e/typed.spec.ts': 'import type { Row } from "../src/lib/row";',
+    'e2e/valued.spec.ts': 'import { Row } from "../src/lib/row";',
+    'e2e/registry.ts': 'export const PAGES = ["/admin/staff"];',
+    'e2e/smoke.spec.ts': 'x',
+  };
+  const run = async (changed, raw = BASE) => select(raw, Object.keys(FILES), changed, new Map(Object.entries(FILES)));
+
+  test('an ignored changed path selects nothing through its importers', async () => {
+    assert.deepStrictEqual((await run(['src/gen/types.ts'])).files, ['e2e/smoke.spec.ts']);
+  });
+
+  test('a harness_text file naming a route does not select its importers; without it the importer is selected', async () => {
+    assert.deepStrictEqual((await run(['src/lib/grid.ts'])).files, ['e2e/smoke.spec.ts', 'e2e/staff.spec.ts']);
+    const plain = { ...BASE, derive: { ...BASE.derive, harness_text: [] } };
+    assert.deepStrictEqual((await run(['src/lib/grid.ts'], plain)).files, ['e2e/other.spec.ts', 'e2e/smoke.spec.ts', 'e2e/staff.spec.ts']);
+  });
+
+  test('a type-only import is not an edge; a value import of the same file is', async () => {
+    assert.deepStrictEqual((await run(['src/lib/row.ts'])).files, ['e2e/smoke.spec.ts', 'e2e/valued.spec.ts']);
+  });
+});

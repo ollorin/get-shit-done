@@ -6,7 +6,8 @@
 //   fallback      regexes: a changed harness path matching one widens the selection to every bucket_files bucket; with no
 //                 bucket_files it marks the result full: true (checked first, beats ignore); a file a harness path imports
 //                 is not itself a harness path (it selects the candidates that import it)
-//   ignore        regexes: a changed path matching one affects no test (docs, planning files): never unmapped
+//   ignore        regexes: a changed path matching one affects no test (docs, planning files): never unmapped; an ignored
+//                 file is also never selected as an importer's reach
 //   map           [{ match: regex, files: [path templates, $1..$9 from the match], buckets: [names] }]: a changed path
 //                 selects the files and the buckets (either list may be empty, not both); a bucket name is only printed
 //   bucket_files  optional { bucket: regex }: a selected bucket also selects every candidate the regex matches; when set,
@@ -17,6 +18,8 @@
 //                 applies to the changed path only,
 //                 a candidate in that set is selected, and a page file in that set selects each candidate whose text (or
 //                 the text of a file it imports) names the page's route
+//   derive.harness_text optional [regex]: a file matching one is not read by the route search (a page registry or oracle that
+//                 names routes no spec visits), though it stays in the import graph; unlike fallback it widens nothing
 //   derive.migrations optional { match: regex, objects?: [{ match: regex on "schema.name", buckets }] }: a changed path
 //                 matching it is parsed for the schema-qualified objects it creates or changes (sqlObjects); each graphed
 //                 file naming an object selects as if it had changed, and every object adds the buckets of the first
@@ -81,15 +84,17 @@ function parseMigrations(raw, key, bucketFiles) {
 function parseDerive(raw, key, bucketFiles) {
   if (raw === undefined) return done(null);
   if (!isPlainObject(raw)) return fail(`${key}.derive must be an object`);
-  const { sources, routes, aliases = {} } = raw;
+  const { sources, routes, aliases = {}, harness_text: harnessText = [] } = raw;
+  if (!isStrings(harnessText)) return fail(`${key}.derive.harness_text must be an array of regex strings`);
   if (!isPlainObject(aliases) || !Object.values(aliases).every((d) => typeof d === 'string')) {
     return fail(`${key}.derive.aliases must map import prefixes to directories`);
   }
   const s = compile(sources, `${key}.derive.sources`);
   const r = compile(routes, `${key}.derive.routes`);
   const m = parseMigrations(raw.migrations, key, bucketFiles);
-  const bad = [s, r, m].find((x) => !x.ok);
-  return bad ?? done({ sources: s.value, routes: r.value, aliases: Object.entries(aliases), migrations: m.value });
+  const h = compileAll(harnessText, `${key}.derive.harness_text`);
+  const bad = [s, r, m, h].find((x) => !x.ok);
+  return bad ?? done({ sources: s.value, routes: r.value, aliases: Object.entries(aliases), migrations: m.value, harnessText: h.value });
 }
 
 export function parseSelectorConfig(raw, key) {
@@ -142,10 +147,17 @@ function resolveImport(from, specifier, aliases, files) {
 }
 
 // texts: Map of graphed file to its text; files: every path in the tree. Returns a Map of file to the files it imports.
+// "import type ... from 'x'" and "export type ... from 'x'" (ends at the closing quote, like IMPORT_RE) are type-only edges.
+const TYPE_IMPORT_RE = /\b(?:import|export)\s+type\s[^;'"]*?\bfrom\s*['"][^'"\n]+['"]/g;
+const specifiersOf = (text) => {
+  const typeEnds = new Set([...text.matchAll(TYPE_IMPORT_RE)].map((m) => m.index + m[0].length));
+  return [...text.matchAll(IMPORT_RE)].filter((m) => !typeEnds.has(m.index + m[0].length)).map((m) => m[1]);
+};
+
 export function importGraph(texts, files, aliases) {
   return new Map([...texts].map(([f, text]) => [
     f,
-    unique([...text.matchAll(IMPORT_RE)].map((m) => resolveImport(f, m[1], aliases, files)).filter((d) => d !== null)),
+    unique(specifiersOf(text).map((s) => resolveImport(f, s, aliases, files)).filter((d) => d !== null)),
   ]));
 }
 
@@ -173,20 +185,21 @@ const routePrefix = (route) => {
 // (fallback) file such as a page registry or an application file (one a page imports, such as a table of route constants):
 // those, like a seed script's constants, name routes the spec does not visit, and one changed page would select every
 // spec that imports them.
-function deriver(graph, known, derive, harness) {
+function deriver(graph, known, derive, harness, ignored) {
   const reverse = new Map();
   for (const [file, deps] of graph.deps) {
     for (const d of deps) reverse.set(d, [...(reverse.get(d) ?? []), file]); // style-gate:ignore the function's own local index
   }
   const app = new Set([...graph.deps.keys()].filter((f) => derive.routes.test(f)).flatMap((page) => closure(page, graph.deps)));
-  const besideSpec = (c) => (f) => f.startsWith(`${path.posix.dirname(c)}/`) && !harness(f) && !app.has(f);
+  const unread = (f) => harness(f) || derive.harnessText.some((re) => re.test(f));
+  const besideSpec = (c) => (f) => f.startsWith(`${path.posix.dirname(c)}/`) && !unread(f) && !app.has(f);
   const reachText = new Map([...known].map((c) => [c, closure(c, graph.deps, besideSpec(c)).map((f) => graph.texts.get(f) ?? '').join('\n')]));
   const routeSpecs = (files) => {
     const prefixes = unique(files.map((f) => derive.routes.exec(f)?.[1]).filter((r) => r !== undefined).map(routePrefix).filter((p) => p !== ''));
     const res = prefixes.map((p) => new RegExp(`/${escapeRe(p)}(?![\\w-])`));
     return res.length === 0 ? [] : [...known].filter((c) => res.some((re) => re.test(reachText.get(c))));
   };
-  return { reach: (p) => closure(p, reverse), routeSpecs };
+  return { reach: (p) => closure(p, reverse, (f) => !ignored(f)), routeSpecs };
 }
 
 const NO_DERIVE = { reach: (p) => [p], routeSpecs: () => [] };
@@ -231,7 +244,7 @@ const callersOf = (texts, object, self) => {
 };
 
 // Places one changed path: the candidates it selects, the buckets it names and why.
-function placer({ config, known, graph, derived, everyBucket }) {
+function placer({ config, known, graph, derived, everyBucket, ignored }) {
   const mappedFor = (p) => config.map.flatMap((m) => {
     const match = m.re.exec(p);
     return match ? m.files.map((t) => expand(t, match)).filter((f) => known.has(f)) : [];
@@ -271,7 +284,8 @@ function placer({ config, known, graph, derived, everyBucket }) {
     };
   };
   const migrations = graph && config.derive?.migrations;
-  return (p) => (migrations?.match.test(p) ? placeMigration(p, migrations.objects) : placeReach(p));
+  const place = (p) => (migrations?.match.test(p) ? placeMigration(p, migrations.objects) : placeReach(p));
+  return (p) => (ignored(p) ? { path: p, files: [], buckets: [], why: [] } : place(p));
 }
 
 // A fallback or unmapped path widens to every bucket_files bucket (full: false); a UI selection never means every
@@ -281,10 +295,11 @@ function placer({ config, known, graph, derived, everyBucket }) {
 export function selectAffected({ changed, all, config, graph = null }) {
   const known = new Set(all.filter((f) => config.filePattern.test(f)));
   const harness = (f) => config.fallback.some((re) => re.test(f));
-  const derived = graph && config.derive ? deriver(graph, known, config.derive, harness) : NO_DERIVE;
+  const ignored = (f) => config.ignore.some((re) => re.test(f));
+  const derived = graph && config.derive ? deriver(graph, known, config.derive, harness, ignored) : NO_DERIVE;
   const everyBucket = config.bucketFiles ? [...config.bucketFiles.keys()] : [];
-  const placed = changed.map(placer({ config, known, graph, derived, everyBucket }));
-  const isSource = (p) => !config.ignore.some((re) => re.test(p)) && !config.filePattern.test(p);
+  const placed = changed.map(placer({ config, known, graph, derived, everyBucket, ignored }));
+  const isSource = (p) => !ignored(p) && !config.filePattern.test(p);
   const fallbackHit = placed.find((x) => harness(x.path));
   const unmapped = placed.find((x) => isSource(x.path) && x.files.length === 0 && x.buckets.length === 0);
   const why = fallbackHit ? `fallback path ${fallbackHit.path}` : unmapped && `unmapped path ${unmapped.path}`;
