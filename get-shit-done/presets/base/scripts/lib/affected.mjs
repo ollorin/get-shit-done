@@ -24,8 +24,11 @@
 //   derive.routes_in_text optional boolean: routes is matched against the text of each source file ($1 of every match is a
 //                 route it declares, as a router table does) instead of against its path; a central router that imports every
 //                 page makes one page change select every spec naming a route of that router, so use one route file per screen
-//   budget        optional { max_files, max_percent }: a UI run (run-selected-specs.mjs only, not the test selection) above it needs
+//   budget        optional { max_files, max_percent }: a run (run-selected-specs.mjs, affected-tests.mjs with a record) above it needs
 //                 keep lines (budget.mjs)
+//   groups        optional { name: [globs] }: the result lists groups.needed (groups with a selected file; every group when full)
+//                 and groups.ungrouped; smoke: [group names] and always_run (paths or globs) are then added to a selection that is
+//                 not full, apart from the diff's own files: added [{ file, added_by }], never counted by the budget (groups.mjs)
 //   tiers, derive.edge_kinds, derive.max_depth, derive.hub, derive.hubs: test-support edges, the depth cap and hubs (hubs.mjs); a
 //                 barrel's re-export (export ... from) costs no hop, so a hub still selects the tests importing it through a barrel;
 //                 with explain on, the result's cuts lists, per path, the candidates a cap dropped and the cap
@@ -49,6 +52,7 @@ import { adapterIds, adaptersOf, DEFAULT_ADAPTERS } from './adapters/index.mjs';
 import { sqlObjects } from './adapters/sql.mjs';
 import { pinOnlyManifest, ts } from './adapters/ts.mjs';
 import { parseBudget } from './budget.mjs';
+import { expandAlways, isGlob, parseGroups, withGroups } from './groups.mjs';
 import { boundedReach, hubOf, parseAccountable, parseTiers } from './hubs.mjs';
 import { done, escapeRe, fail, isPlainObject, unique, unsafeAlways } from './result.mjs';
 
@@ -142,9 +146,10 @@ export function parseSelectorConfig(raw, key) {
   const mapRes = compileAll(map.map((m) => m.match), `${key}.map.match`);
   const bucketFiles = parseBucketFiles(raw.bucket_files, key, map);
   const budget = parseBudget(raw.budget, key);
+  const grouping = parseGroups(raw.groups, raw.smoke, key);
   const tiers = parseTiers(raw.tiers, key);
   const derive = bucketFiles.ok && tiers.ok ? parseDerive(raw.derive, key, bucketFiles.value, tiers.value) : bucketFiles;
-  const bad = [filePattern, fallbackRes, ignoreRes, mapRes, bucketFiles, tiers, budget, derive].find((r) => !r.ok);
+  const bad = [filePattern, fallbackRes, ignoreRes, mapRes, bucketFiles, tiers, budget, grouping, derive].find((r) => !r.ok);
   if (bad) return bad;
   return done({
     filePattern: filePattern.value,
@@ -156,6 +161,8 @@ export function parseSelectorConfig(raw, key) {
     derive: derive.value,
     tiers: tiers.value,
     budget: budget.value,
+    groups: grouping.value.groups,
+    smoke: grouping.value.smoke,
     explain: budget.value !== null || (derive.value !== null && (derive.value.testSupport !== null || derive.value.maxDepth < Infinity || derive.value.hub !== null || derive.value.hubs.length > 0)),
   });
 }
@@ -355,10 +362,15 @@ export function selectAffected({ changed, all, config, graph = null }) {
   const buckets = unique([...placed.flatMap((x) => x.buckets), ...widened]);
   const bucketFiles = config.bucketFiles ? [...known].filter((f) => buckets.some((b) => config.bucketFiles.get(b).test(f))) : [];
   const fromChanges = unique([...placed.flatMap((x) => x.files), ...bucketFiles]);
-  const files = unique([...config.always, ...fromChanges]);
+  const full = why !== undefined && widened.length === 0;
+  const grouped = config.groups ? withGroups({ config, known, full, changed, fromChanges }) : null;
+  const files = grouped?.files ?? unique([...config.always, ...fromChanges]);
   // why: one line per changed path that selected a bucket, naming the rule; additive to the earlier output shape.
   const bucketWhy = [...new Set(placed.flatMap((x) => x.why))];
-  const explain = config.explain ? { paths: placed.flatMap((x) => x.paths), hubs: placed.flatMap((x) => x.hubs), cuts: placed.flatMap((x) => x.cuts) } : {};
+  const explain = {
+    ...(config.explain ? { paths: placed.flatMap((x) => x.paths), hubs: placed.flatMap((x) => x.hubs), cuts: placed.flatMap((x) => x.cuts) } : {}),
+    ...(grouped ? { groups: grouped.groups, added: grouped.added } : {}),
+  };
   if (why) {
     return done(widened.length > 0
       ? { full: false, files, buckets, reason: `${why} widens to every named bucket`, ...(config.budget ? { widenedBy } : {}), why: bucketWhy, ...explain }
@@ -392,7 +404,7 @@ export function readConfigKey(file, key) {
 
 // always_run is printed, so each entry must be a repo-relative path of a known candidate.
 function checkAlwaysRun(always, known) {
-  const bad = always.find((p) => unsafeAlways(p) || !known.has(p));
+  const bad = always.find((p) => unsafeAlways(p) || (isGlob(p) ? expandAlways([p], known).length === 0 : !known.has(p)));
   return bad === undefined ? done(always) : fail(`always_run entry ${JSON.stringify(bad)} is not a known candidate file`);
 }
 
@@ -458,14 +470,4 @@ export function runAffected(key, base) {
   const selection = selectAffected({ changed, all, config: config.value, graph: readGraph(cwd, all, config.value) });
   const head = gitRaw(['rev-parse', 'HEAD'], cwd);
   return selection.ok ? done({ selection: selection.value, candidates, changed, budget: config.value.budget, digest: configDigest(raw.value), head: head.ok ? head.value.trim() : null }) : selection;
-}
-
-export function main(key, argv) {
-  const result = runAffected(key, argv[2]);
-  if (!result.ok) {
-    process.stderr.write(`affected-${key}: ${result.error}\n`);
-    return 2;
-  }
-  process.stdout.write(`${JSON.stringify(result.value.selection)}\n`);
-  return 0;
 }

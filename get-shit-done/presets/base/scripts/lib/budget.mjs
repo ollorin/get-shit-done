@@ -3,7 +3,7 @@
 // A selection widened to every bucket (bucket_files) by harness (fallback or unmapped) paths needs one such line per widening
 // path, not one per spec. Without bucket_files nothing widens (full: true selects only the mapped specs): one line per spec above.
 // A keep line's spec and path are single tokens: a path with a space cannot be kept (the run is refused, fail closed).
-// Only the UI run (run-selected-specs.mjs) is checked; the test selection (affected-tests.mjs) has no budget.
+// The UI run (run-selected-specs.mjs) and the test selection (affected-tests.mjs) are both checked, each against its own config key.
 import { done, fail } from './result.mjs';
 
 export function parseBudget(raw, key) {
@@ -37,3 +37,9 @@ export function checkBudget({ run, candidates, budget, keeps, changed, scoped, w
   }
   return done({ outcome: 'kept over budget', allowed, run: run.length, kept });
 }
+
+// The files a budget counts: the run without the always_run and smoke files a groups config adds apart (groups.mjs).
+export const budgetedRun = (run, selection) => {
+  const added = new Set((selection.added ?? []).map((a) => a.file));
+  return run.filter((f) => !added.has(f));
+};

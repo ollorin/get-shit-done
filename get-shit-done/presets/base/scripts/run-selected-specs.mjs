@@ -14,8 +14,9 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkBudget } from './lib/budget.mjs';
-import { capCuts, ownerDecision, parseSelectionRecord, planRun, runAffected } from './lib/affected.mjs';
+import { budgetedRun, checkBudget } from './lib/budget.mjs';
+import { saveRecord as saveSelection } from './lib/saved-record.mjs';
+import { ownerDecision, parseSelectionRecord, planRun, runAffected } from './lib/affected.mjs';
 
 const fail = (error) => ({ ok: false, error });
 const done = (value) => ({ ok: true, value });
@@ -66,30 +67,11 @@ function plan(argv) {
   const { selection, candidates, changed, budget, head, digest } = affected.value;
   const run = planRun({ selection, candidates, additions: record.value.additions, scope: record.value.scope });
   if (!run.ok) return run;
-  const kept = checkBudget({ run: run.value.run, candidates, budget, keeps: record.value.keeps, changed, scoped: record.value.scope !== undefined, widenedBy: selection.widenedBy });
+  const kept = checkBudget({ run: budgetedRun(run.value.run, selection), candidates, budget, keeps: record.value.keeps, changed, scoped: record.value.scope !== undefined, widenedBy: selection.widenedBy });
   return done({ command, file, record: record.value, selection, kept, head, digest, ...run.value });
 }
 
-const savedRecord = ({ record, selection, run, notRun, dropped, kept, head, digest }) => ({
-  base: record.base,
-  head,
-  config: digest,
-  selection: { full: selection.full, reason: selection.reason, buckets: selection.buckets, files: selection.files },
-  paths: selection.paths ?? [],
-  hubs: selection.hubs ?? [],
-  cuts: capCuts(selection.cuts ?? []),
-  why: selection.why,
-  run, notRun, dropped,
-  additions: record.additions,
-  keeps: record.keeps,
-  scope: record.scope ?? null,
-  budget: kept.ok ? kept.value : { outcome: 'refused', error: kept.error },
-});
-
-function saveRecord(planned) {
-  const target = `${planned.file}.selection.json`;
-  try { fs.writeFileSync(target, `${JSON.stringify(savedRecord(planned), null, 2)}\n`); return done(target); } catch { return fail(`saved record ${JSON.stringify(target)} not writable`); }
-}
+const saveRecord = (planned) => saveSelection(`${planned.file}.selection.json`, planned);
 
 function report({ record, selection, run, notRun, dropped, kept }) {
   const added = record.additions.map((a) => `  ${a.file} # review: ${a.reason}`);

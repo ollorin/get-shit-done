@@ -599,6 +599,27 @@
       "guarded": false
     },
     {
+      "src": "scripts/lib/groups.mjs",
+      "dest": "scripts/lib/groups.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
+      "src": "scripts/lib/saved-record.mjs",
+      "dest": "scripts/lib/saved-record.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
+      "src": "scripts/lib/selection-cli.mjs",
+      "dest": "scripts/lib/selection-cli.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
       "src": "scripts/lib/adapters/index.mjs",
       "dest": "scripts/lib/adapters/index.mjs",
       "kind": "whole",
