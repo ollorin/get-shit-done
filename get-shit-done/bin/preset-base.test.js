@@ -134,6 +134,7 @@ describe('base preset: CLAUDE.md methodology (agnostic-M-03 3.1)', () => {
       ['scripts/lib/result.mjs', 'whole', false],
       ['scripts/lib/hubs.mjs', 'whole', false],
       ['scripts/lib/budget.mjs', 'whole', false],
+      ['scripts/lib/review-record.mjs', 'whole', false],
       ['scripts/lib/adapters/index.mjs', 'whole', false],
       ['scripts/lib/adapters/ts.mjs', 'whole', false],
       ['scripts/lib/adapters/dart.mjs', 'whole', false],
@@ -512,6 +513,7 @@ describe('base preset: regression guard for the base deployment (agnostic-M-03 3
     'scripts/lib/result.mjs',
     'scripts/lib/hubs.mjs',
     'scripts/lib/budget.mjs',
+    'scripts/lib/review-record.mjs',
     'scripts/lib/adapters/index.mjs',
     'scripts/lib/adapters/ts.mjs',
     'scripts/lib/adapters/dart.mjs',
@@ -688,7 +690,7 @@ describe('base preset: regression guard for the base deployment (agnostic-M-03 3
   test('3.7 each base copy under .planning/.gsd-preset-base is byte-equal to its deployed file', () => {
     const root = initWith({});
     const mirrors = listTree(root).filter((f) => f.startsWith('.planning/.gsd-preset-base/'));
-    assert.strictEqual(mirrors.length, 101, 'one base copy per preset file (not the settings, gitignore or manifest)');
+    assert.strictEqual(mirrors.length, 102, 'one base copy per preset file (not the settings, gitignore or manifest)');
     for (const m of mirrors) {
       const dest = m.slice('.planning/.gsd-preset-base/'.length);
       assert.ok(fs.readFileSync(path.join(root, m)).equals(fs.readFileSync(path.join(root, dest))), dest);
@@ -960,7 +962,7 @@ describe('base preset: pilot, three throwaway projects (agnostic-M-07 7.2)', () 
     '.gitignore', '.planning/cleanup-keep.txt', '.planning/gsd-project-manifest.json', 'CLAUDE.md',
     'docs/gsd/agent-ops-lessons.md', 'docs/gsd/engineering-lessons.md', 'docs/gsd/file-claims-template.md',
     'docs/gsd/guard-estate.md', 'docs/gsd/host-ops.md', 'docs/gsd/mutation-testing.md', 'docs/gsd/session-supervisor.md',
-    'scripts/affected-specs.mjs', 'scripts/affected-tests.mjs', 'scripts/lib/affected.mjs', 'scripts/run-selected-specs.mjs', 'scripts/lib/result.mjs', 'scripts/lib/hubs.mjs', 'scripts/lib/budget.mjs', 'scripts/lib/adapters/index.mjs', 'scripts/lib/adapters/ts.mjs', 'scripts/lib/adapters/dart.mjs', 'scripts/lib/adapters/sql.mjs',
+    'scripts/affected-specs.mjs', 'scripts/affected-tests.mjs', 'scripts/lib/affected.mjs', 'scripts/run-selected-specs.mjs', 'scripts/lib/result.mjs', 'scripts/lib/hubs.mjs', 'scripts/lib/budget.mjs', 'scripts/lib/review-record.mjs', 'scripts/lib/adapters/index.mjs', 'scripts/lib/adapters/ts.mjs', 'scripts/lib/adapters/dart.mjs', 'scripts/lib/adapters/sql.mjs',
     'scripts/no-stack-gates.mjs', 'scripts/gate-capture.mjs',
     'scripts/ci-diagnose.mjs', 'scripts/container-disk-guard.sh', 'scripts/dependency-scan-gate.mjs', 'scripts/findings-register.mjs',
     'scripts/hooks-apply.sh', 'scripts/lib/findings-register/owner.mjs', 'scripts/lib/findings-register/parse.mjs',

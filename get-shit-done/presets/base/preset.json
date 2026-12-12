@@ -592,6 +592,13 @@
       "guarded": false
     },
     {
+      "src": "scripts/lib/review-record.mjs",
+      "dest": "scripts/lib/review-record.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
       "src": "scripts/lib/adapters/index.mjs",
       "dest": "scripts/lib/adapters/index.mjs",
       "kind": "whole",
