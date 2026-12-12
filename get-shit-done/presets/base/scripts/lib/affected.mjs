@@ -42,6 +42,10 @@
 //                 matching it is parsed for the schema-qualified objects it creates or changes (sqlObjects); each graphed
 //                 file naming an object selects as if it had changed, and every object adds the buckets of the first
 //                 objects entry matching it (none: every bucket_files bucket); an unparsed statement widens to every bucket
+//   kind          optional "unit" (default) or "integration": no hub, depth or test_support cap, and a full selection is every candidate
+//   derive.edge_kinds.endpoint, .path, .sql   test-side edges (edge-kinds.mjs, sql-edge.mjs)
+//   always_run    entries may be { when: [globs], when_group: [names], files: [globs] }: added when a changed path or a selected group matches
+//   cost          optional { full_run_seconds, default_file_seconds, files, groups }: an estimate at or above the full run is the whole suite (cost.mjs)
 // The result's why lists, per changed path, the rule behind each bucket it selected. A changed candidate selects itself.
 // Failures are { ok: false, error } values; nothing here throws.
 import { spawnSync } from 'node:child_process';
