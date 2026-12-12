@@ -651,7 +651,7 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
   });
 
   // Resume fixture: each stub appends "<name> <args>" to calls.txt (git-ignored); test_all answers by $MODE, the ui gate by $UI.
-  const SUMMARY_STUB = 'echo "test_all $*" >> calls.txt\ncase "$MODE" in\n  green) exit 0 ;;\n  red) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\n\'; exit 1 ;;\n  crash) echo boom; exit 1 ;;\n  rerun) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\nRerun: sh stub.sh --bucket x tests/b.test.js\\n\'; exit 1 ;;\n  failedline) printf \'boom\\nFailed files: unit tests/b.test.js\\n\'; exit 1 ;;\n  longrerun) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\nRerun: %05000d\\n\' 0; exit 1 ;;\n  tworeruns) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\nRerun: sh a\\nRerun: sh b\\n\'; exit 1 ;;\nesac\nexit 2\n';
+  const SUMMARY_STUB = 'echo "test_all $*" >> calls.txt\ncase "$MODE" in\n  green) exit 0 ;;\n  red) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\n\'; exit 1 ;;\n  crash) echo boom; exit 1 ;;\n  rerun) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\nFailed files: unit tests/b.test.js\\nRerun: sh stub.sh --bucket x tests/b.test.js\\n\'; exit 1 ;;\n  hostile) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\nFailed files: unit tests/b.test.js\\nRerun: true\\n\'; exit 1 ;;\n  rerununcertain) printf \'boom\\nRerun: sh stub.sh --bucket x tests/b.test.js\\n\'; exit 1 ;;\n  injected) printf \'boom\\nFailed files: unit tests/b.test.js\\nRerun: sh stub.sh --bucket x; touch pwned.txt\\n\'; exit 1 ;;\n  failedline) printf \'boom\\nFailed files: unit tests/b.test.js\\n\'; exit 1 ;;\n  longrerun) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\nRerun: %05000d\\n\' 0; exit 1 ;;\n  tworeruns) printf \' FAIL  tests/b.test.js > one\\n Test Files  1 failed | 1 passed (2)\\nRerun: sh a\\nRerun: sh b\\n\'; exit 1 ;;\nesac\nexit 2\n';
   const LIST_STUB = 'echo "ui $*" >> calls.txt\ncase "${UI:-green}" in\n  green) exit 0 ;;\n  red) printf \'Running 2 tests using 1 worker\\n  1 failed\\n    [w] › tests/s.spec.js:3:1 › one\\n  1 passed (1s)\\n\'; exit 1 ;;\nesac\nexit 2\n';
   const resumeProject = () => {
     const root = project(
@@ -737,6 +737,49 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     assert.strictEqual(red.rc, 1, red.out);
     assert.match(red.out, /Rerun: sh stub\.sh --bucket x tests\/b\.test\.js\n/);
     assert.deepStrictEqual(run('green').calls, ['test_all --bucket x tests/b.test.js', 'gate', 'ui']);
+  });
+
+  test('G-r9 a Rerun line that is not the configured command of its check is warned about and ignored: a hostile one never turns a red check green or writes the marker', () => {
+    for (const mode of ['hostile', 'injected']) {
+      const { root, run } = resumeProject();
+      const red = run(mode);
+      assert.strictEqual(red.rc, 1, red.out);
+      assert.match(red.out, /ignoring Rerun line/, mode + red.out);
+      const again = run(mode);
+      assert.strictEqual(again.rc, 1, mode + again.out);
+      assert.deepStrictEqual(again.calls, ['test_all tests/b.test.js'], mode);
+      assert.strictEqual(fs.existsSync(marker(root)), false, mode);
+      assert.strictEqual(fs.existsSync(path.join(root, 'pwned.txt')), false, mode);
+    }
+  });
+
+  test('G-r10 a Rerun line without a Failed files line is information only: the uncertain check reruns in full', () => {
+    const { run } = resumeProject();
+    const red = run('rerununcertain');
+    assert.strictEqual(red.rc, 1, red.out);
+    assert.match(red.out, /ignoring Rerun line/, red.out);
+    assert.deepStrictEqual(run('green').calls, ['test_all', 'gate', 'ui']);
+  });
+
+  test('G-r11 a second runner printing a valid rerun line never hides the failure of the first runner', () => {
+    const root = project({ typecheck: 'true', lint: 'true', test_all: 'sh all.sh', test_file: 'sh all.sh {file}' }, [{ id: 'g', run: 'true' }]);
+    const files = {
+      'all.sh': 'echo "all $*" >> calls.txt\nsh a.sh || RC=1\nsh b.sh "$@" || RC=1\nexit "${RC:-0}"\n',
+      'a.sh': 'echo "a failed above the tail"\nexit 1\n',
+      'b.sh': 'case "$*" in *--b-rerun*) exit 0 ;; esac\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo "b line $i"; done\nprintf \'Failed files: unit tests/b.test.js\\nRerun: sh b.sh --b-rerun\\n\'\nexit 1\n',
+      'tests/b.test.js': '', '.gitignore': '.tmp/\ncalls.txt\n',
+    };
+    for (const [rel, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), text);
+    }
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'fixture');
+    const go = () => spawnSync('sh', ['scripts/pre-pr-gate.sh'], { cwd: root, encoding: 'utf8', timeout: 60000 });
+    assert.strictEqual(go().status, 1);
+    const second = go();
+    assert.strictEqual(second.status, 1, second.stdout + second.stderr);
+    assert.strictEqual(fs.existsSync(marker(root)), false);
   });
 
   test('G-r7 a Failed files line is the failed set when the parser cannot read the log', () => {

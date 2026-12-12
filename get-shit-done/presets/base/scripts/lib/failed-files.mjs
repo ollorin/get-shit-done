@@ -2,10 +2,11 @@
 // Prints the failed test files of a run log, one per line, for the pre-PR gate's resume. Exit 0 only when the set is
 // certain; exit 1 (reason on stderr) means "rerun everything".
 //   node scripts/lib/failed-files.mjs <log>           failed files, one per line
-//   node scripts/lib/failed-files.mjs --rerun <log>   the runner's own rerun command (exit 1 when there is none)
+//   node scripts/lib/failed-files.mjs --rerun <log> <configured command>   the runner's own rerun command (exit 1 when there is none or it is refused)
 // A runner may end a red log with "Failed files: <group> <file>..." and "Rerun: <ready command>"; only the last 20
 // lines are read, one such line each, no control character, at most 4096 characters; anything else is warned about on
-// stderr and ignored, so the report shapes below decide.
+// stderr and ignored, so the report shapes below decide. The Rerun line is used only with a valid Failed files line and
+// only when it starts with the configured command of the check (the third argument of --rerun) and adds plain words.
 // Two report shapes are read: a file summary (" FAIL  <file> > test" lines, one "Test Files  N failed | M passed (T)"
 // line) and a list report ("Running N tests using W workers", a "  N failed" count followed by its entries). Exactly one
 // shape must read the log as certain; a log neither reads, or both, is uncertain.
@@ -111,7 +112,20 @@ export const runnerLine = (log, prefix) => {
   return { ok: true, value };
 };
 
-export const rerunCommand = (log) => runnerLine(log, "Rerun: ");
+// Plain words only after the check's own command: no shell operator, quote, substitution or escape from the log.
+const SHELL_META = /[;&|<>`$(){}\\"'*?~#!]/;
+
+// rerunCommand(log, configured): the log's "Rerun:" line, only when it is the check's own command (the configured one, on a word
+// boundary, plus plain words) and a valid "Failed files:" line also names the failed set; anything else is a refusal with a reason.
+export const rerunCommand = (log, configured) => {
+  const line = runnerLine(log, "Rerun: ");
+  if (!line.ok) return line;
+  const rest = typeof configured === "string" && configured !== "" && line.value.startsWith(configured) ? line.value.slice(configured.length) : null;
+  if (rest === null || (rest !== "" && !rest.startsWith(" ")) || SHELL_META.test(rest)) return refuse("it is not the configured command of this check followed by plain words (printed for information: " + line.value + ")");
+  const declared = declaredFiles(log);
+  if (!declared.ok) return refuse("no valid Failed files line, so the failed set is uncertain and the whole check reruns (printed for information: " + line.value + ")");
+  return line;
+};
 
 // declaredFiles(log): the files of a "Failed files: <group> <file>..." line.
 export const declaredFiles = (log) => {
@@ -150,7 +164,7 @@ const main = (args) => {
     return 1;
   }
   if (rerun) {
-    const cmd = rerunCommand(read.text);
+    const cmd = rerunCommand(read.text, args[2]);
     warnUnlessAbsent(cmd, "Rerun");
     if (cmd.ok) console.log(cmd.value);
     return cmd.ok ? 0 : 1;

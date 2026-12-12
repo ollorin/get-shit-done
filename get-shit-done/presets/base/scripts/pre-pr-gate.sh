@@ -17,8 +17,10 @@
 # runs that command with only the failed files appended (a command whose log names test files must end with the runner
 # call that takes them). Any other tree, an uncomputable tree or a tree that changed during the run records and reuses
 # nothing. A runner may end a red log with "Failed files: <group> <file>..." and "Rerun: <command>" (scripts/lib/failed-files.mjs
-# validates both): the files are then the failed set and the command is printed verbatim and run as it is on the resume.
-# A record for this tree with a line that is not "pass<TAB>key" or "failed|rerun<TAB>key<TAB>file" fails the
+# validates both): the files are then the failed set. The command is printed; it is run as it is on the resume only when it starts
+# with this check's own configured command (word boundary, plain words after it) and the Failed files line is also present,
+# otherwise it is warned about and ignored (the files, or the whole check, rerun). The marker needs every configured check passed.
+# A record for this tree with a line that is not "pass<TAB>key", "cmd<TAB>key<TAB>command" or "failed|rerun<TAB>key<TAB>file" fails the
 # gate and is removed (the next run is a full run).
 set -u
 
@@ -145,6 +147,7 @@ printf '*\n' > "$LOGDIR/.gitignore"
 # The counter keeps two checks whose ids sanitize alike (a/b, a_b) or equal a stage id from overwriting each other's log.
 # A check recorded as passed on this tree is not run again; every result is recorded under the same key.
 CHECK_N=0
+PASSED_N=0
 run_check() {
   CHECK_N=$((CHECK_N + 1))
   KEY="$CHECK_N-$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_')"
@@ -154,6 +157,7 @@ run_check() {
     echo "  PASS  $1 (carried over: passed earlier on this tree)"
     echo "pass$TAB$KEY" >> "$TMPD/next"
     CARRIED=1
+    PASSED_N=$((PASSED_N + 1))
     return 0
   fi
   _start=$(date +%s)
@@ -163,6 +167,7 @@ run_check() {
   if [ "$_rc" -eq 0 ]; then
     echo "  PASS  $1 ($(( $(date +%s) - _start ))s)"
     echo "pass$TAB$KEY" >> "$TMPD/next"
+    PASSED_N=$((PASSED_N + 1))
     return 0
   fi
   echo "  FAIL  $1 ($(( $(date +%s) - _start ))s, exit $_rc)"
@@ -220,7 +225,7 @@ resume_check() {
   if [ "$_res" -eq 0 ]; then
     cat "$TMPD/failed" >> "$TMPD/rerun"
   # Only exit 1 is "tests failed": an interrupted run (130) can leave files unrun that its log does not show.
-  elif [ "$_res" -eq 1 ] && { node scripts/lib/failed-files.mjs --rerun "$LOG" > "$TMPD/now-cmd" || : > "$TMPD/now-cmd"; node scripts/lib/failed-files.mjs "$LOG" > "$TMPD/now-failed" || : > "$TMPD/now-failed"; [ -s "$TMPD/now-cmd" ] || [ -s "$TMPD/now-failed" ]; }; then
+  elif [ "$_res" -eq 1 ] && { node scripts/lib/failed-files.mjs --rerun "$LOG" "$3" > "$TMPD/now-cmd" || : > "$TMPD/now-cmd"; node scripts/lib/failed-files.mjs "$LOG" > "$TMPD/now-failed" || : > "$TMPD/now-failed"; [ -s "$TMPD/now-cmd" ] || [ -s "$TMPD/now-failed" ]; }; then
     sed "s/^/failed$TAB$_key$TAB/" "$TMPD/now-failed" >> "$TMPD/next"
     if [ -s "$TMPD/now-failed" ]; then grep -vxF -f "$TMPD/now-failed" "$TMPD/failed" >> "$TMPD/rerun"; fi
     echo "  failed files (a gate rerun on this tree runs only these; rerun one after a fix with the command shown):"
@@ -275,6 +280,13 @@ if [ -s "$TMPD/rerun" ]; then
 fi
 if [ "$CARRIED" -eq 1 ] && { [ "$TAINTED" -eq 1 ] || [ "$(tree_state)" != "$STATE" ]; }; then
   echo "pre-pr-gate: the tree changed during a run that reused earlier passes; no marker written. Re-run: scripts/pre-pr-gate.sh" >&2
+  exit 1
+fi
+
+# Final proof: every configured check ran and passed on this tree, whatever a rerun did for a single one.
+EXPECTED_N=$(awk -F"$TAB" '$1 == "G" || ($1 == "C" && ($2 == "typecheck" || $2 == "lint" || $2 == "test_all"))' "$TMPD/profile.tsv" | wc -l | tr -d ' ')
+if [ "$CHECK_N" -ne "$EXPECTED_N" ] || [ "$PASSED_N" -ne "$EXPECTED_N" ]; then
+  echo "pre-pr-gate: $PASSED_N of $EXPECTED_N configured checks passed; no marker written." >&2
   exit 1
 fi
 
