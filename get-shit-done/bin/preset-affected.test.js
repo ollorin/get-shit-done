@@ -29,12 +29,12 @@ const ALL_SPECS = ['e2e/smoke.spec.ts', 'e2e/cart.spec.ts', 'e2e/login.spec.ts',
 const ALL_TESTS = ['tests/scan-sources.test.ts', 'tests/db/cycle.test.ts', 'tests/unit/a.test.ts', 'tests/unit/scan-b.test.ts'];
 
 async function selectResult(raw, all, changed, texts = null) {
-  const { parseSelectorConfig, selectAffected, importGraph } = await load();
+  const { parseSelectorConfig, selectAffected, buildGraph } = await load();
   const config = parseSelectorConfig(raw, 'k');
   assert.ok(config.ok, config.error);
   const adapters = config.value.derive?.adapters;
   const extra = texts && adapters ? adapters.reduce((acc, ad) => ({ ...acc, ...(ad.context?.(all, (f) => texts.get(f)) ?? {}) }), {}) : {};
-  const graph = texts && { texts, deps: importGraph(texts, new Set(all), config.value.derive.aliases, { adapters, ...extra }) };
+  const graph = texts && { texts, ...buildGraph(texts, new Set(all), config.value.derive.aliases, { adapters, ...extra }) };
   return selectAffected({ changed, all, config: config.value, graph });
 }
 
@@ -632,5 +632,89 @@ describe('Dart adapter', () => {
     assert.strictEqual(pin(FILES['pubspec.yaml'], dev, new Set()), true);
     assert.strictEqual(pin(FILES['pubspec.yaml'], dev, new Set(['mockito'])), false);
     assert.strictEqual(pin(FILES['pubspec.yaml'], FILES['pubspec.yaml'].replace('sdk: flutter', 'sdk: other'), new Set()), false);
+  });
+});
+
+describe('edge kinds, depth cap and hubs', () => {
+  const BASE = {
+    file_pattern: '^e2e/.*\\.spec\\.ts$',
+    derive: { sources: '^(src|e2e)/', routes: '^src/pages/(.+?)\\.astro$' },
+  };
+  const run = (files, raw, changed) => select(raw, Object.keys(files), changed, new Map(Object.entries(files)));
+
+  test('a test_support change selects only the specs that import it directly', async () => {
+    const files = {
+      'e2e/helpers/nav.ts': 'export const go = 1;',
+      'e2e/helpers/wrap.ts': 'import "./nav";',
+      'e2e/a.spec.ts': 'import "./helpers/nav";',
+      'e2e/b.spec.ts': 'import "./helpers/wrap";',
+    };
+    const raw = { ...BASE, derive: { ...BASE.derive, edge_kinds: { test_support: '^e2e/helpers/' } } };
+    const kinded = await run(files, raw, ['e2e/helpers/nav.ts']);
+    assert.deepStrictEqual(kinded.files, ['e2e/a.spec.ts']);
+    assert.deepStrictEqual(kinded.paths, ['e2e/helpers/nav.ts: kind=test_support, edge=import, n=1']);
+    assert.deepStrictEqual((await run(files, BASE, ['e2e/helpers/nav.ts'])).files, ['e2e/a.spec.ts', 'e2e/b.spec.ts']);
+  });
+
+  test('max_depth cuts the importer walk; a Dart part edge costs no hop', async () => {
+    const files = {
+      'src/core.ts': 'export const c = 1;',
+      'src/mid.ts': 'import "./core";',
+      'src/top.ts': 'import "./mid";',
+      'e2e/near.spec.ts': 'import "../src/mid";',
+      'e2e/deep.spec.ts': 'import "../src/top";',
+    };
+    const capped = { ...BASE, derive: { ...BASE.derive, max_depth: 2 } };
+    assert.deepStrictEqual((await run(files, capped, ['src/core.ts'])).files, ['e2e/near.spec.ts']);
+    assert.deepStrictEqual((await run(files, BASE, ['src/core.ts'])).files, ['e2e/deep.spec.ts', 'e2e/near.spec.ts']);
+    const dart = { file_pattern: '^t/.*_test\\.dart$', derive: { adapters: ['dart'], sources: '^lib/', routes: '^none$', max_depth: 1 } };
+    const dartFiles = {
+      'lib/a_part.dart': "part of 'a.dart';",
+      'lib/a.dart': "part 'a_part.dart';",
+      't/a_test.dart': "import '../lib/a.dart';",
+    };
+    assert.deepStrictEqual((await run(dartFiles, dart, ['lib/a_part.dart'])).files, ['t/a_test.dart']);
+  });
+
+  test('a hub by percent selects its tier plus its direct users; a declared hub does so below the percent', async () => {
+    const files = {
+      'src/auth.ts': 'export const a = 1;',
+      'src/session.ts': 'import "./auth";',
+      'src/perm.ts': 'export const p = 1;',
+      'e2e/login.spec.ts': 'import "../src/auth";',
+      'e2e/cart.spec.ts': 'import "../src/session";',
+      'e2e/shop.spec.ts': 'import "../src/session";',
+      'e2e/smoke.spec.ts': 'x',
+      'e2e/admin.spec.ts': 'import "../src/perm";',
+    };
+    const raw = {
+      ...BASE,
+      tiers: { smoke: ['e2e/smoke.spec.ts'], 'perm-smoke': ['e2e/login.spec.ts'] },
+      derive: { ...BASE.derive, hub: { max_percent: 25, smoke: 'smoke' }, hubs: [{ match: '^src/perm\\.ts$', smoke: 'perm-smoke' }] },
+    };
+    const auth = await run(files, raw, ['src/auth.ts']);
+    assert.deepStrictEqual(auth.files, ['e2e/login.spec.ts', 'e2e/smoke.spec.ts']);
+    assert.deepStrictEqual(auth.hubs, [{ path: 'src/auth.ts', declared: false, percent: 60, tier: 'smoke', selected: 2 }]);
+    assert.deepStrictEqual((await run(files, raw, ['src/perm.ts'])).files, ['e2e/admin.spec.ts', 'e2e/login.spec.ts']);
+    assert.deepStrictEqual((await run(files, { ...raw, derive: { ...raw.derive, hubs: [] } }, ['src/perm.ts'])).files, ['e2e/admin.spec.ts']);
+    assert.deepStrictEqual((await run(files, raw, ['src/auth.ts', 'src/perm.ts'])).files, ['e2e/admin.spec.ts', 'e2e/login.spec.ts', 'e2e/smoke.spec.ts']);
+    assert.strictEqual((await selectResult({ ...raw, tiers: { smoke: ['e2e/nope.spec.ts'] }, derive: { ...raw.derive, hubs: [] } }, Object.keys(files), ['src/auth.ts'], new Map(Object.entries(files)))).ok, false);
+  });
+
+  test('a migration object named only by test support selects no spec', async () => {
+    const files = {
+      'db/m1.sql': 'create table app.t (id int);',
+      'e2e/helpers/seed.ts': 'insert into app.t values (1);',
+      'e2e/a.spec.ts': 'import "./helpers/seed";',
+      'src/q.ts': 'select * from app.t;',
+      'e2e/b.spec.ts': 'import "../src/q";',
+    };
+    const raw = { ...BASE, derive: { ...BASE.derive, migrations: { match: '^db/' }, edge_kinds: { test_support: '^e2e/helpers/' } } };
+    const { parseSelectorConfig, selectAffected, buildGraph } = await load();
+    const config = parseSelectorConfig(raw, 'k').value;
+    const texts = new Map(Object.entries(files));
+    const graph = { texts, sql: new Map([['db/m1.sql', files['db/m1.sql']]]), ...buildGraph(texts, new Set(Object.keys(files)), []) };
+    const r = selectAffected({ changed: ['db/m1.sql'], all: Object.keys(files), config, graph });
+    assert.deepStrictEqual(r.value.files, ['e2e/b.spec.ts']);
   });
 });

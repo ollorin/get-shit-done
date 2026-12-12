@@ -578,6 +578,13 @@
       "guarded": false
     },
     {
+      "src": "scripts/lib/hubs.mjs",
+      "dest": "scripts/lib/hubs.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
       "src": "scripts/lib/adapters/index.mjs",
       "dest": "scripts/lib/adapters/index.mjs",
       "kind": "whole",

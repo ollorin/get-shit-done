@@ -20,6 +20,7 @@
 //                 the text of a file it imports) names the page's route
 //   derive.routes_in_text optional boolean: routes is matched against the text of each source file ($1 of every match is a
 //                 route it declares, as a router table does) instead of against its path
+//   tiers, derive.edge_kinds, derive.max_depth, derive.hub, derive.hubs: test-support edges, the depth cap and hubs (hubs.mjs)
 //   derive.adapters optional [id]: the language adapters that build the import graph (default ["ts"]; ids: ts, dart,
 //                 sql; see adapters/); an adapter also owns the manifest (package.json, pubspec.yaml) whose
 //                 dev-only change is no harness change
@@ -37,6 +38,7 @@ import path from 'node:path';
 import { adapterIds, adaptersOf, DEFAULT_ADAPTERS } from './adapters/index.mjs';
 import { sqlObjects } from './adapters/sql.mjs';
 import { pinOnlyManifest, ts } from './adapters/ts.mjs';
+import { boundedReach, hubOf, parseAccountable, parseTiers } from './hubs.mjs';
 import { done, fail, unique } from './result.mjs';
 
 export { pinOnlyManifest, sqlObjects };
@@ -90,7 +92,7 @@ function parseMigrations(raw, key, bucketFiles) {
   return bad ?? done({ match: m.value, objects: rawObjects.map((o, i) => ({ re: objects.value[i], buckets: o.buckets })) });
 }
 
-function parseDerive(raw, key, bucketFiles) {
+function parseDerive(raw, key, bucketFiles, tiers) {
   if (raw === undefined) return done(null);
   if (!isPlainObject(raw)) return fail(`${key}.derive must be an object`);
   const { sources, routes, aliases = {}, harness_text: harnessText = [], adapters = DEFAULT_ADAPTERS, routes_in_text: routesInText = false } = raw;
@@ -106,8 +108,9 @@ function parseDerive(raw, key, bucketFiles) {
   const r = compile(routes, `${key}.derive.routes`);
   const m = parseMigrations(raw.migrations, key, bucketFiles);
   const h = compileAll(harnessText, `${key}.derive.harness_text`);
-  const bad = [s, r, m, h].find((x) => !x.ok);
-  return bad ?? done({ sources: s.value, routes: r.value, aliases: Object.entries(aliases), migrations: m.value, harnessText: h.value, routesInText, adapters: adaptersOf(adapters) });
+  const accountable = parseAccountable(raw, tiers, key);
+  const bad = [s, r, m, h, accountable].find((x) => !x.ok);
+  return bad ?? done({ sources: s.value, routes: r.value, aliases: Object.entries(aliases), migrations: m.value, harnessText: h.value, routesInText, adapters: adaptersOf(adapters), ...accountable.value });
 }
 
 export function parseSelectorConfig(raw, key) {
@@ -127,8 +130,9 @@ export function parseSelectorConfig(raw, key) {
   const ignoreRes = compileAll(ignore, `${key}.ignore`);
   const mapRes = compileAll(map.map((m) => m.match), `${key}.map.match`);
   const bucketFiles = parseBucketFiles(raw.bucket_files, key, map);
-  const derive = bucketFiles.ok ? parseDerive(raw.derive, key, bucketFiles.value) : bucketFiles;
-  const bad = [filePattern, fallbackRes, ignoreRes, mapRes, bucketFiles, derive].find((r) => !r.ok);
+  const tiers = parseTiers(raw.tiers, key);
+  const derive = bucketFiles.ok && tiers.ok ? parseDerive(raw.derive, key, bucketFiles.value, tiers.value) : bucketFiles;
+  const bad = [filePattern, fallbackRes, ignoreRes, mapRes, bucketFiles, tiers, derive].find((r) => !r.ok);
   if (bad) return bad;
   return done({
     filePattern: filePattern.value,
@@ -138,6 +142,8 @@ export function parseSelectorConfig(raw, key) {
     map: map.map((m, i) => ({ re: mapRes.value[i], files: m.files ?? [], buckets: m.buckets ?? [] })),
     bucketFiles: bucketFiles.value,
     derive: derive.value,
+    tiers: tiers.value,
+    explain: derive.value !== null && (derive.value.testSupport !== null || derive.value.maxDepth < Infinity || derive.value.hub !== null || derive.value.hubs.length > 0),
   });
 }
 
@@ -149,14 +155,17 @@ const FOLLOWED = new Set(['import', 'part']);
 
 // texts: Map of graphed file to its text; files: every path in the tree. Returns a Map of file to the files it imports
 // (type-only edges are dropped). opts: adapters (default: ts), packages (Dart: package name to its pubspec directory).
-export function importGraph(texts, files, aliases, opts = {}) {
+export function buildGraph(texts, files, aliases, opts = {}) {
   const { adapters = [ts], packages = new Map() } = opts;
   const ctx = { files, aliases, packages };
-  return new Map([...texts].map(([f, text]) => [
-    f,
-    unique(adapters.filter((a) => a.claims(f)).flatMap((a) => a.edges(f, text, ctx)).filter((e) => FOLLOWED.has(e.kind)).map((e) => e.to)),
-  ]));
+  const edges = new Map([...texts].map(([f, text]) => [f, adapters.filter((a) => a.claims(f)).flatMap((a) => a.edges(f, text, ctx)).filter((e) => FOLLOWED.has(e.kind))]));
+  return {
+    deps: new Map([...edges].map(([f, es]) => [f, unique(es.map((e) => e.to))])),
+    parts: new Set([...edges].flatMap(([f, es]) => es.filter((e) => e.kind === 'part').map((e) => `${f}\0${e.to}`))),
+  };
 }
+
+export const importGraph = (texts, files, aliases, opts) => buildGraph(texts, files, aliases, opts).deps;
 
 // Every file reachable from start along edges, entering only files enter() accepts (start always).
 function closure(start, edges, enter = () => true) {
@@ -199,19 +208,22 @@ function deriver(graph, known, derive, harness, ignored) {
     const res = prefixes.map((p) => new RegExp(`/${escapeRe(p)}(?![\\w-])`));
     return res.length === 0 ? [] : [...known].filter((c) => res.some((re) => re.test(reachText.get(c))));
   };
-  return { reach: (p) => closure(p, reverse, (f) => !ignored(f)), routeSpecs };
+  const isPart = (from, to) => (graph.parts ?? new Set()).has(`${from}\0${to}`);
+  const walk = (p, maxDepth) => boundedReach(p, reverse, { isPart, enter: (f) => !ignored(f), maxDepth });
+  return { reach: (p) => walk(p, derive.maxDepth), direct: (p) => walk(p, 1), routeSpecs };
 }
 
-const NO_DERIVE = { reach: (p) => [p], routeSpecs: () => [] };
+const NO_DERIVE = { reach: (p) => [p], direct: (p) => [p], routeSpecs: () => [] };
 
 // The graphed files (other than the migration) whose text names the object as a schema-qualified token.
-const callersOf = (texts, object, self) => {
+const callersOf = (texts, object, self, isSupport) => {
   const re = new RegExp(`(?<![\\w.])${escapeRe(object)}(?!\\w)`, 'i');
-  return [...texts].filter(([f, t]) => f !== self && re.test(t)).map(([f]) => f);
+  return [...texts].filter(([f, t]) => f !== self && !isSupport(f) && re.test(t)).map(([f]) => f);
 };
 
 // Places one changed path: the candidates it selects, the buckets it names and why.
 function placer({ config, known, graph, derived, everyBucket, ignored }) {
+  const isSupport = (f) => config.derive?.testSupport?.test(f) ?? false;
   const mappedFor = (p) => config.map.flatMap((m) => {
     const match = m.re.exec(p);
     return match ? m.files.map((t) => expand(t, match)).filter((f) => known.has(f)) : [];
@@ -219,15 +231,41 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
   const bucketsFor = (p) => config.map.flatMap((m) => (m.re.test(p) ? m.buckets : []));
   // A map entry that matches the changed path itself is the specific rule: the map entries of its importers are skipped.
   const placeReach = (p) => {
-    const reach = derived.reach(p);
+    const support = config.derive?.testSupport?.test(p) ?? false;
+    const reach = support ? derived.direct(p) : derived.reach(p);
     const mapped = config.map.some((m) => m.re.test(p)) ? [p] : reach;
+    const candidates = reach.filter((q) => known.has(q));
+    const routed = support ? [] : derived.routeSpecs(reach);
+    const files = unique([...candidates, ...mapped.flatMap(mappedFor), ...routed]);
+    const hub = support || !config.derive ? null : hubOf(p, { count: files.length, total: known.size }, config.derive);
+    return hub ? placeHub(p, hub) : placeFlat(p, { support, mapped, candidates, routed, files });
+  };
+  const placeFlat = (p, { support, mapped, candidates, routed, files }) => {
     const via = mapped.filter((q) => bucketsFor(q).length > 0);
     const buckets = unique(mapped.flatMap(bucketsFor));
+    const edges = [['import', candidates.length], ['route', routed.filter((f) => !candidates.includes(f)).length]];
     return {
       path: p,
-      files: unique([...reach.filter((q) => known.has(q)), ...mapped.flatMap(mappedFor), ...derived.routeSpecs(reach)]),
+      files,
       buckets,
       why: buckets.length === 0 ? [] : [`${p}: buckets ${buckets.join(', ')} by the map entries of ${via.join(', ')}`],
+      paths: edges.filter(([, n]) => n > 0).map(([edge, n]) => `${p}: kind=${support ? 'test_support' : 'source'}, edge=${edge}, n=${n}`),
+      hubs: [],
+    };
+  };
+  // A hub selects its tier, the candidates that import it directly or name its own route, and what the map names for it.
+  const placeHub = (p, hub) => {
+    const tier = (config.tiers[hub.tier] ?? []).filter((f) => known.has(f));
+    const files = unique([...tier, ...derived.direct(p).filter((q) => known.has(q)), ...derived.routeSpecs([p]), ...mappedFor(p)]);
+    const buckets = unique(bucketsFor(p));
+    const pct = Math.round(hub.percent);
+    return {
+      path: p,
+      files,
+      buckets,
+      why: buckets.length === 0 ? [] : [`${p}: buckets ${buckets.join(', ')} by its own map entry`],
+      paths: [`${p}: kind=hub, edge=import, n=${files.length} (${hub.declared ? 'declared hub' : `reach ${pct}% of candidates`}; tier ${hub.tier ?? 'none'}, direct users)`],
+      hubs: [{ path: p, declared: hub.declared, percent: pct, tier: hub.tier ?? null, selected: files.length }],
     };
   };
   // A changed migration selects through the files that name its objects, plus, for every object (a table is reached
@@ -235,8 +273,8 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
   // (none: every bucket); a statement the parser cannot place widens to every bucket.
   const placeMigration = (p, rules) => {
     const objects = sqlObjects(graph.sql?.get(p));
-    if (!objects.ok) return { path: p, files: [], buckets: everyBucket, why: [`${p}: ${objects.error}; every named bucket`] };
-    const callers = objects.value.map((o) => ({ o, files: callersOf(graph.texts, o, p) }));
+    if (!objects.ok) return { path: p, files: [], buckets: everyBucket, why: [`${p}: ${objects.error}; every named bucket`], paths: [], hubs: [] };
+    const callers = objects.value.map((o) => ({ o, files: callersOf(graph.texts, o, p, isSupport) }));
     const fromCallers = unique(callers.flatMap((c) => c.files)).map(placeReach);
     const ruleFor = (o) => rules.find((r) => r.re.test(o))?.buckets ?? everyBucket;
     const ruled = callers.map(({ o, files }) => ({ o, files, buckets: ruleFor(o) }));
@@ -244,6 +282,8 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
       path: p,
       files: unique(fromCallers.flatMap((x) => x.files)),
       buckets: unique([...fromCallers.flatMap((x) => x.buckets), ...ruled.flatMap((x) => x.buckets)]),
+      paths: [...fromCallers.flatMap((x) => x.paths), `${p}: kind=source, edge=migration, n=${unique(fromCallers.flatMap((x) => x.files)).length}`],
+      hubs: fromCallers.flatMap((x) => x.hubs),
       why: [
         ...ruled.filter((x) => x.buckets.length > 0).map(({ o, files, buckets }) => `${p}: ${o} buckets ${buckets.join(', ')}; named by ${files.join(', ') || 'no file'}`),
         ...fromCallers.flatMap((x) => x.why),
@@ -252,7 +292,7 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
   };
   const migrations = graph && config.derive?.migrations;
   const place = (p) => (migrations?.match.test(p) ? placeMigration(p, migrations.objects) : placeReach(p));
-  return (p) => (ignored(p) ? { path: p, files: [], buckets: [], why: [] } : place(p));
+  return (p) => (ignored(p) ? { path: p, files: [], buckets: [], why: [], paths: [], hubs: [] } : place(p));
 }
 
 // A fallback or unmapped path widens to every bucket_files bucket (full: false); a UI selection never means every
@@ -261,6 +301,8 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
 // always_run is an error value, never a pass.
 export function selectAffected({ changed, all, config, graph = null }) {
   const known = new Set(all.filter((f) => config.filePattern.test(f)));
+  const strayTier = Object.entries(config.tiers).flatMap(([name, files]) => files.map((f) => [name, f])).find(([, f]) => !known.has(f));
+  if (strayTier) return fail(`tier ${strayTier[0]} entry ${JSON.stringify(strayTier[1])} is not a known candidate file`);
   const harness = (f) => config.fallback.some((re) => re.test(f));
   const ignored = (f) => config.ignore.some((re) => re.test(f));
   const derived = graph && config.derive ? deriver(graph, known, config.derive, harness, ignored) : NO_DERIVE;
@@ -277,16 +319,17 @@ export function selectAffected({ changed, all, config, graph = null }) {
   const files = unique([...config.always, ...fromChanges]);
   // why: one line per changed path that selected a bucket, naming the rule; additive to the earlier output shape.
   const bucketWhy = [...new Set(placed.flatMap((x) => x.why))];
+  const explain = config.explain ? { paths: placed.flatMap((x) => x.paths), hubs: placed.flatMap((x) => x.hubs) } : {};
   if (why) {
     return done(widened.length > 0
-      ? { full: false, files, buckets, reason: `${why} widens to every named bucket`, why: bucketWhy }
-      : { full: true, files, buckets, reason: why, why: bucketWhy });
+      ? { full: false, files, buckets, reason: `${why} widens to every named bucket`, why: bucketWhy, ...explain }
+      : { full: true, files, buckets, reason: why, why: bucketWhy, ...explain });
   }
   const namedOnly = buckets.filter((b) => !config.bucketFiles?.has(b));
   if (changed.some(isSource) && fromChanges.length === 0 && namedOnly.length === 0) {
     return fail(`empty selection: changed source paths select nothing beyond always_run (buckets: ${buckets.join(', ')})`);
   }
-  return done({ full: false, files, buckets, reason: changed.length === 0 ? 'no changes: always-run set' : 'changed paths mapped', why: bucketWhy });
+  return done({ full: false, files, buckets, reason: changed.length === 0 ? 'no changes: always-run set' : 'changed paths mapped', why: bucketWhy, ...explain });
 }
 
 // The review record of a selection (scripts/run-selected-specs.mjs): one "base: <ref>" line, one "review: ok" or
