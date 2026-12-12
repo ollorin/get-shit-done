@@ -200,8 +200,8 @@ describe('igaming preset snapshot (agnostic-C1)', () => {
     }
   });
 
-  test('G8 overrides are exactly CLAUDE.md and the settings file, each a known golden entry', () => {
-    assert.deepStrictEqual([...overrides().keys()].sort(), [SETTINGS_DEST, 'CLAUDE.md']);
+  test('G8 overrides are exactly CLAUDE.md, the settings file and the pre-pr gates rule, each a known golden entry', () => {
+    assert.deepStrictEqual([...overrides().keys()].sort(), ['.claude/rules/pre-pr-quality-gates.md', SETTINGS_DEST, 'CLAUDE.md']);
     for (const d of overrides().keys()) assert.ok(golden().has(d), `override without golden entry: ${d}`);
   });
 

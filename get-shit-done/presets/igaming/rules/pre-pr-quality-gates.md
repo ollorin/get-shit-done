@@ -33,8 +33,8 @@ This single script mirrors `.github/workflows/pr-validation.yml` exactly. It:
   frontend builds + lint, import-map freshness, RPC insert-order safety,
   env-manifest parity, migration completeness, docs vale/markdownlint, the
   fp/routing/sizing violation ratchet, the `Quality — ESLint Size/Typed Ratchet` stage
-  (`pnpm lint:quality` and `scripts/validation/strict-index-ratchet.ts`, `scripts/preflight.sh:599-601`;
-  CI job `quality-lint`, `pr-validation.yml:1062`), the migration-security gate, the
+  (`pnpm lint:quality` and `scripts/validation/strict-index-ratchet.ts`, `scripts/preflight.sh:614-616`;
+  CI job `quality-lint`, `pr-validation.yml:1071`), the migration-security gate, the
   dependency **CVE/OSV scan gate** (`scripts/cve-scan-gate.ts`, wired into
   preflight itself), the MILE-07 flake-prevention gate (`pr-validation.yml:201`), and the
   `next` CVE-waiver tripwire. Static analysis cannot flake, so a second identical run adds only
@@ -59,41 +59,47 @@ This single script mirrors `.github/workflows/pr-validation.yml` exactly. It:
 - `--all` — force all checks regardless of changes
 - `--backend` / `--frontend` — scope to one layer
 - `--skip-twice` — skips the flake-sensitive second run (NOT PR-ready, for quick local checks only)
+- `--stack-only` — migration completeness + integration twice, all scope; no unit, frontend or other Stage A; writes no `.preflight-passed`; excludes `--no-stack` and `--skip-twice`
 - `--no-stack` — window-entry gate: Stage A + unit tests with coverage + frontend tests; no stack, lock, DB or
   `.preflight-passed`. Exit 0 = `WINDOW-ENTRY GATE GREEN`, 1 = red; contract at `scripts/preflight.sh:43-57`
-  (timeout/CI divergence as in the unit-stage bullet above; signal handling `:111-112`; no host sweep: the `# --no-stack skips the host-wide sweep` branch in `scripts/preflight.sh`, before `header "Backend — Unit Tests (test:ci, matches CI)"`).
+  (timeout/CI divergence as in the unit-stage bullet above; signal handling `:115-116`; no host sweep: the `# --no-stack skips the host-wide sweep` branch in `scripts/preflight.sh`, before `header "Backend — Unit Tests (test:ci, matches CI)"`).
 
-Serve teardown before the scrubbed integration restart is bounded by `EDGE_TEARDOWN_GRACE_S` (default 15, SIGTERM to SIGKILL; clamped below the deadline) and `EDGE_TEARDOWN_TIMEOUT_S` (default 60, hard deadline); each docker call in it is bounded by `EDGE_DOCKER_TIMEOUT_S` (default 15, a hung docker fails loudly); see `scripts/preflight.sh` `teardown_serve_cli`. Teardown signals only serve CLIs whose `--workdir` (else cwd) is under this repo root (`serve_cli_in_repo`). `PREFLIGHT_SERVE_CLI_PATTERN`, `PREFLIGHT_SERVE_LOGS_PATTERN` and `PREFLIGHT_REPO_ROOT` override the process-match patterns and repo root for the unit test only and are never set in CI or real runs.
-
-**Lowering the quality-lint baseline:** after fixing violations run
-`deno run --allow-read --allow-write=.tmp,eslint-quality-suppressions.json --allow-run --allow-env scripts/validation/quality-lint-stage.ts --prune`
-(`eslintArgs("prune")`, `quality-lint-stage.ts:28-33`) and commit the smaller `eslint-quality-suppressions.json`.
-Never re-run `--write-baseline`: `writeBaselineRefusal` (`quality-lint-stage.ts:37`) refuses it while the file exists.
+**Quality-lint suppressions:** `eslint-quality-suppressions.json` is `{}`, pinned by V2 in `scripts/validation/quality-lint-ratchet.test.ts`; a new hit is fixed, never suppressed.
 
 The "before claiming done" checklist (check/lint/fmt/fp-gate/typecheck/p0-tier-delta) lives in
 `CLAUDE.md` → "Before Creating a PR".
 
-### Test cost: where preflight runs (phases and plans)
+### Test cost: one full run per milestone, named sets in phases
 
-The PR-time requirement above applies in full. Earlier in a phase, cost is bounded:
+The PR-time requirement above applies in full at the milestone PR (Phase 422 pre-PR): preflight twice-green,
+Stage A, push marker; that is the milestone's one full run. Within a phase, cost is bounded:
 
-1. **Inside a plan and in fix loops:** run only the affected test files (`deno task test <file>`;
-   `npx nx test <project>` for frontend) plus the single bucket containing them
-   (`scripts/run-integration-tests.sh --bucket=...`), once. No full `scripts/preflight.sh` inside a plan.
-2. **One full `scripts/preflight.sh` per phase**, on the final phase tree, before Sonnet
-   pre-verification. After fixing its findings, rerun only what the fixes touch.
-3. **The phase-end preflight is a single pass; "tests green twice" over all buckets runs only at
-   milestone end / before the milestone PR**, never per plan or per phase. `--skip-twice` is for
-   phase-end and intermediate runs and is never claimed PR-ready; only the two-pass run writes the
-   PR-ready marker.
-4. **Cheap gates run on their own, early:** `test:ci` coverage for touched libs, `deno check`, lint,
-   fmt, fp-gate. The phase-final full preflight stays mandatory: it catches cross-module breakage
-   (fmt vs a pin test, a contract change vs another plan's test).
-5. **Window entry:** before a live-window request, `scripts/preflight.sh --no-stack` must be green
+1. **Inside a plan and in fix loops:** run only the affected unit files (`deno task test <file>`;
+   `npx nx test <project>` for frontend). Integration files run through their bucket by name:
+   `scripts/run-integration-tests.sh --bucket=<id> <file.integration.test.ts>...`, which uses the bucket's
+   exact env and fails if a file is not in that bucket. No full `scripts/preflight.sh` inside a plan.
+2. **One named-set run per phase**, on the final phase tree, before the final review, in `captures/gates.txt`:
+   the static gates (check, lint, fmt, fp-gate), then only the named sets, never `test_all` or a full
+   `scripts/preflight.sh`: the files `node scripts/affected-tests.mjs <base>` prints (always-run set,
+   every test the phase added or changed, mapped files and buckets; map in `.planning/config.json`
+   `stack.affected.tests`), each existing test file the plans' `<acceptance>` rows cite, and the
+   integration files the phase touched. Run each printed unit file `f` as `cd apps/api && deno task test ${f#apps/api/}`
+   (a `scripts/` file: `deno test --config apps/api/deno.json --allow-all <f>` from the root, as
+   `test:repo-scripts` does). Each integration file runs once, inside its bucket: `scripts/run-integration-tests.sh --bucket=<id> <file>...`
+   (one `--bucket=` per run, `run-integration-tests.sh:38`; the prepass runs only when it is the named bucket).
+3. **`full: true` still prints only that set;** it means the set is no regression net for the diff, and the
+   SUMMARY says so in one line. A selector that exits non-zero is a failed gate: fix its config or base and
+   rerun it, never fall back to the full suite. A phase's own money/auth/KYC/RNG tests and mutants always run;
+   a regression outside the named sets is caught only by the milestone's full run.
+4. **After a fix, rerun only the failed files by name:** the runner prints `Rerun: scripts/run-integration-tests.sh --bucket=<id> <files>`
+   on a red bucket. Use that line, appended to the capture. The whole bucket runs once at the phase gate, not per fix. `--skip-twice` is for phase-end and intermediate runs and is never PR-ready;
+   only the milestone's two-pass run writes the push marker.
+5. **Cheap gates run on their own, early:** `test:ci` coverage for touched libs, `deno check`, lint, fmt, fp-gate.
+6. **Window entry:** before a live-window request, `scripts/preflight.sh --no-stack` must be green
    on the merge candidate. Guidance: run it from a throwaway `git worktree` so the working tree
    stays clean (no script enforces this). A red entry gate means no window request.
    Stack-free gates are cleared BEFORE entering the lock, never inside it.
-6. **Per-plan buckets while a window is open:** each reviewed plan lands and runs its own bucket
+7. **Per-plan buckets while a window is open:** each reviewed plan lands and runs its own bucket
    (`scripts/run-integration-tests.sh --bucket=...`) once, while the lock is held for the window.
    Plans are not batched to phase end; a plan that cannot land alone is split first.
 
@@ -184,7 +190,7 @@ The floor now moves **only when a human commits it in a PR**:
   `coverage-baseline.json` **in the same PR** as the change that earned it. Never hand-edit a value
   downward; if real coverage regresses, fix the regression, don't lower the floor.
 - **Deleting redundant tests is allowed** when the floor still holds, or when the uncovered lines are
-  a pure barrel (only `export ... from` statements). The reviewed exclusion list is planned for Phase 418 (built before the first barrel test is deleted, via `deno coverage --exclude` fed from that list); until then, deleting a test must not drop a domain below its baseline.
+  a pure barrel (only `export ... from` statements). The reviewed exclusion list is `apps/api/coverage-barrels.json`, applied by `excludeLcovFiles` (the gate's lcov) and `coverageArgs` (`deno coverage --exclude`) in `apps/api/scripts/coverage-barrels.ts`; until a barrel is listed there, deleting a test must not drop a domain below its baseline.
 
 Run coverage locally:
 ```bash
@@ -205,5 +211,3 @@ For the hardening plan, see `.planning/phases/270-coverage-gate-hardening/` and
 - Claiming "tests pass" without actually running them is never acceptable
 - Each gate must produce visible output proving it ran and passed
 - The `git push` hook blocks unless `.preflight-passed` marker exists (< 30 min old). Only the full two-pass run writes it (`touch "$REPO_ROOT/.preflight-passed"` in the `header "RUN 2 (flake-sensitive re-run)"` block of `scripts/preflight.sh`; `--skip-twice` exits inside the `if $SKIP_TWICE; then` block that precedes `header "Database Reset (between runs)"`, first), so a phase-end single pass needs a full two-pass run before any push.
-
-Preflight pass 1 refuses to start the integration stage when the 1-minute load average exceeds 2x the core count, or swap used exceeds 90% of total and is at least 6 GiB; the message names the numbers and the top-5 CPU processes, and the refusal is recorded as "integration tests NOT RUN: host not quiet" (a failed `integration-tests` stage). Swap between 80% and that hard limit only prints a warning. Pass 2 prints the stats and never refuses. Unreadable load or core-count output fails closed (a blind guard must not pass); unreadable swap output only warns. `PREFLIGHT_ALLOW_BUSY_HOST=1` overrides it (`host_load_guard` in `scripts/preflight.sh`).
