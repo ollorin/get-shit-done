@@ -846,6 +846,18 @@ describe('final review fixes: every widening path, budget-only explain, config d
     assert.deepStrictEqual([r.value.paths, r.value.hubs, r.value.cuts].map(Array.isArray), [true, true, true]);
   });
 
+  test('the config digest does not change with JSON key order', async () => {
+    const { configDigest } = await load();
+    assert.strictEqual(configDigest({ a: 1, b: { c: 2, d: [1, { x: 1, y: 2 }] } }), configDigest({ b: { d: [1, { y: 2, x: 1 }], c: 2 }, a: 1 }));
+  });
+
+  test('an empty widenedBy list does not pass an over-budget run', async () => {
+    const { checkBudget } = await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'budget.mjs')).href);
+    const candidates = Array.from({ length: 40 }, (_, i) => `e2e/s${i}.spec.ts`);
+    const r = checkBudget({ run: candidates, candidates, budget: { maxFiles: 15, maxPercent: 15 }, changed: ['a'], scoped: false, widenedBy: [], keeps: [] });
+    assert.strictEqual(r.ok, false);
+  });
+
   test('the config digest follows the selector config and is a hex sha256', async () => {
     const { configDigest } = await load();
     const a = configDigest({ file_pattern: 'a' });
@@ -891,6 +903,30 @@ describe('delta review fixes: command path, type-only runtime files, Dart split 
     const types = fixture({}, { ...importer, 'src/handler.ts': 'export type H = string;' }, { 'src/handler.ts': 'export type H = number;' });
     assert.strictEqual(types.full, false);
     assert.deepStrictEqual(types.files, []);
+  });
+
+  test('a type-only imported file with any runtime statement stays unmapped (full: true), whatever its shape', () => {
+    const importer = { 't/h.test.ts': "import type { H } from '../src/handler.ts';" };
+    const runtimeBodies = {
+      'one-liner': ['export type H = () => void; export const handler = () => { debit(); };', 'export type H = () => void; export const handler = () => { debit2(); };'],
+      'Deno.serve': ['export type H = string;\nDeno.serve(handler);', 'export type H = string;\nDeno.serve(handler2);'],
+      barrel: ["export * from './impl.ts';", "export * from './impl2.ts';"],
+      iife: ['export type H = string;\n(() => { boot(); })();', 'export type H = string;\n(() => { boot2(); })();'],
+      'top-level await': ['export type H = string;\nawait bootstrap();', 'export type H = string;\nawait bootstrap2();'],
+      'brace in string': ['export type H = "{";\nDeno.serve(handler);', 'export type H = "{";\nDeno.serve(handler2);'],
+    };
+    Object.entries(runtimeBodies).forEach(([name, [before, after]]) => {
+      const out = fixture({}, { ...importer, 'src/handler.ts': before }, { 'src/handler.ts': after });
+      assert.strictEqual(out.full, true, name);
+    });
+  });
+
+  test('a types-only file (interfaces, multi-line types, declare, comments) selects nothing', () => {
+    const importer = { 't/h.test.ts': "import type { H } from '../src/handler.ts';" };
+    const types = '// c\nimport type { X } from "./x";\nexport interface I {\n  a: string;\n}\nexport type U =\n  | "a"\n  | "b";\nexport declare function f(): void;\nexport type { X };\n';
+    const out = fixture({}, { ...importer, 'src/handler.ts': types }, { 'src/handler.ts': `${types}/* more */ export type Z = 1;` });
+    assert.strictEqual(out.full, false);
+    assert.deepStrictEqual(out.files, []);
   });
 
   test('a Dart conditional import split over lines gives an edge to every URI', async () => {

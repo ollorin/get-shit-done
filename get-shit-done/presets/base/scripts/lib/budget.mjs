@@ -25,7 +25,7 @@ export function checkBudget({ run, candidates, budget, keeps, changed, scoped, w
   if (over <= 0) return done({ outcome: 'within budget', allowed, run: run.length });
   const stray = keeps.find((k) => !run.includes(k.file) || !changed.includes(k.path));
   if (stray) return fail(`keep line for ${stray.file} # ${stray.path} names a spec that does not run or a path the diff did not change`);
-  if (widenedBy !== undefined) {
+  if (widenedBy !== undefined && widenedBy.length > 0) {
     const unkept = widenedBy.filter((w) => !keeps.some((k) => k.path === w));
     return unkept.length === 0
       ? done({ outcome: 'kept over budget (widened)', allowed, run: run.length, widenedBy })
