@@ -799,6 +799,29 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     }
   });
 
+  test('G-r12 a Failed files line must be "<group> <existing test file>...": a groupless line, a non-test or missing path and a multibyte over-long Rerun are refused', () => {
+    const root = project({ typecheck: 'true', lint: 'true', test_all: 'true', test_file: 'true' }, []);
+    fs.mkdirSync(path.join(root, 'tests'), { recursive: true });
+    for (const f of ['tests/a.test.js', 'tests/b.test.js', 'tests/not-a-test.js']) fs.writeFileSync(path.join(root, f), '');
+    const read = (lines) => {
+      const log = path.join(root, 'run.log');
+      fs.writeFileSync(log, lines.join('\n') + '\n');
+      return spawnSync('node', [path.join(SCRIPTS, 'lib', 'failed-files.mjs'), log], { cwd: root, encoding: 'utf8' });
+    };
+    const ok = read(['Failed files: unit tests/a.test.js tests/b.test.js']);
+    assert.deepStrictEqual([ok.status, ok.stdout], [0, 'tests/a.test.js\ntests/b.test.js\n']);
+    for (const line of ['Failed files: tests/a.test.js tests/b.test.js', 'Failed files: a.test.js b.test.js', 'Failed files: unit tests/a.test.js tests/not-a-test.js', 'Failed files: unit tests/a.test.js tests/ghost.test.js']) {
+      const r = read([line]);
+      assert.strictEqual(r.status, 1, line + r.stdout);
+      assert.match(r.stderr, /ignoring Failed files line|failed-files:/, line);
+    }
+    const long = read(['boom', 'Failed files: unit tests/a.test.js', 'Rerun: true ' + '\u00e9'.repeat(2100)]);
+    const rerun = spawnSync('node', [path.join(SCRIPTS, 'lib', 'failed-files.mjs'), '--rerun', path.join(root, 'run.log'), 'true'], { cwd: root, encoding: 'utf8' });
+    assert.strictEqual(long.status, 0);
+    assert.strictEqual(rerun.status, 1, rerun.stdout);
+    assert.match(rerun.stderr, /over 4096 bytes/);
+  });
+
   test('G-r5 failed-files reads each report shape only when certain', async () => {
     const { failedFiles } = await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'failed-files.mjs')).href);
     const exists = (f) => ['t/a.test.js', 't/b.test.js', 't/s.spec.js'].includes(f);

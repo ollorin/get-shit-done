@@ -3,8 +3,8 @@
 // certain; exit 1 (reason on stderr) means "rerun everything".
 //   node scripts/lib/failed-files.mjs <log>           failed files, one per line
 //   node scripts/lib/failed-files.mjs --rerun <log> <configured command>   the runner's own rerun command (exit 1 when there is none or it is refused)
-// A runner may end a red log with "Failed files: <group> <file>..." and "Rerun: <ready command>"; only the last 20
-// lines are read, one such line each, no control character, at most 4096 characters; anything else is warned about on
+// A runner may end a red log with "Failed files: <group> <file>..." (each an existing test file, group not a test file) and "Rerun: <ready command>"; only the last 20
+// lines are read, one such line each, no control character, at most 4096 bytes; anything else is warned about on
 // stderr and ignored, so the report shapes below decide. The Rerun line is used only with a valid Failed files line and
 // only when it starts with the configured command of the check (the third argument of --rerun) and adds plain words.
 // Two report shapes are read: a file summary (" FAIL  <file> > test" lines, one "Test Files  N failed | M passed (T)"
@@ -99,7 +99,6 @@ export const failedFiles = (log, isFile) => {
 
 const TAIL_LINES = 20;
 const MAX_LINE = 4096;
-const FILE_NAME = /^[A-Za-z0-9._][A-Za-z0-9._/-]*$/;
 const GROUP_NAME = /^[A-Za-z0-9._-]+$/;
 
 // runnerLine(log, prefix): { ok: true, value } for exactly one clean "<prefix> ..." line in the tail, else a refusal whose reason is "" when the line is absent.
@@ -108,7 +107,7 @@ export const runnerLine = (log, prefix) => {
   if (found.length === 0) return refuse("");
   if (found.length > 1) return refuse("more than one " + prefix.trim() + " line");
   const value = found[0].slice(prefix.length);
-  if (value.trim() === "" || found[0].length > MAX_LINE || /[\u0000-\u001f\u007f]/.test(value)) return refuse("a " + prefix.trim() + " line is empty, over " + MAX_LINE + " characters or holds a control character");
+  if (value.trim() === "" || Buffer.byteLength(found[0]) > MAX_LINE || /[\u0000-\u001f\u007f]/.test(value)) return refuse("a " + prefix.trim() + " line is empty, over " + MAX_LINE + " bytes or holds a control character");
   return { ok: true, value };
 };
 
@@ -117,23 +116,24 @@ const SHELL_META = /[;&|<>`$(){}\\"'*?~#!]/;
 
 // rerunCommand(log, configured): the log's "Rerun:" line, only when it is the check's own command (the configured one, on a word
 // boundary, plus plain words) and a valid "Failed files:" line also names the failed set; anything else is a refusal with a reason.
-export const rerunCommand = (log, configured) => {
+export const rerunCommand = (log, configured, isFile) => {
   const line = runnerLine(log, "Rerun: ");
   if (!line.ok) return line;
   const rest = typeof configured === "string" && configured !== "" && line.value.startsWith(configured) ? line.value.slice(configured.length) : null;
   if (rest === null || (rest !== "" && !rest.startsWith(" ")) || SHELL_META.test(rest)) return refuse("it is not the configured command of this check followed by plain words (printed for information: " + line.value + ")");
-  const declared = declaredFiles(log);
+  const declared = declaredFiles(log, isFile);
   if (!declared.ok) return refuse("no valid Failed files line, so the failed set is uncertain and the whole check reruns (printed for information: " + line.value + ")");
   return line;
 };
 
-// declaredFiles(log): the files of a "Failed files: <group> <file>..." line.
-export const declaredFiles = (log) => {
+// declaredFiles(log, isFile): the files of a "Failed files: <group> <file>..." line, each an existing test file of this tree. The group
+// is one token that is not itself a test file path, so a line without a group (its first file taken as the group) is refused.
+export const declaredFiles = (log, isFile) => {
   const line = runnerLine(log, "Failed files: ");
   if (!line.ok) return line;
   const [group, ...files] = line.value.split(" ");
-  const clean = GROUP_NAME.test(group ?? "") && files.length > 0 && files.every((f) => FILE_NAME.test(f) && !f.split("/").includes(".."));
-  return clean ? { ok: true, files: [...new Set(files)] } : refuse("a Failed files line is not '<group> <file>...' with safe paths");
+  if (!GROUP_NAME.test(group ?? "") || SAFE_PATH.test(group) || files.length === 0) return refuse("a Failed files line is not '<group> <file>...' (the group is one token that is not a test file)");
+  return certainFiles(files, new Set(files).size, isFile);
 };
 
 const isFile = (p) => {
@@ -164,12 +164,12 @@ const main = (args) => {
     return 1;
   }
   if (rerun) {
-    const cmd = rerunCommand(read.text, args[2]);
+    const cmd = rerunCommand(read.text, args[2], isFile);
     warnUnlessAbsent(cmd, "Rerun");
     if (cmd.ok) console.log(cmd.value);
     return cmd.ok ? 0 : 1;
   }
-  const declared = declaredFiles(read.text);
+  const declared = declaredFiles(read.text, isFile);
   warnUnlessAbsent(declared, "Failed files");
   const result = declared.ok ? declared : failedFiles(read.text, isFile);
   if (!result.ok) {
