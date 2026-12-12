@@ -1158,4 +1158,30 @@ describe('import aliases read from the project (deno.json, import map, tsconfig,
     assert.strictEqual(r.out.full, true);
     assert.strictEqual(r.err, '');
   });
+
+  test('a deno.json with a byte order mark is read; a scope naming one file applies to that file only', () => {
+    const base = {
+      'deno.json': '\uFEFF' + J({ imports: { '@s/': './src/a/' }, scopes: { './t/one.test.ts': { '@s/': './src/b/' } } }),
+      'src/a/m.ts': 'export const m = 1;',
+      'src/b/m.ts': 'export const m = 1;',
+      't/one.test.ts': imp('@s/m.ts'),
+      't/two.test.ts': imp('@s/m.ts'),
+    };
+    selected(fixture(base, { 'src/a/m.ts': 'export const m = 2;' }), ['t/two.test.ts']);
+    selected(fixture(base, { 'src/b/m.ts': 'export const m = 2;' }), ['t/one.test.ts']);
+  });
+
+  test('an extends cycle is one warning, and an unterminated block comment is invalid in linear time', async () => {
+    const { autoAliases, parseJsonc } = await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'adapters', 'aliases.mjs')).href);
+    const all = { 'tsconfig.json': J({ extends: './b.json' }), 'b.json': J({ extends: './tsconfig.json' }), 'a.ts': '', 'c.ts': '' };
+    const warnings = [];
+    const aliases = autoAliases(new Set(Object.keys(all)), (f) => all[f] ?? null, (line) => warnings.push(line));
+    aliases('a.ts');
+    aliases('c.ts');
+    assert.deepStrictEqual(warnings.filter((w) => /cycle/.test(w)).length, 1, warnings.join('\n'));
+    const started = Date.now();
+    assert.strictEqual(parseJsonc('/*'.repeat(200000)).ok, false);
+    assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
+    assert.deepStrictEqual(parseJsonc('{ "a": "/* x */ // y", /* c */ "b": [1,], // d\n}').value, { a: '/* x */ // y', b: [1] });
+  });
 });

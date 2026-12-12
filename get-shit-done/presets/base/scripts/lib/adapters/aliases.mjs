@@ -9,13 +9,31 @@ import path from 'node:path';
 import { done, fail, unique } from '../result.mjs';
 
 const P = path.posix;
-const TOKENS = /"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
+const TOKENS = /"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*/g;
 const TRAILING_COMMA = /"(?:[^"\\]|\\.)*"|,(\s*[}\]])/g;
 const REMOTE = /^[a-z][a-z0-9+.-]*:/i;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+// The text without its // and /* */ comments (a string keeps its content). One pass: an unterminated /* is an error, never a rescan.
+function stripComments(text) {
+  const kept = [];
+  const re = new RegExp(TOKENS);
+  let from = 0;
+  for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+    if (m[0].startsWith('"')) continue;
+    const end = m[0] === '/*' ? text.indexOf('*/', re.lastIndex) : re.lastIndex;
+    if (end < 0) return fail('unterminated comment');
+    kept.push(text.slice(from, m.index)); // style-gate:ignore the function's own local accumulator
+    from = m[0] === '/*' ? end + 2 : end;
+    re.lastIndex = from;
+  }
+  return done([...kept, text.slice(from)].join(''));
+}
+
 export function parseJsonc(text) {
-  const bare = text.replace(TOKENS, (m) => (m.startsWith('"') ? m : '')).replace(TRAILING_COMMA, (m, close) => (close === undefined ? m : close));
+  const stripped = stripComments(text.replace(/^\uFEFF/, ''));
+  if (!stripped.ok) return fail('invalid JSON');
+  const bare = stripped.value.replace(TRAILING_COMMA, (m, close) => (close === undefined ? m : close));
   try {
     const parsed = JSON.parse(bare);
     return isObject(parsed) ? done(parsed) : fail('not a JSON object');
@@ -30,6 +48,10 @@ const entry = (key, value, base) => {
   const dir = joined(base, value);
   return [[key, value.endsWith('/') && dir !== '' ? `${dir}/` : dir]];
 };
+// A scope key "./dir/" covers the files under that directory; a key without the trailing "/" names one file.
+const scopeKey = (target, key) => (key.endsWith('/') || target === ''
+  ? { prefix: target === '' ? '' : `${target}/`, covers: (f) => f.startsWith(target === '' ? '' : `${target}/`) }
+  : { prefix: target, covers: (f) => f === target });
 const entriesOf = (map, base) => (isObject(map) ? Object.entries(map).flatMap(([k, v]) => entry(k, v, base)) : []);
 
 function upFrom(file, names, files) {
@@ -41,6 +63,12 @@ const globRe = (pattern) => new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, 
 
 export function autoAliases(files, read, warn = (line) => process.stderr.write(`${line}\n`)) {
   const cache = new Map();
+  const warned = new Set();
+  const warnOnce = (line) => {
+    if (warned.has(line)) return;
+    warned.add(line); // style-gate:ignore memo of the lines already printed
+    warn(line);
+  };
   const load = (file) => {
     if (!cache.has(file)) {
       const text = files.has(file) ? read(file) : null;
@@ -59,8 +87,8 @@ export function autoAliases(files, read, warn = (line) => process.stderr.write(`
     const sources = [[conf, dirOf(file)], ...(map === null ? [] : [[map, dirOf(mapFile)]])];
     return {
       imports: sources.flatMap(([c, base]) => entriesOf(c.imports, base)),
-      scopes: sources.flatMap(([c, base]) => (isObject(c.scopes) ? Object.entries(c.scopes).map(([k, m]) => ({ dir: `${joined(base, k)}/`, entries: entriesOf(m, base) })) : []))
-        .sort((a, b) => b.dir.length - a.dir.length),
+      scopes: sources.flatMap(([c, base]) => (isObject(c.scopes) ? Object.entries(c.scopes).map(([k, m]) => ({ ...scopeKey(joined(base, k), k), entries: entriesOf(m, base) })) : []))
+        .sort((a, b) => b.prefix.length - a.prefix.length),
     };
   };
   // Workspace: a root config lists its members (paths relative to the root, `*` globs allowed). A member inherits the root's
@@ -86,7 +114,7 @@ export function autoAliases(files, read, warn = (line) => process.stderr.write(`
   const denoFor = (file) => {
     const conf = upFrom(file, ['deno.json', 'deno.jsonc'], files);
     if (conf === undefined) return [];
-    const scoped = (d) => [...d.scopes.filter((s) => file.startsWith(s.dir)).flatMap((s) => s.entries), ...d.imports];
+    const scoped = (d) => [...d.scopes.filter((s) => s.covers(file)).flatMap((s) => s.entries), ...d.imports];
     const own = scoped(denoOf(conf));
     const ws = roots.find((r) => r.members.includes(conf) || r.root === conf);
     if (ws === undefined) return own;
@@ -101,15 +129,16 @@ export function autoAliases(files, read, warn = (line) => process.stderr.write(`
     if (star(k) && star(target)) return entry(k.slice(0, -1), target.slice(0, -1), base);
     return !k.includes('*') && typeof target === 'string' && !target.includes('*') ? entry(k, target, base) : [];
   }) : []);
-  // { baseUrl, entries } of a tsconfig after its extends chain; a missing target or a cycle is a warning and an empty parent.
+  // { baseUrl, entries } of a tsconfig after its extends chain; a missing target or a cycle is one warning and an empty parent.
   const tsOf = (file, seen = []) => {
     const conf = load(file);
+    if (seen.includes(file)) warnOnce(`affected: alias config ${file} ignored: extends cycle`);
     if (conf === null || seen.includes(file)) return { baseUrl: undefined, entries: [] };
     const parents = [conf.extends].flat().filter((e) => typeof e === 'string' && (e.startsWith('./') || e.startsWith('../')))
       .map((e) => joined(dirOf(file), e.endsWith('.json') ? e : `${e}.json`))
       .map((target) => {
         if (files.has(target)) return tsOf(target, [...seen, file]);
-        warn(`affected: alias config ${file} ignored: extends target ${target} missing`);
+        warnOnce(`affected: alias config ${file} ignored: extends target ${target} missing`);
         return { baseUrl: undefined, entries: [] };
       });
     const inherited = parents.reduce((acc, p) => ({ baseUrl: p.baseUrl ?? acc.baseUrl, entries: p.entries.length > 0 ? p.entries : acc.entries }), { baseUrl: undefined, entries: [] });
