@@ -8,6 +8,12 @@ It edits the target in place, so it runs only in a linked worktree (`git worktre
 node scripts/mutate/mutate.mjs --mutants .tmp/m.json --root .tmp/wt-<name>
 ```
 
+## Choosing the path
+
+- **Unit mutant** (one file, the test needs no stack): use the project's scripted mutant runner, if it has one (its docs name it). Run it parallel by worktree, one linked worktree per worker.
+- **LIVE mutant** (the test needs the database or a served edge/API): strictly serial under the project's stack lock, no parallelism. Verify apply and restore left the tree clean after every kit.
+- **Check the served tree.** The container may mount a different worktree than the primary one; a mutant applied elsewhere is never seen by the live test.
+
 ## Profile and flags
 
 The test commands come from `stack.mutation.runners[]` of `.planning/config.json` (read from the current directory; an unreadable or non-JSON config, or a config with no runners, is a failure, exit 2): the only path, there is no `--test-cmd` and no `stack.commands.test_file` fallback. Each runner is `{ id, test_cmd (with {file} and {name}), build_error_pattern, pass_pattern, selftest, lane? }`, and every field except `lane` is required. `{file}` is replaced by the mutant's test file. The command runs through `sh -c` from `--root`, in its own process group. The old key `stack.mutation.error_pattern` is refused (exit 2). A mutant names its runner in `runner` (optional with one runner), and an unknown id is refused (exit 2). A runner `test_cmd` must contain `{name}`, outside double quotes, after its own `-t` (and its own bail flag): `{name}` becomes the shell-quoted, regex-escaped, anchored `expect_failing_test` (at most 4096 characters, no NUL; a longer or NUL title is refused at load, exit 2), or a match-everything regex for the baseline and self-test. A kill counts only when the first `FAIL` line of the output ends in ` > <title>` (the echoed command line never counts); a filtered pass needs a passed-test count under `pass_pattern`; anything else, the confirmation run included, is `errored` ("filter matched no test"), never killed or survived. A failing run whose output matches the build error pattern stops the run after the restore and exits 5: a crash is never a kill, and no verdict of that run counts.
