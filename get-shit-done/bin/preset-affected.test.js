@@ -32,7 +32,9 @@ async function selectResult(raw, all, changed, texts = null) {
   const { parseSelectorConfig, selectAffected, importGraph } = await load();
   const config = parseSelectorConfig(raw, 'k');
   assert.ok(config.ok, config.error);
-  const graph = texts && { texts, deps: importGraph(texts, new Set(all), config.value.derive.aliases) };
+  const adapters = config.value.derive?.adapters;
+  const extra = texts && adapters ? adapters.reduce((acc, ad) => ({ ...acc, ...(ad.context?.(all, (f) => texts.get(f)) ?? {}) }), {}) : {};
+  const graph = texts && { texts, deps: importGraph(texts, new Set(all), config.value.derive.aliases, { adapters, ...extra }) };
   return selectAffected({ changed, all, config: config.value, graph });
 }
 
@@ -131,6 +133,13 @@ describe('derived spec selection, widening buckets and the empty-selection error
 
   test('a changed helper selects every spec that imports it', async () => {
     assert.deepStrictEqual((await ui(['e2e/helpers/nav.ts'])).files, ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts']);
+  });
+
+  // Captured from the selector before the language-adapter split: every fixture file as the one changed path.
+  const BEFORE_SPLIT = {"src/pages/cart/index.astro":{"full":false,"files":["e2e/cart.spec.ts","e2e/smoke.spec.ts"],"buckets":[],"reason":"changed paths mapped","why":[]},"src/pages/admin/staff/index.astro":{"full":false,"files":["e2e/admin-staff.spec.ts","e2e/smoke.spec.ts"],"buckets":[],"reason":"changed paths mapped","why":[]},"src/components/Basket.astro":{"full":false,"files":["e2e/cart.spec.ts","e2e/smoke.spec.ts"],"buckets":[],"reason":"changed paths mapped","why":[]},"src/lib/price.ts":{"full":false,"files":["e2e/cart.spec.ts","e2e/smoke.spec.ts"],"buckets":[],"reason":"changed paths mapped","why":[]},"src/lib/grid.ts":{"full":false,"files":["e2e/admin-staff.spec.ts","e2e/smoke.spec.ts"],"buckets":[],"reason":"changed paths mapped","why":[]},"src/lib/dead.ts":{"full":false,"files":["e2e/admin-media.spec.ts","e2e/admin-staff.spec.ts","e2e/cart.spec.ts","e2e/login.spec.ts","e2e/smoke.spec.ts"],"buckets":["admin","ghost","shop"],"reason":"unmapped path src/lib/dead.ts widens to every named bucket","why":[]},"src/middleware.ts":{"full":false,"files":["e2e/admin-media.spec.ts","e2e/admin-staff.spec.ts","e2e/cart.spec.ts","e2e/login.spec.ts","e2e/smoke.spec.ts"],"buckets":["admin","shop"],"reason":"changed paths mapped","why":["src/middleware.ts: buckets admin, shop by the map entries of src/middleware.ts"]},"src/lib/session.ts":{"full":false,"files":["e2e/admin-media.spec.ts","e2e/admin-staff.spec.ts","e2e/cart.spec.ts","e2e/login.spec.ts","e2e/smoke.spec.ts"],"buckets":["admin","shop"],"reason":"changed paths mapped","why":["src/lib/session.ts: buckets admin, shop by the map entries of src/middleware.ts"]},"e2e/cart.spec.ts":{"full":false,"files":["e2e/cart.spec.ts","e2e/smoke.spec.ts"],"buckets":[],"reason":"changed paths mapped","why":[]},"e2e/login.spec.ts":{"full":false,"files":["e2e/login.spec.ts","e2e/smoke.spec.ts"],"buckets":[],"reason":"changed paths mapped","why":[]},"e2e/admin-staff.spec.ts":{"full":false,"files":["e2e/admin-staff.spec.ts","e2e/smoke.spec.ts"],"buckets":[],"reason":"changed paths mapped","why":[]},"e2e/admin-media.spec.ts":{"full":false,"files":["e2e/admin-media.spec.ts","e2e/smoke.spec.ts"],"buckets":[],"reason":"changed paths mapped","why":[]},"e2e/smoke.spec.ts":{"full":false,"files":["e2e/smoke.spec.ts"],"buckets":[],"reason":"changed paths mapped","why":[]},"e2e/helpers/nav.ts":{"full":false,"files":["e2e/cart.spec.ts","e2e/smoke.spec.ts"],"buckets":[],"reason":"changed paths mapped","why":[]},"e2e/global-setup.ts":{"full":false,"files":["e2e/admin-media.spec.ts","e2e/admin-staff.spec.ts","e2e/cart.spec.ts","e2e/login.spec.ts","e2e/smoke.spec.ts"],"buckets":["admin","ghost","shop"],"reason":"fallback path e2e/global-setup.ts widens to every named bucket","why":[]}};
+
+  test('the adapter split changes no selection: every fixture path selects what it selected before', async () => {
+    for (const f of ALL) assert.deepStrictEqual(await ui([f]), BEFORE_SPLIT[f], f);
   });
 
   test('a path no spec reaches widens to its named buckets through an importer; one reached by nothing widens to every named bucket', async () => {
@@ -583,5 +592,45 @@ describe('selection defects: ignore, harness_text and type-only imports', () => 
 
   test('a type-only import is not an edge; a value import of the same file is', async () => {
     assert.deepStrictEqual((await run(['src/lib/row.ts'])).files, ['e2e/smoke.spec.ts', 'e2e/valued.spec.ts']);
+  });
+});
+
+describe('Dart adapter', () => {
+  const FILES = {
+    'pubspec.yaml': 'name: shop\ndependencies:\n  flutter:\n    sdk: flutter\ndev_dependencies:\n  mockito: ^5.0.0\n',
+    'lib/app/router.dart': "import 'package:shop/cart/cart_page.dart';\nfinal r = [GoRoute(path: '/cart', builder: (_, __) => CartPage())];",
+    'lib/cart/cart_page.dart': "part 'cart_rows.dart';\nclass CartPage {}",
+    'lib/cart/cart_rows.dart': "part of 'cart_page.dart';\nclass Rows {}",
+    'lib/theme/colors.dart': 'const c = 1;',
+    'integration_test/cart_test.dart': "import 'package:shop/main.dart';\nvoid main() { go('/cart'); }",
+    'integration_test/other_test.dart': "import 'package:shop/theme/colors.dart';\nvoid main() { go('/home'); }",
+    'lib/main.dart': "import 'app/router.dart';",
+  };
+  const CONFIG = {
+    file_pattern: '^integration_test/.*_test\\.dart$',
+    derive: { adapters: ['dart'], sources: '^lib/.*\\.dart$', routes: "GoRoute\\(path:\\s*'([^']+)'", routes_in_text: true },
+  };
+  const all = Object.keys(FILES);
+  const texts = new Map(Object.entries(FILES));
+
+  test('package: imports resolve to lib/, a part file reaches its library, and a route declared in text selects the test naming it', async () => {
+    const { importGraph } = await load();
+    const { dart } = await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'adapters', 'dart.mjs')).href);
+    const packages = dart.context(all, (f) => FILES[f]).packages;
+    assert.deepStrictEqual([...packages], [['shop', '']]);
+    const deps = importGraph(texts, new Set(all), [], { adapters: [dart], packages });
+    assert.deepStrictEqual(deps.get('lib/app/router.dart'), ['lib/cart/cart_page.dart']);
+    assert.deepStrictEqual(deps.get('lib/cart/cart_page.dart'), ['lib/cart/cart_rows.dart']);
+    const r = await select(CONFIG, all, ['lib/cart/cart_rows.dart'], texts);
+    assert.deepStrictEqual(r.files, ['integration_test/cart_test.dart']);
+  });
+
+  test('pubspec: a dev_dependencies change is pin-only unless a test imports the package; any other key is not', async () => {
+    const { dart } = await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'adapters', 'dart.mjs')).href);
+    const pin = dart.manifest.pinOnly;
+    const dev = FILES['pubspec.yaml'].replace('^5.0.0', '^5.1.0');
+    assert.strictEqual(pin(FILES['pubspec.yaml'], dev, new Set()), true);
+    assert.strictEqual(pin(FILES['pubspec.yaml'], dev, new Set(['mockito'])), false);
+    assert.strictEqual(pin(FILES['pubspec.yaml'], FILES['pubspec.yaml'].replace('sdk: flutter', 'sdk: other'), new Set()), false);
   });
 });

@@ -571,6 +571,41 @@
       "guarded": false
     },
     {
+      "src": "scripts/lib/result.mjs",
+      "dest": "scripts/lib/result.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
+      "src": "scripts/lib/adapters/index.mjs",
+      "dest": "scripts/lib/adapters/index.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
+      "src": "scripts/lib/adapters/ts.mjs",
+      "dest": "scripts/lib/adapters/ts.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
+      "src": "scripts/lib/adapters/dart.mjs",
+      "dest": "scripts/lib/adapters/dart.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
+      "src": "scripts/lib/adapters/sql.mjs",
+      "dest": "scripts/lib/adapters/sql.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
       "src": "scripts/run-selected-specs.mjs",
       "dest": "scripts/run-selected-specs.mjs",
       "kind": "whole",

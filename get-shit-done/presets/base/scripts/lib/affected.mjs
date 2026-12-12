@@ -18,6 +18,11 @@
 //                 applies to the changed path only,
 //                 a candidate in that set is selected, and a page file in that set selects each candidate whose text (or
 //                 the text of a file it imports) names the page's route
+//   derive.routes_in_text optional boolean: routes is matched against the text of each source file ($1 of every match is a
+//                 route it declares, as a router table does) instead of against its path
+//   derive.adapters optional [id]: the language adapters that build the import graph (default ["ts"]; ids: ts, dart,
+//                 sql; see adapters/); an adapter also owns the manifest (package.json, pubspec.yaml) whose
+//                 dev-only change is no harness change
 //   derive.harness_text optional [regex]: a file matching one is not read by the route search (a page registry or oracle that
 //                 names routes no spec visits), though it stays in the import graph; unlike fallback it widens nothing
 //   derive.migrations optional { match: regex, objects?: [{ match: regex on "schema.name", buckets }] }: a changed path
@@ -29,9 +34,13 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { adapterIds, adaptersOf, DEFAULT_ADAPTERS } from './adapters/index.mjs';
+import { sqlObjects } from './adapters/sql.mjs';
+import { pinOnlyManifest, ts } from './adapters/ts.mjs';
+import { done, fail, unique } from './result.mjs';
 
-const fail = (error) => ({ ok: false, error });
-const done = (value) => ({ ok: true, value });
+export { pinOnlyManifest, sqlObjects };
+
 const isStrings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string');
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 // A bucket name reaches a shell as --bucket=<name>: a positive rule, no separators or metacharacters.
@@ -84,7 +93,11 @@ function parseMigrations(raw, key, bucketFiles) {
 function parseDerive(raw, key, bucketFiles) {
   if (raw === undefined) return done(null);
   if (!isPlainObject(raw)) return fail(`${key}.derive must be an object`);
-  const { sources, routes, aliases = {}, harness_text: harnessText = [] } = raw;
+  const { sources, routes, aliases = {}, harness_text: harnessText = [], adapters = DEFAULT_ADAPTERS, routes_in_text: routesInText = false } = raw;
+  if (typeof routesInText !== 'boolean') return fail(`${key}.derive.routes_in_text must be a boolean`);
+  if (!isStrings(adapters) || !adapters.every((id) => adapterIds().includes(id))) {
+    return fail(`${key}.derive.adapters must list ids from ${adapterIds().join(', ')}`);
+  }
   if (!isStrings(harnessText)) return fail(`${key}.derive.harness_text must be an array of regex strings`);
   if (!isPlainObject(aliases) || !Object.values(aliases).every((d) => typeof d === 'string')) {
     return fail(`${key}.derive.aliases must map import prefixes to directories`);
@@ -94,7 +107,7 @@ function parseDerive(raw, key, bucketFiles) {
   const m = parseMigrations(raw.migrations, key, bucketFiles);
   const h = compileAll(harnessText, `${key}.derive.harness_text`);
   const bad = [s, r, m, h].find((x) => !x.ok);
-  return bad ?? done({ sources: s.value, routes: r.value, aliases: Object.entries(aliases), migrations: m.value, harnessText: h.value });
+  return bad ?? done({ sources: s.value, routes: r.value, aliases: Object.entries(aliases), migrations: m.value, harnessText: h.value, routesInText, adapters: adaptersOf(adapters) });
 }
 
 export function parseSelectorConfig(raw, key) {
@@ -131,33 +144,17 @@ export function parseSelectorConfig(raw, key) {
 // $1..$9 only: "$12" is group 1 followed by the character 2. Paths are git paths, always "/"-separated;
 // Windows-style paths are not handled.
 const expand = (template, match) => template.replace(/\$(\d)/g, (_, i) => match[Number(i)] ?? '');
-const unique = (list) => [...new Set(list)].sort();
 
-// Static, side-effect and dynamic imports and re-exports. A false edge (the words in a string) only widens a selection.
-const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"]([^'"\n]+)['"]/g;
-const SUFFIXES = ['', '.ts', '.tsx', '.mts', '.js', '.mjs', '.jsx', '.astro', '/index.ts', '/index.tsx', '/index.js', '/index.mjs', '/index.astro'];
+const FOLLOWED = new Set(['import', 'part']);
 
-function resolveImport(from, specifier, aliases, files) {
-  const alias = aliases.find(([prefix]) => specifier.startsWith(prefix));
-  const relative = specifier.startsWith('./') || specifier.startsWith('../');
-  if (!alias && !relative) return null;
-  const target = alias ? alias[1] + specifier.slice(alias[0].length) : path.posix.join(path.posix.dirname(from), specifier);
-  const stem = target.replace(/\.(m?js|jsx)$/, '');
-  return [...SUFFIXES.map((s) => target + s), ...SUFFIXES.map((s) => stem + s)].find((f) => files.has(f)) ?? null;
-}
-
-// texts: Map of graphed file to its text; files: every path in the tree. Returns a Map of file to the files it imports.
-// "import type ... from 'x'" and "export type ... from 'x'" (ends at the closing quote, like IMPORT_RE) are type-only edges.
-const TYPE_IMPORT_RE = /\b(?:import|export)\s+type\s[^;'"]*?\bfrom\s*['"][^'"\n]+['"]/g;
-const specifiersOf = (text) => {
-  const typeEnds = new Set([...text.matchAll(TYPE_IMPORT_RE)].map((m) => m.index + m[0].length));
-  return [...text.matchAll(IMPORT_RE)].filter((m) => !typeEnds.has(m.index + m[0].length)).map((m) => m[1]);
-};
-
-export function importGraph(texts, files, aliases) {
+// texts: Map of graphed file to its text; files: every path in the tree. Returns a Map of file to the files it imports
+// (type-only edges are dropped). opts: adapters (default: ts), packages (Dart: package name to its pubspec directory).
+export function importGraph(texts, files, aliases, opts = {}) {
+  const { adapters = [ts], packages = new Map() } = opts;
+  const ctx = { files, aliases, packages };
   return new Map([...texts].map(([f, text]) => [
     f,
-    unique(specifiersOf(text).map((s) => resolveImport(f, s, aliases, files)).filter((d) => d !== null)),
+    unique(adapters.filter((a) => a.claims(f)).flatMap((a) => a.edges(f, text, ctx)).filter((e) => FOLLOWED.has(e.kind)).map((e) => e.to)),
   ]));
 }
 
@@ -177,7 +174,7 @@ const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // The route up to its first dynamic segment; "" (a root page) names no route a text search can tell apart.
 const routePrefix = (route) => {
   const segments = route.split('/');
-  const dynamic = segments.findIndex((s) => s.includes('['));
+  const dynamic = segments.findIndex((s) => s.includes('[') || s.startsWith(':'));
   return (dynamic < 0 ? segments : segments.slice(0, dynamic)).join('/').replace(/\/+$/, '');
 };
 
@@ -190,12 +187,15 @@ function deriver(graph, known, derive, harness, ignored) {
   for (const [file, deps] of graph.deps) {
     for (const d of deps) reverse.set(d, [...(reverse.get(d) ?? []), file]); // style-gate:ignore the function's own local index
   }
-  const app = new Set([...graph.deps.keys()].filter((f) => derive.routes.test(f)).flatMap((page) => closure(page, graph.deps)));
+  const textRoutes = new RegExp(derive.routes.source, 'g');
+  const routesOf = (f) => (derive.routesInText ? [...(graph.texts.get(f) ?? '').matchAll(textRoutes)].map((m) => m[1].replace(/^\/+/, '')) : [derive.routes.exec(f)?.[1]]).filter((r) => r !== undefined);
+  const isPage = (f) => (derive.routesInText ? routesOf(f).length > 0 : derive.routes.test(f));
+  const app = new Set([...graph.deps.keys()].filter(isPage).flatMap((page) => closure(page, graph.deps)));
   const unread = (f) => harness(f) || derive.harnessText.some((re) => re.test(f));
   const besideSpec = (c) => (f) => f.startsWith(`${path.posix.dirname(c)}/`) && !unread(f) && !app.has(f);
   const reachText = new Map([...known].map((c) => [c, closure(c, graph.deps, besideSpec(c)).map((f) => graph.texts.get(f) ?? '').join('\n')]));
   const routeSpecs = (files) => {
-    const prefixes = unique(files.map((f) => derive.routes.exec(f)?.[1]).filter((r) => r !== undefined).map(routePrefix).filter((p) => p !== ''));
+    const prefixes = unique(files.flatMap(routesOf).map(routePrefix).filter((p) => p !== ''));
     const res = prefixes.map((p) => new RegExp(`/${escapeRe(p)}(?![\\w-])`));
     return res.length === 0 ? [] : [...known].filter((c) => res.some((re) => re.test(reachText.get(c))));
   };
@@ -203,39 +203,6 @@ function deriver(graph, known, derive, harness, ignored) {
 }
 
 const NO_DERIVE = { reach: (p) => [p], routeSpecs: () => [] };
-
-// A migration's top-level statements, with dollar-quoted bodies, strings and comments blanked (one left-to-right scan).
-const SQL_BLANK_RE = /\$(\w*)\$[\s\S]*?\$\1\$|'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g;
-const SQL_INERT_RE = /^(?:begin|commit|end|start transaction|notify\b)/i;
-const ID = '(?:"[^"]+"|\\w+)';
-const SQL_OBJECT_RE = new RegExp(`^(?:${[
-  'create(?: or replace)? (?:function|procedure|type|(?:materialized )?view|(?:unlogged )?table(?: if not exists)?)',
-  'alter (?:function|procedure|type|materialized view|view|table)(?: if exists)?(?: only)?',
-  'drop (?:function|procedure|type|materialized view|view|table)(?: if exists)?',
-  `create (?:unique )?index(?: concurrently)?(?: if not exists)?(?: ${ID})? on(?: only)?`,
-  `(?:create(?: or replace)?(?: constraint)?|alter|drop) (?:trigger|policy)(?: if exists)? ${ID} (?:(?:before|after|instead of) .+? )?on`,
-  'comment on (?:function|table|column|view|type)',
-  '(?:grant|revoke) .+? on(?: function| table)?',
-  'insert into', 'update(?: only)?', 'delete from',
-].join('|')}) ("?\\w+"?)(?:\\.("?\\w+"?))?`, 'i');
-const unquote = (id) => id.replace(/"/g, '').toLowerCase();
-// Objects a statement also touches beyond its target: a trigger's function, a source table, a foreign key's table.
-const SQL_ALSO_RE = /\b(?:from|join|references|execute (?:function|procedure)) ("?\w+"?)\.("?\w+"?)/gi;
-// After the target and its argument list: a comma starts a second target the statement pattern did not capture.
-const listsMore = (rest) => /^\s*,/.test(rest.replace(/^\s*\((?:[^()]|\([^()]*\))*\)/, ''));
-
-// The schema-qualified objects a migration creates or changes, or an error value naming the first statement it cannot
-// place (an unqualified object, a DO block, any other statement kind): the caller widens on that.
-export function sqlObjects(text) {
-  if (typeof text !== 'string') return fail('migration text unreadable');
-  const statements = text.replace(SQL_BLANK_RE, (m) => (m.startsWith("'") ? "''" : ' '))
-    .split(';').map((s) => s.replace(/\s+/g, ' ').trim()).filter((s) => s !== '' && !SQL_INERT_RE.test(s));
-  const placed = statements.map((s) => ({ s, m: SQL_OBJECT_RE.exec(s) }));
-  const unplaced = placed.find(({ s, m }) => m === null || m[2] === undefined || listsMore(s.slice(m[0].length)));
-  if (unplaced) return fail(`statement "${unplaced.s.slice(0, 40)}" names no single schema-qualified object`);
-  const also = placed.flatMap(({ s }) => [...s.matchAll(SQL_ALSO_RE)].map((a) => `${unquote(a[1])}.${unquote(a[2])}`));
-  return placed.length === 0 ? fail('no statements') : done(unique([...placed.map(({ m }) => `${unquote(m[1])}.${unquote(m[2])}`), ...also]));
-}
 
 // The graphed files (other than the migration) whose text names the object as a schema-qualified token.
 const callersOf = (texts, object, self) => {
@@ -378,27 +345,6 @@ export function planRun({ selection, candidates, additions, scope = null }) {
   return done({ run, notRun: candidates.filter((c) => !run.includes(c) && !dropped.includes(c)), dropped, args: run });
 }
 
-const parseManifest = (text) => {
-  try {
-    const parsed = JSON.parse(text);
-    return isPlainObject(parsed) ? parsed : null;
-  } catch { return null; }
-};
-const devOf = (m) => (isPlainObject(m.devDependencies) ? m.devDependencies : {});
-const withoutDev = (m) => JSON.stringify(Object.entries(m).filter(([k]) => k !== 'devDependencies'));
-
-// A package.json change confined to devDependencies is no harness change, unless a changed package is one a candidate
-// imports (imported: package names, such as the UI driver); dependencies and overrides ship in the served app.
-export function pinOnlyManifest(before, after, imported = new Set()) {
-  const [a, b] = [parseManifest(before), parseManifest(after)];
-  if (a === null || b === null || withoutDev(a) !== withoutDev(b)) return false;
-  const [da, db] = [devOf(a), devOf(b)];
-  return !unique([...Object.keys(da), ...Object.keys(db)]).some((n) => da[n] !== db[n] && imported.has(n));
-}
-
-// The package a bare import specifier names ("@scope/pkg/sub" -> "@scope/pkg", "pkg/sub" -> "pkg").
-const packageOf = (s) => s.split('/').slice(0, s.startsWith('@') ? 2 : 1).join('/');
-
 // A large repository lists more than Node's 1 MiB spawnSync default (ENOBUFS would fail every run closed).
 const GIT_MAX_BUFFER = 256 * 1024 * 1024;
 const gitRaw = (args, cwd) => {
@@ -430,20 +376,24 @@ const readText = (cwd, f) => {
   try { return fs.readFileSync(path.join(cwd, f), 'utf8'); } catch { return null; }
 };
 
+const adaptersOfConfig = (config) => config.derive?.adapters ?? adaptersOf(DEFAULT_ADAPTERS);
+
 function readGraph(cwd, all, config) {
   if (!config.derive) return null;
   const graphed = all.filter((f) => config.derive.sources.test(f) || config.filePattern.test(f));
   const texts = new Map(graphed.map((f) => [f, readText(cwd, f)]).filter(([, t]) => t !== null));
   const migrations = config.derive.migrations;
   const sql = new Map(migrations ? all.filter((f) => migrations.match.test(f)).map((f) => [f, readText(cwd, f)]) : []);
-  return { texts, sql, deps: importGraph(texts, new Set(all), config.derive.aliases) };
+  const adapters = config.derive.adapters;
+  const extra = adapters.reduce((acc, a) => ({ ...acc, ...(a.context?.(all, (f) => readText(cwd, f)) ?? {}) }), {});
+  return { texts, sql, deps: importGraph(texts, new Set(all), config.derive.aliases, { adapters, ...extra }) };
 }
 
-const importedBy = (cwd, files) => new Set(files.flatMap((f) => [...(readText(cwd, f) ?? '').matchAll(IMPORT_RE)].map((m) => packageOf(m[1]))));
-const pinOnlyAt = (cwd, base, candidates) => {
-  const before = gitRaw(['show', `${base}:package.json`], cwd);
-  const after = readText(cwd, 'package.json');
-  return before.ok && after !== null && pinOnlyManifest(before.value, after, importedBy(cwd, candidates));
+const pinOnlyAt = (cwd, base, candidates, manifest, file) => {
+  const before = gitRaw(['show', `${base}:${file}`], cwd);
+  const after = readText(cwd, file);
+  const imported = new Set(candidates.flatMap((c) => manifest.imported(readText(cwd, c) ?? '')));
+  return before.ok && after !== null && manifest.pinOnly(before.value, after, imported);
 };
 
 // Edge: git, the config file and (with derive) the graphed sources are read here. The value is { selection, candidates }.
@@ -470,7 +420,12 @@ export function runAffected(key, base) {
   const candidates = unique(all.filter((f) => config.value.filePattern.test(f)));
   const always = checkAlwaysRun(config.value.always, new Set(candidates));
   if (!always.ok) return always;
-  const changed = [...diff.value, ...untracked.value].filter((f) => f !== 'package.json' || !pinOnlyAt(cwd, mergeBase.value.trim(), candidates));
+  const manifests = adaptersOfConfig(config.value).flatMap((a) => (a.manifest ? [a.manifest] : []));
+  const harnessChange = (f) => {
+    const manifest = manifests.find((m) => m.match.test(f));
+    return !manifest || !pinOnlyAt(cwd, mergeBase.value.trim(), candidates, manifest, f);
+  };
+  const changed = [...diff.value, ...untracked.value].filter(harnessChange);
   const selection = selectAffected({ changed, all, config: config.value, graph: readGraph(cwd, all, config.value) });
   return selection.ok ? done({ selection: selection.value, candidates }) : selection;
 }
