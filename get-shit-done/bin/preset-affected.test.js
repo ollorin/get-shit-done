@@ -816,3 +816,59 @@ describe('review fixes: barrels, statements, aliases, cuts, ignored candidates, 
     assert.strictEqual(kept.ok, true);
   });
 });
+
+describe('delta review fixes: command path, type-only runtime files, Dart split imports, cut volume', () => {
+  const gitIn = (dir, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' });
+  const fixture = (derive, base, edit, extra = {}) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aff-delta-'));
+    gitIn(dir, 'init', '-q');
+    const tests = { file_pattern: '^t/.*\\.test\\.ts$', derive: { sources: '^(src|t)/', routes: '^none$', ...derive }, ...extra };
+    const put = (rel, text) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), text);
+    };
+    put('.planning/config.json', JSON.stringify({ stack: { affected: { tests } } }));
+    Object.entries(base).forEach(([f, t]) => put(f, t));
+    gitIn(dir, 'add', '-A');
+    gitIn(dir, 'commit', '-q', '-m', 'base');
+    Object.entries(edit).forEach(([f, t]) => put(f, t));
+    return JSON.parse(spawnSync('node', [path.join(SCRIPTS, 'affected-tests.mjs'), 'HEAD'], { cwd: dir, encoding: 'utf8' }).stdout);
+  };
+
+  test('through the command: a hub keeps the own test that imports it through a barrel', () => {
+    const base = {
+      'src/wallet/debit.ts': 'export const debit = 1;',
+      'src/wallet/index.ts': "export * from './debit.ts';",
+      't/debit.test.ts': "import { debit } from '../src/wallet/index.ts';",
+      't/c.test.ts': 'x',
+    };
+    const out = fixture({ hubs: [{ match: '^src/wallet/debit\\.ts$', smoke: 'smoke' }] }, base,
+      { 'src/wallet/debit.ts': 'export const debit = 2;' }, { tiers: { smoke: ['t/c.test.ts'] } });
+    assert.deepStrictEqual(out.files, ['t/c.test.ts', 't/debit.test.ts']);
+  });
+
+  test('a runtime file whose only importers use import type stays unmapped (full: true); a purely-types file selects nothing', () => {
+    const importer = { 't/h.test.ts': "import type { H } from '../src/handler.ts';" };
+    const runtime = fixture({}, { ...importer, 'src/handler.ts': 'export type H = string;\nexport const handler = () => 1;' }, { 'src/handler.ts': 'export type H = string;\nexport const handler = () => 2;' });
+    assert.strictEqual(runtime.full, true);
+    const types = fixture({}, { ...importer, 'src/handler.ts': 'export type H = string;' }, { 'src/handler.ts': 'export type H = number;' });
+    assert.strictEqual(types.full, false);
+    assert.deepStrictEqual(types.files, []);
+  });
+
+  test('a Dart conditional import split over lines gives an edge to every URI', async () => {
+    const dart = (await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'adapters', 'dart.mjs')).href)).dart;
+    const files = new Set(['lib/io.dart', 'lib/stub.dart', 'lib/web.dart']);
+    const text = "import 'stub.dart'\n    if (dart.library.io)\n    'io.dart'\n    if (dart.library.html)\n    'web.dart';";
+    const to = dart.edges('lib/a.dart', text, { files, packages: new Map() }).map((e) => e.to).sort();
+    assert.deepStrictEqual(to, ['lib/io.dart', 'lib/stub.dart', 'lib/web.dart']);
+  });
+
+  test('the saved cuts keep a bounded file list per path and the full count', async () => {
+    const { capCuts } = await load();
+    const cuts = [{ path: 'p', cause: 'c', files: Array.from({ length: 500 }, (_, i) => `t/${i}.test.ts`) }];
+    const [one] = capCuts(cuts);
+    assert.strictEqual(one.count, 500);
+    assert.strictEqual(one.files.length, 20);
+  });
+});

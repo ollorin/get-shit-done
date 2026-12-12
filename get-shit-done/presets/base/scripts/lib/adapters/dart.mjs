@@ -8,9 +8,9 @@
 import path from 'node:path';
 import { unique } from '../result.mjs';
 
-const DIRECTIVE_RE = /^[ \t]*(import|export|part)[ \t]+(?:of[ \t]+)?['"]([^'"\n]+)['"]([^;\n]*)/gm;
+const DIRECTIVE_RE = /^[ \t]*(import|export|part)[ \t]+(?:of[ \t]+)?['"]([^'"\n]+)['"]([^;]*)/gm;
 // A conditional import's later URIs: import 'a.dart' if (dart.library.io) 'b.dart';
-const CONFIG_RE = /\bif[ \t]*\([^)\n]*\)[ \t]*['"]([^'"\n]+)['"]/g;
+const CONFIG_RE = /\bif\s*\([^)]*\)\s*['"]([^'"\n]+)['"]/g;
 const packageSpecifier = (spec) => /^package:([^/]+)\/(.+)$/.exec(spec);
 
 function resolve(file, spec, ctx) {

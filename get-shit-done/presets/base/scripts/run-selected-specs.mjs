@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkBudget } from './lib/budget.mjs';
-import { ownerDecision, parseSelectionRecord, planRun, runAffected } from './lib/affected.mjs';
+import { capCuts, ownerDecision, parseSelectionRecord, planRun, runAffected } from './lib/affected.mjs';
 
 const fail = (error) => ({ ok: false, error });
 const done = (value) => ({ ok: true, value });
@@ -76,7 +76,7 @@ const savedRecord = ({ record, selection, run, notRun, dropped, kept, head }) =>
   selection: { full: selection.full, reason: selection.reason, buckets: selection.buckets, files: selection.files },
   paths: selection.paths ?? [],
   hubs: selection.hubs ?? [],
-  cuts: selection.cuts ?? [],
+  cuts: capCuts(selection.cuts ?? []),
   why: selection.why,
   run, notRun, dropped,
   additions: record.additions,

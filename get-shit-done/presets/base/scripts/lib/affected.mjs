@@ -8,7 +8,8 @@
 //                 is not itself a harness path (it selects the candidates that import it)
 //   ignore        regexes: a changed path matching one affects no test (docs, planning files): never unmapped; an ignored
 //                 file is also never selected as an importer's reach; a changed candidate that matches one still selects itself
-//                 (a changed source file that is only ever type-imported selects nothing and is not unmapped: the type checker covers it)
+//                 (a changed file that is only ever type-imported and declares nothing at runtime selects nothing and is not
+//                 unmapped: the type checker covers it; one with runtime code stays unmapped)
 //   map           [{ match: regex, files: [path templates, $1..$9 from the match], buckets: [names] }]: a changed path
 //                 selects the files and the buckets (either list may be empty, not both); a bucket name is only printed
 //   bucket_files  optional { bucket: regex }: a selected bucket also selects every candidate the regex matches; when set,
@@ -159,6 +160,13 @@ export function parseSelectorConfig(raw, key) {
 // $1..$9 only: "$12" is group 1 followed by the character 2. Paths are git paths, always "/"-separated;
 // Windows-style paths are not handled.
 const expand = (template, match) => template.replace(/\$(\d)/g, (_, i) => match[Number(i)] ?? '');
+
+// A top-level declaration with runtime code; a type-only target without one has nothing a test could run.
+const RUNTIME_DECL = /^[ \t]*(?:export[ \t]+)?(?:default\b|(?:async[ \t]+)?(?:const|let|var|function|class|enum|abstract[ \t]+class)\b)/m;
+
+// The saved record keeps CUT_LIST_MAX files per cut and the full count.
+const CUT_LIST_MAX = 20;
+export const capCuts = (cuts) => cuts.map((c) => ({ ...c, count: c.files.length, files: c.files.slice(0, CUT_LIST_MAX) }));
 
 const FOLLOWED = new Set(['import', 'part', 'reexport']);
 // An edge that costs the importer no hop: the same library (Dart part) or a barrel's re-export (TS export ... from).
@@ -335,7 +343,8 @@ export function selectAffected({ changed, all, config, graph = null }) {
   const derived = graph && config.derive ? deriver(graph, known, config.derive, harness, ignored) : NO_DERIVE;
   const everyBucket = config.bucketFiles ? [...config.bucketFiles.keys()] : [];
   const placed = changed.map(placer({ config, known, graph, derived, everyBucket, ignored }));
-  const isSource = (p) => !ignored(p) && !config.filePattern.test(p) && !graph?.typeOnly?.has(p);
+  const typesOnly = (p) => graph?.typeOnly?.has(p) === true && (p.endsWith('.d.ts') || (graph.texts?.has(p) === true && !RUNTIME_DECL.test(graph.texts.get(p))));
+  const isSource = (p) => !ignored(p) && !config.filePattern.test(p) && !typesOnly(p);
   const fallbackHit = placed.find((x) => harness(x.path));
   const unmapped = placed.find((x) => isSource(x.path) && x.files.length === 0 && x.buckets.length === 0);
   const why = fallbackHit ? `fallback path ${fallbackHit.path}` : unmapped && `unmapped path ${unmapped.path}`;
@@ -461,8 +470,7 @@ function readGraph(cwd, all, config) {
   const sql = new Map(migrations ? all.filter((f) => migrations.match.test(f)).map((f) => [f, readText(cwd, f)]) : []);
   const adapters = config.derive.adapters;
   const extra = adapters.reduce((acc, a) => ({ ...acc, ...(a.context?.(all, (f) => readText(cwd, f)) ?? {}) }), {});
-  const { deps, typeOnly } = buildGraph(texts, new Set(all), config.derive.aliases, { adapters, ...extra });
-  return { texts, sql, deps, typeOnly };
+  return { texts, sql, ...buildGraph(texts, new Set(all), config.derive.aliases, { adapters, ...extra }) };
 }
 
 const pinOnlyAt = (cwd, base, candidates, manifest, file) => {
