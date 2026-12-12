@@ -1,0 +1,29 @@
+// The selection budget (config key budget: { max_files (15), max_percent (15) }, both optional once the key is present).
+// A run above the budget needs one "keep: <spec> # <changed path>: <behaviour>" line per spec above it, or an owner scope.
+import { done, fail } from './result.mjs';
+
+export function parseBudget(raw, key) {
+  if (raw === undefined) return done(null);
+  const { max_files: files = 15, max_percent: percent = 15 } = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const ok = raw !== null && typeof raw === 'object' && !Array.isArray(raw) && Number.isInteger(files) && files >= 1 && percent > 0 && percent <= 100;
+  return ok ? done({ maxFiles: files, maxPercent: percent }) : fail(`${key}.budget must be { max_files: integer >= 1, max_percent: 1..100 }`);
+}
+
+const allowedRuns = (budget, candidates) => Math.min(budget.maxFiles, Math.max(1, Math.floor((budget.maxPercent / 100) * candidates)));
+
+// run: the specs that will run; keeps: parsed keep lines; changed: the diff's paths; scoped: an owner scope decision stands.
+// The value is the outcome the saved record prints; an error value refuses the run.
+export function checkBudget({ run, candidates, budget, keeps, changed, scoped }) {
+  if (!budget) return done({ outcome: 'no budget' });
+  const allowed = allowedRuns(budget, candidates.length);
+  const over = run.length - allowed;
+  if (scoped) return done({ outcome: 'owner scope decision', allowed, run: run.length });
+  if (over <= 0) return done({ outcome: 'within budget', allowed, run: run.length });
+  const stray = keeps.find((k) => !run.includes(k.file) || !changed.includes(k.path));
+  if (stray) return fail(`keep line for ${stray.file} # ${stray.path} names a spec that does not run or a path the diff did not change`);
+  const kept = new Set(keeps.map((k) => k.file)).size;
+  if (kept < over) {
+    return fail(`${run.length} specs exceed the budget of ${allowed}: ${over} need a "keep: <spec> # <changed path>: <behaviour>" line (${kept} given); "review: ok" alone is refused`);
+  }
+  return done({ outcome: 'kept over budget', allowed, run: run.length, kept });
+}

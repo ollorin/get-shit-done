@@ -243,7 +243,7 @@ describe('selection record and run plan', () => {
   test('a record without one base, without a review verdict, or with a reasonless addition is an error', async () => {
     const { parseSelectionRecord } = await load();
     assert.deepStrictEqual(parseSelectionRecord('base: main\nreview: add\nadd: e2e/b.spec.ts # shared header\n').value,
-      { base: 'main', additions: [{ file: 'e2e/b.spec.ts', reason: 'shared header' }] });
+      { base: 'main', additions: [{ file: 'e2e/b.spec.ts', reason: 'shared header' }], keeps: [] });
     for (const bad of ['review: ok\n', 'base: main\n', 'base: --x\nreview: ok\n', 'base: main\nreview: add\nadd: e2e/b.spec.ts\n', 'base: main\nreview: add\n', 'base: main\nreview: ok\nadd: e2e/b.spec.ts # r\n']) {
       assert.strictEqual(parseSelectionRecord(bad).ok, false, bad);
     }
@@ -421,6 +421,29 @@ describe('selector CLIs on a temp git repo', () => {
     const bad = run(dir, 'run-selected-specs.mjs', '.git/bad.txt', '--', ...echo);
     assert.strictEqual(bad.status, 2);
     assert.doesNotMatch(bad.stdout, /ARGS/);
+  });
+
+  test('a run over the budget needs one keep line per extra spec naming a changed path and a behaviour; review: ok alone is refused; the saved record is written either way', () => {
+    const dir = repo();
+    write(dir, '.planning/config.json', JSON.stringify({ stack: { affected: { specs: { ...SPECS, budget: { max_files: 1 } } } } }));
+    fs.writeFileSync(path.join(dir, 'e2e', 'cart.spec.ts'), 'y');
+    const echo = ['node', '-e', 'process.stdout.write("RAN")'];
+    const attempt = (record) => {
+      write(dir, '.git/rec.txt', record);
+      return run(dir, 'run-selected-specs.mjs', '.git/rec.txt', '--', ...echo);
+    };
+    const bare = attempt('base: HEAD\nreview: ok\n');
+    assert.strictEqual(bare.status, 2);
+    assert.match(bare.stderr, /exceed the budget of 1/);
+    assert.doesNotMatch(bare.stdout, /RAN$/);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, '.git/rec.txt.selection.json'), 'utf8')).budget.outcome, 'refused');
+    assert.strictEqual(attempt('base: HEAD\nreview: ok\nkeep: e2e/cart.spec.ts # because\n').status, 2, 'a keep line with no path and behaviour is not a reason');
+    const kept = attempt('base: HEAD\nreview: ok\nkeep: e2e/cart.spec.ts # e2e/cart.spec.ts: the cart total renders\n');
+    assert.strictEqual(kept.status, 0, kept.stderr);
+    assert.match(kept.stdout, /BUDGET kept over budget/);
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, '.git/rec.txt.selection.json'), 'utf8'));
+    assert.deepStrictEqual([saved.budget.outcome, saved.keeps.length], ['kept over budget', 1]);
+    assert.strictEqual(attempt('base: HEAD\nreview: ok\nkeep: e2e/login.spec.ts # e2e/cart.spec.ts: x y\n').status, 2, 'a keep for a spec that does not run is refused');
   });
 
   test('run-selected-specs honours a scope only on an active owner decision in the ledger and prints what it drops', () => {

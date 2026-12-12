@@ -4,12 +4,16 @@
 // Usage: node scripts/run-selected-specs.mjs <record> -- <ui command> [args...]
 //   record: the review record (scripts/lib/affected.mjs parseSelectionRecord); the spec paths are appended to the command.
 //   A record's scope line needs an active owner decision in .planning/DECISIONS.jsonl (at the git top level) naming the record.
+//   With a budget in the selector config, a run above it needs "keep:" lines or an owner scope (lib/budget.mjs).
+//   <record>.selection.json is written beside the record on every run, refused or not: what the selector chose, why per
+//   changed path, hub and budget outcome. The phase keeps it.
 // Exit: the command's exit code; 0 when nothing is selected (no command starts: a UI command given no spec arguments
-// runs every spec); 2 for a usage, record, ledger, scope, selector or review-addition error (nothing runs).
+// runs every spec); 2 for a usage, record, ledger, scope, selector, review-addition or budget error (nothing runs).
 // style-gate:edge process entry point: reads the record, spawns the UI command and sets the exit code
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { checkBudget } from './lib/budget.mjs';
 import { ownerDecision, parseSelectionRecord, planRun, runAffected } from './lib/affected.mjs';
 
 const fail = (error) => ({ ok: false, error });
@@ -58,12 +62,32 @@ function plan(argv) {
   if (!decided.ok) return decided;
   const affected = runAffected('specs', record.value.base);
   if (!affected.ok) return affected;
-  const { selection, candidates } = affected.value;
+  const { selection, candidates, changed, budget } = affected.value;
   const run = planRun({ selection, candidates, additions: record.value.additions, scope: record.value.scope });
-  return run.ok ? done({ command, record: record.value, selection, ...run.value }) : run;
+  if (!run.ok) return run;
+  const kept = checkBudget({ run: run.value.run, candidates, budget, keeps: record.value.keeps, changed, scoped: record.value.scope !== undefined });
+  return done({ command, file, record: record.value, selection, kept, ...run.value });
 }
 
-function report({ record, selection, run, notRun, dropped }) {
+const savedRecord = ({ record, selection, run, notRun, dropped, kept }) => ({
+  base: record.base,
+  selection: { full: selection.full, reason: selection.reason, buckets: selection.buckets, files: selection.files },
+  paths: selection.paths ?? [],
+  hubs: selection.hubs ?? [],
+  why: selection.why,
+  run, notRun, dropped,
+  additions: record.additions,
+  keeps: record.keeps,
+  scope: record.scope ?? null,
+  budget: kept.ok ? kept.value : { outcome: 'refused', error: kept.error },
+});
+
+function saveRecord(planned) {
+  const target = `${planned.file}.selection.json`;
+  try { fs.writeFileSync(target, `${JSON.stringify(savedRecord(planned), null, 2)}\n`); return done(target); } catch { return fail(`saved record ${JSON.stringify(target)} not writable`); }
+}
+
+function report({ record, selection, run, notRun, dropped, kept }) {
   const added = record.additions.map((a) => `  ${a.file} # review: ${a.reason}`);
   const scope = record.scope ? [`SCOPE owner decision ${record.scope.decision} (replaces the derived set): ${record.scope.patterns.join(' ')}`] : [];
   const unreached = `not reached by the diff from ${record.base} and not added by the review`;
@@ -76,12 +100,18 @@ function report({ record, selection, run, notRun, dropped }) {
     `NOT RUN ${notRun.length + dropped.length} (${why}):`,
     ...dropped.map((f) => `  ${f} # owner decision ${record.scope.decision}`), ...notRun.map((f) => `  ${f}`),
     `WHY ${selection.why.length} (the rule behind each selected bucket):`, ...selection.why.map((w) => `  ${w}`),
+    ...(selection.paths ? [`PATHS ${selection.paths.length} (what each changed path selected):`, ...selection.paths.map((w) => `  ${w}`)] : []),
+    `BUDGET ${kept.ok ? kept.value.outcome : 'refused'}`,
+    ...record.keeps.map((k) => `  ${k.file} # keep: ${k.path}: ${k.behaviour}`),
   ].join('\n');
 }
 
 const planned = plan(process.argv);
-if (!planned.ok) {
-  process.stderr.write(`run-selected-specs: ${planned.error}\n`);
+const saved = planned.ok ? saveRecord(planned.value) : planned;
+const refusal = [planned, saved, planned.ok ? planned.value.kept : planned].find((x) => !x.ok);
+if (refusal) {
+  if (planned.ok) process.stdout.write(`${report(planned.value)}\n`);
+  process.stderr.write(`run-selected-specs: ${refusal.error}\n`);
   process.exitCode = 2;
 } else if (planned.value.args.length === 0) {
   process.stdout.write(`${report(planned.value)}\nno spec selected: the UI command is not started\n`);

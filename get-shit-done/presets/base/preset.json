@@ -585,6 +585,13 @@
       "guarded": false
     },
     {
+      "src": "scripts/lib/budget.mjs",
+      "dest": "scripts/lib/budget.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
       "src": "scripts/lib/adapters/index.mjs",
       "dest": "scripts/lib/adapters/index.mjs",
       "kind": "whole",

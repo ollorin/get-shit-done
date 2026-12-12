@@ -20,6 +20,7 @@
 //                 the text of a file it imports) names the page's route
 //   derive.routes_in_text optional boolean: routes is matched against the text of each source file ($1 of every match is a
 //                 route it declares, as a router table does) instead of against its path
+//   budget        optional { max_files, max_percent }: a run above it needs keep lines (budget.mjs, run-selected-specs.mjs)
 //   tiers, derive.edge_kinds, derive.max_depth, derive.hub, derive.hubs: test-support edges, the depth cap and hubs (hubs.mjs)
 //   derive.adapters optional [id]: the language adapters that build the import graph (default ["ts"]; ids: ts, dart,
 //                 sql; see adapters/); an adapter also owns the manifest (package.json, pubspec.yaml) whose
@@ -38,6 +39,7 @@ import path from 'node:path';
 import { adapterIds, adaptersOf, DEFAULT_ADAPTERS } from './adapters/index.mjs';
 import { sqlObjects } from './adapters/sql.mjs';
 import { pinOnlyManifest, ts } from './adapters/ts.mjs';
+import { parseBudget } from './budget.mjs';
 import { boundedReach, hubOf, parseAccountable, parseTiers } from './hubs.mjs';
 import { done, fail, unique } from './result.mjs';
 
@@ -130,9 +132,10 @@ export function parseSelectorConfig(raw, key) {
   const ignoreRes = compileAll(ignore, `${key}.ignore`);
   const mapRes = compileAll(map.map((m) => m.match), `${key}.map.match`);
   const bucketFiles = parseBucketFiles(raw.bucket_files, key, map);
+  const budget = parseBudget(raw.budget, key);
   const tiers = parseTiers(raw.tiers, key);
   const derive = bucketFiles.ok && tiers.ok ? parseDerive(raw.derive, key, bucketFiles.value, tiers.value) : bucketFiles;
-  const bad = [filePattern, fallbackRes, ignoreRes, mapRes, bucketFiles, tiers, derive].find((r) => !r.ok);
+  const bad = [filePattern, fallbackRes, ignoreRes, mapRes, bucketFiles, tiers, budget, derive].find((r) => !r.ok);
   if (bad) return bad;
   return done({
     filePattern: filePattern.value,
@@ -143,6 +146,7 @@ export function parseSelectorConfig(raw, key) {
     bucketFiles: bucketFiles.value,
     derive: derive.value,
     tiers: tiers.value,
+    budget: budget.value,
     explain: derive.value !== null && (derive.value.testSupport !== null || derive.value.maxDepth < Infinity || derive.value.hub !== null || derive.value.hubs.length > 0),
   });
 }
@@ -333,7 +337,8 @@ export function selectAffected({ changed, all, config, graph = null }) {
 }
 
 // The review record of a selection (scripts/run-selected-specs.mjs): one "base: <ref>" line, one "review: ok" or
-// "review: add" line, and with "add" one or more "add: <candidate> # <reason>" lines; at most one
+// "review: add" line, and with "add" one or more "add: <candidate> # <reason>" lines; any "keep: <spec> # <changed path>:
+// <behaviour>" lines (what a run above the budget needs, budget.mjs); at most one
 // "scope: <path or * glob>... # D-NN" line (an owner decision, checked by ownerDecision, replaces the derived set). Other
 // lines are free text.
 export function parseSelectionRecord(text) {
@@ -345,12 +350,15 @@ export function parseSelectionRecord(text) {
   const adds = values('add').map((v) => /^(\S+)\s+#\s*(\S.*)$/.exec(v));
   if (adds.some((m) => m === null)) return fail('every "add:" line needs "<candidate> # <reason>"');
   if ((reviews[0] === 'add') !== (adds.length > 0)) return fail('"review: add" needs add lines and "review: ok" allows none');
+  const keeps = values('keep').map((v) => /^(\S+)\s+#\s*(\S+):\s+(\S.*)$/.exec(v));
+  if (keeps.some((m) => m === null)) return fail('every "keep:" line needs "<spec> # <changed path>: <behaviour>"');
   const scopes = values('scope').map((v) => /^(\S.*?)\s+#\s*(D-\d+)$/.exec(v));
   if (scopes.length > 1 || scopes.some((m) => m === null)) return fail('at most one "scope: <path or glob>... # D-NN" line');
   const patterns = scopes[0]?.[1].split(/\s+/) ?? [];
   if (patterns.some(unsafeAlways)) return fail('every scope pattern must be a repo-relative path');
   const additions = adds.map((m) => ({ file: m[1], reason: m[2] }));
-  return done(scopes.length === 0 ? { base: bases[0], additions } : { base: bases[0], additions, scope: { patterns, decision: scopes[0][2] } });
+  const kept = keeps.map((m) => ({ file: m[1], path: m[2], behaviour: m[3] }));
+  return done(scopes.length === 0 ? { base: bases[0], additions, keeps: kept } : { base: bases[0], additions, keeps: kept, scope: { patterns, decision: scopes[0][2] } });
 }
 
 // A record's scope stands only on a decision the owner made: the ledger's last row for the id (.planning/DECISIONS.jsonl)
@@ -470,7 +478,7 @@ export function runAffected(key, base) {
   };
   const changed = [...diff.value, ...untracked.value].filter(harnessChange);
   const selection = selectAffected({ changed, all, config: config.value, graph: readGraph(cwd, all, config.value) });
-  return selection.ok ? done({ selection: selection.value, candidates }) : selection;
+  return selection.ok ? done({ selection: selection.value, candidates, changed, budget: config.value.budget }) : selection;
 }
 
 export function main(key, argv) {
