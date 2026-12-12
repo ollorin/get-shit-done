@@ -51,6 +51,7 @@ import path from 'node:path';
 import { adaptersOf, DEFAULT_ADAPTERS } from './adapters/index.mjs';
 import { sqlObjects } from './adapters/sql.mjs';
 import { pinOnlyManifest, ts } from './adapters/ts.mjs';
+import { estimateSeconds } from './cost.mjs';
 import { edgeSelectors, NO_EDGES } from './edge-kinds.mjs';
 import { conditionalFiles, expandAlways, isGlob, withGroups } from './groups.mjs';
 import { boundedReach, closure, hubOf } from './hubs.mjs';
@@ -229,12 +230,15 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
 }
 
 // The whole suite (every candidate, every group) replaces a selection when the kind is integration and the selection is full (a
-// fallback or unmapped path with no bucket to widen to); else null.
+// fallback or unmapped path with no bucket to widen to), or when its estimated seconds reach the cost rule's full run; else null.
 function wholeSuite({ config, known, full, files, grouped, changed }) {
-  if (!(config.integration && full)) return null;
+  const estimated = config.cost ? estimateSeconds(config.cost, files, grouped?.groups.needed ?? []) : null;
+  const overCost = estimated !== null && estimated >= config.cost.limit;
+  if (!overCost && !(config.integration && full)) return null;
   const every = [...known].sort();
   const all = config.groups ? withGroups({ config, known, full: true, changed, fromChanges: every }) : null;
-  return { files: every, reason: undefined, groups: all?.groups, extra: { wholeSuite: true } };
+  const reason = overCost ? `estimated ${estimated} s reaches the full run of ${config.cost.limit} s: the full suite` : undefined;
+  return { files: every, reason, groups: all?.groups, extra: { wholeSuite: true, ...(estimated === null ? {} : { cost: { estimated, limit: config.cost.limit } }) } };
 }
 
 // A fallback or unmapped path widens to every bucket_files bucket (full: false); a UI selection never means every
@@ -271,13 +275,13 @@ export function selectAffected({ changed, all, config, graph = null }) {
     ...(grouped ? { groups: grouped.groups, added: grouped.added } : plain.length > 0 ? { added: plain.map((file) => ({ file, added_by: 'always_run' })) } : {}),
   };
   // widenedBy names every path that widened the run: with a budget, as before, and with the integration kind or a cost rule.
-  const widening = config.budget || config.integration ? { widenedBy } : {};
+  const widening = config.budget || config.integration || config.cost ? { widenedBy } : {};
   const whole = wholeSuite({ config, known, full, files, grouped, changed });
   if (whole) return done({ full: true, files: whole.files, buckets, reason: whole.reason ?? why, ...(why ? widening : {}), why: bucketWhy, ...explain, ...whole.extra, ...(whole.groups ? { groups: whole.groups, added: [] } : {}) });
   if (why) {
     return done(widened.length > 0
       ? { full: false, files, buckets, reason: `${why} widens to every named bucket`, ...widening, why: bucketWhy, ...explain }
-      : { full: true, files, buckets, reason: why, ...(config.integration ? widening : {}), why: bucketWhy, ...explain });
+      : { full: true, files, buckets, reason: why, ...(config.integration || config.cost ? widening : {}), why: bucketWhy, ...explain });
   }
   const namedOnly = buckets.filter((b) => !config.bucketFiles?.has(b));
   if (changed.some(isSource) && fromChanges.length === 0 && namedOnly.length === 0) {

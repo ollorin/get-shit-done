@@ -2,6 +2,7 @@
 // Failures are { ok: false, error } values; nothing here throws.
 import { adapterIds, adaptersOf, DEFAULT_ADAPTERS } from './adapters/index.mjs';
 import { parseBudget } from './budget.mjs';
+import { parseCost } from './cost.mjs';
 import { parseEdgeKinds } from './edge-kinds.mjs';
 import { parseAlways, parseGroups } from './groups.mjs';
 import { parseAccountable, parseTiers } from './hubs.mjs';
@@ -89,12 +90,14 @@ export function parseSelectorConfig(raw, key) {
   const derive = bucketFiles.ok && tiers.ok ? parseDerive(raw.derive, key, bucketFiles.value, tiers.value) : bucketFiles;
   const groupNames = grouping.ok && grouping.value.groups ? [...grouping.value.groups.keys()] : [];
   const always = parseAlways(alwaysRaw, key, groupNames);
-  const bad = [filePattern, fallbackRes, ignoreRes, mapRes, bucketFiles, tiers, budget, grouping, derive, always].find((r) => !r.ok);
+  const cost = parseCost(raw.cost, key, groupNames);
+  const bad = [filePattern, fallbackRes, ignoreRes, mapRes, bucketFiles, tiers, budget, grouping, derive, always, cost].find((r) => !r.ok);
   if (bad) return bad;
   const integration = kind === 'integration';
   return done({
     filePattern: filePattern.value,
     integration,
+    cost: cost.value,
     always: always.value.plain,
     alwaysWhen: always.value.when,
     fallback: fallbackRes.value,
@@ -106,6 +109,6 @@ export function parseSelectorConfig(raw, key) {
     budget: budget.value,
     groups: grouping.value.groups,
     smoke: grouping.value.smoke,
-    explain: budget.value !== null || integration || (derive.value !== null && (derive.value.testSupport !== null || derive.value.maxDepth < Infinity || derive.value.hub !== null || derive.value.hubs.length > 0)),
+    explain: budget.value !== null || integration || cost.value !== null || (derive.value !== null && (derive.value.testSupport !== null || derive.value.maxDepth < Infinity || derive.value.hub !== null || derive.value.hubs.length > 0)),
   });
 }
