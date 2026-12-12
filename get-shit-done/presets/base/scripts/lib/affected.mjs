@@ -8,6 +8,7 @@
 //                 is not itself a harness path (it selects the candidates that import it)
 //   ignore        regexes: a changed path matching one affects no test (docs, planning files): never unmapped; an ignored
 //                 file is also never selected as an importer's reach; a changed candidate that matches one still selects itself
+//                 (a changed source file that is only ever type-imported selects nothing and is not unmapped: the type checker covers it)
 //   map           [{ match: regex, files: [path templates, $1..$9 from the match], buckets: [names] }]: a changed path
 //                 selects the files and the buckets (either list may be empty, not both); a bucket name is only printed
 //   bucket_files  optional { bucket: regex }: a selected bucket also selects every candidate the regex matches; when set,
@@ -164,12 +165,16 @@ const FOLLOWED = new Set(['import', 'part', 'reexport']);
 const FREE_HOP = new Set(['part', 'reexport']);
 
 // texts: Map of graphed file to its text; files: every path in the tree. Returns a Map of file to the files it imports
-// (type-only edges are dropped). opts: adapters (default: ts), packages (Dart: package name to its pubspec directory).
+// (type-only edges are dropped; a file only type-imported is typeOnly). opts: adapters (default: ts), packages (Dart: package name to its pubspec directory).
 export function buildGraph(texts, files, aliases, opts = {}) {
   const { adapters = [ts], packages = new Map() } = opts;
   const ctx = { files, aliases, packages };
-  const edges = new Map([...texts].map(([f, text]) => [f, adapters.filter((a) => a.claims(f)).flatMap((a) => a.edges(f, text, ctx)).filter((e) => FOLLOWED.has(e.kind))]));
+  const raw = new Map([...texts].map(([f, text]) => [f, adapters.filter((a) => a.claims(f)).flatMap((a) => a.edges(f, text, ctx))]));
+  const edges = new Map([...raw].map(([f, es]) => [f, es.filter((e) => FOLLOWED.has(e.kind))]));
+  const targets = (m, keep) => new Set([...m.values()].flatMap((es) => es.filter(keep).map((e) => e.to)));
+  const followed = targets(edges, () => true);
   return {
+    typeOnly: new Set([...targets(raw, (e) => e.kind === 'type')].filter((f) => !followed.has(f))),
     deps: new Map([...edges].map(([f, es]) => [f, unique(es.map((e) => e.to))])),
     parts: new Set([...edges].flatMap(([f, es]) => es.filter((e) => FREE_HOP.has(e.kind)).map((e) => `${f}\0${e.to}`))),
   };
@@ -330,7 +335,7 @@ export function selectAffected({ changed, all, config, graph = null }) {
   const derived = graph && config.derive ? deriver(graph, known, config.derive, harness, ignored) : NO_DERIVE;
   const everyBucket = config.bucketFiles ? [...config.bucketFiles.keys()] : [];
   const placed = changed.map(placer({ config, known, graph, derived, everyBucket, ignored }));
-  const isSource = (p) => !ignored(p) && !config.filePattern.test(p);
+  const isSource = (p) => !ignored(p) && !config.filePattern.test(p) && !graph?.typeOnly?.has(p);
   const fallbackHit = placed.find((x) => harness(x.path));
   const unmapped = placed.find((x) => isSource(x.path) && x.files.length === 0 && x.buckets.length === 0);
   const why = fallbackHit ? `fallback path ${fallbackHit.path}` : unmapped && `unmapped path ${unmapped.path}`;
@@ -456,7 +461,8 @@ function readGraph(cwd, all, config) {
   const sql = new Map(migrations ? all.filter((f) => migrations.match.test(f)).map((f) => [f, readText(cwd, f)]) : []);
   const adapters = config.derive.adapters;
   const extra = adapters.reduce((acc, a) => ({ ...acc, ...(a.context?.(all, (f) => readText(cwd, f)) ?? {}) }), {});
-  return { texts, sql, deps: importGraph(texts, new Set(all), config.derive.aliases, { adapters, ...extra }) };
+  const { deps, typeOnly } = buildGraph(texts, new Set(all), config.derive.aliases, { adapters, ...extra });
+  return { texts, sql, deps, typeOnly };
 }
 
 const pinOnlyAt = (cwd, base, candidates, manifest, file) => {

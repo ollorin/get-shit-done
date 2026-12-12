@@ -618,6 +618,15 @@ describe('selection defects: ignore, harness_text and type-only imports', () => 
   });
 });
 
+describe('type-only changed file', () => {
+  test('a source file only ever type-imported selects nothing and does not widen', async () => {
+    const files = { 'src/types.ts': 'export type T = string;', 'src/a.ts': 'import type { T } from "./types";', 'e2e/smoke.spec.ts': 'x' };
+    const raw = { file_pattern: '^e2e/.*\\.spec\\.ts$', always_run: ['e2e/smoke.spec.ts'], derive: { sources: '^(src|e2e)/', routes: '^src/pages/(.+?)\\.astro$' } };
+    const r = await select(raw, Object.keys(files), ['src/types.ts'], new Map(Object.entries(files)));
+    assert.deepStrictEqual([r.full, r.files], [false, ['e2e/smoke.spec.ts']]);
+  });
+});
+
 describe('Dart adapter', () => {
   const FILES = {
     'pubspec.yaml': 'name: shop\ndependencies:\n  flutter:\n    sdk: flutter\ndev_dependencies:\n  mockito: ^5.0.0\n',
@@ -646,6 +655,14 @@ describe('Dart adapter', () => {
     assert.deepStrictEqual(deps.get('lib/cart/cart_page.dart'), ['lib/cart/cart_rows.dart']);
     const r = await select(CONFIG, all, ['lib/cart/cart_rows.dart'], texts);
     assert.deepStrictEqual(r.files, ['integration_test/cart_test.dart']);
+  });
+
+  test('a conditional import gives an edge to every URI', async () => {
+    const { importGraph } = await load();
+    const { dart } = await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'adapters', 'dart.mjs')).href);
+    const t = new Map([['lib/a.dart', "import 'stub.dart' if (dart.library.io) 'io.dart';"], ['lib/stub.dart', ''], ['lib/io.dart', '']]);
+    const deps = importGraph(t, new Set(t.keys()), [], { adapters: [dart], packages: new Map() });
+    assert.deepStrictEqual([...deps.get('lib/a.dart')].sort(), ['lib/io.dart', 'lib/stub.dart']);
   });
 
   test('pubspec: a dev_dependencies change is pin-only unless a test imports the package; any other key is not', async () => {

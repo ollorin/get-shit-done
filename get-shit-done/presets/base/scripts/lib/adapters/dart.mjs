@@ -1,12 +1,16 @@
 // Dart graph: relative and own-package ("package:<name>/...", resolved to <pubspec dir>/lib/...) imports and
 // exports; "part" and "part of" are same-library edges. pubspec.yaml is the manifest: a change confined to dev_dependencies
 // is pin-only unless a changed package is one a candidate imports.
+// A conditional import (import 'a.dart' if (dart.library.io) 'b.dart') gives an edge to every URI. `part of <name>;` without
+// quotes has no edge of its own; the library's `part` edge covers it.
 // Limit: with routes_in_text, a central router that imports every page makes one page change select every test naming a
 // route of that router; use one route file per screen.
 import path from 'node:path';
 import { unique } from '../result.mjs';
 
-const DIRECTIVE_RE = /^[ \t]*(import|export|part)[ \t]+(?:of[ \t]+)?['"]([^'"\n]+)['"]/gm;
+const DIRECTIVE_RE = /^[ \t]*(import|export|part)[ \t]+(?:of[ \t]+)?['"]([^'"\n]+)['"]([^;\n]*)/gm;
+// A conditional import's later URIs: import 'a.dart' if (dart.library.io) 'b.dart';
+const CONFIG_RE = /\bif[ \t]*\([^)\n]*\)[ \t]*['"]([^'"\n]+)['"]/g;
 const packageSpecifier = (spec) => /^package:([^/]+)\/(.+)$/.exec(spec);
 
 function resolve(file, spec, ctx) {
@@ -20,7 +24,8 @@ function resolve(file, spec, ctx) {
 
 function edges(file, text, ctx) {
   return [...text.matchAll(DIRECTIVE_RE)]
-    .map((m) => ({ to: resolve(file, m[2], ctx), kind: m[1] === 'part' ? 'part' : 'import' }))
+    .flatMap((m) => [[m[2], m[1]], ...[...m[3].matchAll(CONFIG_RE)].map((c) => [c[1], m[1]])])
+    .map(([spec, directive]) => ({ to: resolve(file, spec, ctx), kind: directive === 'part' ? 'part' : 'import' }))
     .filter((e) => e.to !== null && ctx.files.has(e.to));
 }
 

@@ -1,6 +1,7 @@
 // The selection budget (config key budget: { max_files (15), max_percent (15) }, both optional once the key is present).
 // A run above the budget needs one "keep: <spec> # <changed path>: <behaviour>" line per spec above it, or an owner scope.
 // A selection widened by a harness (fallback or unmapped) path needs one such line naming that path, not one per spec.
+// A keep line's spec and path are single tokens: a path with a space cannot be kept (the run is refused, fail closed).
 // Only the UI run (run-selected-specs.mjs) is checked; the test selection (affected-tests.mjs) has no budget.
 import { done, fail } from './result.mjs';
 
