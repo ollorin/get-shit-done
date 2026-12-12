@@ -2,7 +2,7 @@
 // (deno.json, deno.jsonc and the importMap file it names; the nearest config up from the importing file), tsconfig/jsconfig
 // `compilerOptions.paths` + `baseUrl` (nearest config, following relative `extends`; package `extends` is skipped), and package.json
 // `workspaces` (package name to its directory). A workspace member config also gets its root's imports and scopes, every member's
-// `name` to `exports`, and the imports of its sibling members (a union only widens a selection). A file under no alias config file (a repo-root
+// `name` to `exports`, and the imports of its sibling members (a union only widens a selection). A file under no workspace member config (a repo-root
 // script run with `--config`) and a workspace member list the reader cannot expand get nothing: `derive.aliases` is the override. Order of power: derive.aliases of the selector config, then these (ts.mjs).
 // An unreadable or invalid file is one stderr line and yields no entries: a selection never gets smaller than without this reader.
 import path from 'node:path';

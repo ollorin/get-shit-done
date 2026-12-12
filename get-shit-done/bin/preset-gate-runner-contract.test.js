@@ -31,7 +31,7 @@ const RUN_SH = [
   '',
 ].join('\n');
 
-const fixture = (log, failing) => {
+const fixture = (log, failing, extra = () => {}) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-runner-contract-'));
   tmps.push(root);
   git(root, 'init', '-q', '-b', 'main');
@@ -48,6 +48,7 @@ const fixture = (log, failing) => {
   put('tests/a.test.ts', '');
   put('tests/b.test.ts', '');
   put('.gitignore', '.tmp/\ncalls.txt\nlog.txt\nfail.txt\n');
+  extra(root);
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'fixture');
   const gate = () => {
@@ -57,7 +58,7 @@ const fixture = (log, failing) => {
     return { rc: r.status, out: r.stdout + r.stderr, calls };
   };
   const markerPath = path.join(git(root, 'rev-parse', '--absolute-git-dir').trim(), '.pre-pr-passed');
-  return { gate, marked: () => fs.existsSync(markerPath) };
+  return { gate, root, marked: () => fs.existsSync(markerPath) };
 };
 
 const A = ' FAIL  tests/a.test.ts > x';
@@ -72,6 +73,7 @@ describe('pre-PR gate runner contract', () => {
       const { gate, marked } = fixture(logOf(...one, 'Failed files: unit tests/a.test.ts', `Rerun: ${rerun}`), ['tests/a.test.ts']);
       const first = gate();
       assert.strictEqual(first.rc, 1, first.out);
+      assert.deepStrictEqual(first.calls, ['run'], rerun);
       assert.ok(first.out.includes(`informational, never executed): ${rerun}\n`), first.out);
       const second = gate();
       assert.deepStrictEqual(second.calls, ['run tests/a.test.ts'], rerun);
@@ -127,5 +129,33 @@ describe('pre-PR gate runner contract', () => {
     const second = gate();
     assert.deepStrictEqual(second.calls, ['run']);
     assert.strictEqual(marked(), false);
+  });
+
+  test('a Rerun line is never executed, even on a certain log: a hint that would create a file creates none', () => {
+    const { gate, root } = fixture(logOf(...one, 'Failed files: unit tests/a.test.ts', 'Rerun: touch pwned.txt'), ['tests/a.test.ts']);
+    const first = gate();
+    assert.ok(first.out.includes('informational, never executed): touch pwned.txt\n'), first.out);
+    gate();
+    assert.strictEqual(fs.existsSync(path.join(root, 'pwned.txt')), false);
+  });
+
+  test('E10 a zero-failed summary on a nonzero exit is not a certain empty set: the whole check reruns, with or without a Failed files line', () => {
+    for (const declared of [['Failed files: unit tests/a.test.ts'], []]) {
+      const { gate } = fixture(logOf(' Test Files  0 failed | 2 passed (2)', ...declared), ['tests/a.test.ts']);
+      gate();
+      const second = gate();
+      assert.deepStrictEqual(second.calls, ['run'], declared.join());
+      assert.doesNotMatch(second.out, /malformed/);
+    }
+  });
+
+  test('a failed test file that is a symlink out of the tree is not certain: the whole check reruns', () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-runner-outside-'));
+    tmps.push(outside);
+    fs.writeFileSync(path.join(outside, 'x.test.ts'), '');
+    const link = (root) => fs.symlinkSync(path.join(outside, 'x.test.ts'), path.join(root, 'tests', 'link.test.ts'));
+    const { gate } = fixture(logOf(' FAIL  tests/link.test.ts > x', ' Test Files  1 failed | 1 passed (2)'), ['tests/link.test.ts'], link);
+    gate();
+    assert.deepStrictEqual(gate().calls, ['run']);
   });
 });

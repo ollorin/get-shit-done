@@ -11,7 +11,8 @@
 // line) and a list report ("Running N tests using W workers", a "  N failed" count followed by its entries). Exactly one
 // shape must read the log as certain; a log neither reads, or both, is uncertain.
 // style-gate:edge process entry point: reads the log and sets the exit code
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const SAFE_PATH = /^[A-Za-z0-9._][A-Za-z0-9._/-]*\.(?:test|spec)\.[cm]?[jt]sx?$/;
@@ -21,6 +22,7 @@ const refuse = (reason) => ({ ok: false, reason });
 // number equals the runner's own count of failed files.
 export const certainFiles = (named, failedCount, isFile) => {
   const files = [...new Set(named)];
+  if (files.length === 0) return refuse("no failed file named");
   if (files.some((f) => !SAFE_PATH.test(f) || f.split("/").includes("..") || !isFile(f))) return refuse("a failure names no test file of this tree");
   if (files.length !== failedCount) return refuse("failures name " + files.length + " files, summary says " + failedCount);
   return { ok: true, files };
@@ -124,9 +126,10 @@ export const declaredFiles = (log, isFile) => {
   return certainFiles(files, new Set(files).size, isFile);
 };
 
+// A test file of this tree: a regular file whose real path (a symlink or a linked directory followed) stays inside the working directory.
 const isFile = (p) => {
   try {
-    return statSync(p).isFile();
+    return statSync(p).isFile() && realpathSync(p).startsWith(realpathSync(".") + sep);
   } catch {
     return false;
   }
