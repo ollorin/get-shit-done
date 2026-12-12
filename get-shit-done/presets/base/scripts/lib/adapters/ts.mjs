@@ -5,11 +5,16 @@ import { unique } from '../result.mjs';
 
 const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"]([^'"\n]+)['"]/g;
 const SUFFIXES = ['', '.ts', '.tsx', '.mts', '.js', '.mjs', '.jsx', '.astro', '/index.ts', '/index.tsx', '/index.js', '/index.mjs', '/index.astro'];
-// "import type ... from 'x'" and "export type ... from 'x'" end at the closing quote, like IMPORT_RE: type-only edges.
-const TYPE_IMPORT_RE = /\b(?:import|export)\s+type\s[^;'"]*?\bfrom\s*['"][^'"\n]+['"]/g;
+// "import type ... from 'x'" and "export type ... from 'x'" end at the closing quote, like IMPORT_RE: type-only edges. The
+// clause is one specifier form (no ";" needed), so a semicolon-less "export type A = B" never reaches the next statement.
+const SPECIFIERS = String.raw`(?:\*(?:\s+as\s+\w+)?|\{[^}]*\}|\w+)`;
+const TYPE_IMPORT_RE = new RegExp(String.raw`\b(?:import|export)\s+type\s+${SPECIFIERS}\s*from\s*['"][^'"\n]+['"]`, 'g');
+// "export * from 'x'" and "export { a } from 'x'": a barrel's re-export, the same module for the importer (no hop).
+const REEXPORT_RE = new RegExp(String.raw`\bexport\s+${SPECIFIERS}\s*from\s*['"][^'"\n]+['"]`, 'g');
 
 function resolveImport(from, specifier, aliases, files) {
-  const alias = aliases.find(([prefix]) => specifier.startsWith(prefix));
+  const alias = [...aliases].sort((a, b) => b[0].length - a[0].length)
+    .find(([prefix]) => specifier === prefix || specifier.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`));
   const relative = specifier.startsWith('./') || specifier.startsWith('../');
   if (!alias && !relative) return null;
   const target = alias ? alias[1] + specifier.slice(alias[0].length) : path.posix.join(path.posix.dirname(from), specifier);
@@ -19,8 +24,10 @@ function resolveImport(from, specifier, aliases, files) {
 
 function edges(file, text, ctx) {
   const typeEnds = new Set([...text.matchAll(TYPE_IMPORT_RE)].map((m) => m.index + m[0].length));
+  const reexportEnds = new Set([...text.matchAll(REEXPORT_RE)].map((m) => m.index + m[0].length));
+  const kindAt = (end) => (typeEnds.has(end) ? 'type' : reexportEnds.has(end) ? 'reexport' : 'import');
   return [...text.matchAll(IMPORT_RE)]
-    .map((m) => ({ to: resolveImport(file, m[1], ctx.aliases, ctx.files), kind: typeEnds.has(m.index + m[0].length) ? 'type' : 'import' }))
+    .map((m) => ({ to: resolveImport(file, m[1], ctx.aliases, ctx.files), kind: kindAt(m.index + m[0].length) }))
     .filter((e) => e.to !== null);
 }
 
