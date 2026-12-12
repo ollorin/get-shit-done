@@ -15,6 +15,10 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
+// One id form for a phase header and a dependency: an integer, or the literal id when it holds a letter or a dot
+// (416b, 418.1, 418.10 stay distinct; parseFloat made 418.10 equal 418.1).
+const phaseId = (s) => (/[a-z.]/.test(s) ? s : parseInt(s, 10));
+
 /**
  * Parse ROADMAP.md into structured phases array
  *
@@ -52,7 +56,7 @@ async function parseRoadmap(roadmapPath) {
       if (currentPhase) phases.push(currentPhase);
 
       currentPhase = {
-        number: /[a-z]/.test(phaseMatch[1]) ? phaseMatch[1] : phaseMatch[1].includes('.') ? parseFloat(phaseMatch[1]) : parseInt(phaseMatch[1]),
+        number: phaseId(phaseMatch[1]),
         name: phaseMatch[2].trim(),
         goal: '',
         depends_on: [],
@@ -83,8 +87,8 @@ async function parseRoadmap(roadmapPath) {
         currentPhase.depends_on = depsText
           .split(',')
           .map(dep => {
-            const match = dep.match(/Phase\s+(\d+[a-z]?)/);
-            return match ? (/[a-z]/.test(match[1]) ? match[1] : parseInt(match[1])) : null;
+            const match = dep.match(/Phase\s+(\d+[a-z]?(?:\.\d+)*)/);
+            return match ? phaseId(match[1]) : null;
           })
           .filter(n => n !== null);
       }

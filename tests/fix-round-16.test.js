@@ -212,3 +212,19 @@ describe('roadmap next does not log a repeated look at a running phase', () => {
     assert.strictEqual(starts.length, 1);
   });
 });
+
+describe('roadmap dag keeps decimal phase ids', () => {
+  test('a dependency on 418.1 or 418.10 is that phase, not 418, and 418.10 is not 418.1', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-dag-'));
+    dirs.push(dir);
+    write(dir, '.planning/ROADMAP.md', [
+      '### Phase 418: A', '**Goal**: a',
+      '### Phase 418.1: B', '**Goal**: b', '**Depends on**: Phase 418',
+      '### Phase 418.10: C', '**Goal**: c', '**Depends on**: Phase 418.1',
+      '### Phase 419: D', '**Goal**: d', '**Depends on**: Phase 418.10',
+    ].join('\n') + '\n');
+    const r = gsd(dir, ['roadmap', 'dag']).json;
+    assert.deepStrictEqual(r.execution_order, [418, '418.1', '418.10', 419]);
+    assert.strictEqual(r.has_cycle, false);
+  });
+});

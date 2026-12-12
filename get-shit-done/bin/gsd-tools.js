@@ -8090,8 +8090,8 @@ function cmdVerifyDependencyStability(cwd, phaseArg, raw) {
           dependsOn = depsText
             .split(',')
             .map(function(dep) {
-              const m = dep.match(/Phase\s+(\d+[a-z]?)/);
-              return m ? (/[a-z]/.test(m[1]) ? m[1] : parseInt(m[1])) : null;
+              const m = dep.match(/Phase\s+(\d+[a-z]?(?:\.\d+)*)/);
+              return m ? (/[a-z.]/.test(m[1]) ? m[1] : parseInt(m[1])) : null;
             })
             .filter(function(n) { return n !== null; });
         }
@@ -8419,10 +8419,10 @@ function cmdRoadmapAnalyze(cwd, raw) {
         const phA = incompletePhases[i];
         const phB = incompletePhases[j];
 
-        const depsA = dispatch.parseDeps(phA.depends_on).map((n) => parseInt(n));
-        const depsB = dispatch.parseDeps(phB.depends_on).map((n) => parseInt(n));
-        const numA = parseInt(phA.number) || 0;
-        const numB = parseInt(phB.number) || 0;
+        const depsA = dispatch.parseDeps(phA.depends_on);
+        const depsB = dispatch.parseDeps(phB.depends_on);
+        const numA = dispatch.phaseKey(phA.number);
+        const numB = dispatch.phaseKey(phB.number);
 
         // Parallel-eligible if neither depends on the other
         if (depsA.indexOf(numB) !== -1 || depsB.indexOf(numA) !== -1) continue;
@@ -8561,7 +8561,7 @@ async function cmdRoadmapStatus(cwd, phaseArg, raw) {
 
   // If phase arg provided, return single phase status
   if (phaseArg) {
-    const targetPhase = parsed.phases.find(p => String(p.number) === String(/[a-z]/.test(phaseArg) ? phaseArg : parseInt(phaseArg)));
+    const targetPhase = parsed.phases.find(p => String(p.number) === String(/[a-z.]/.test(phaseArg) ? phaseArg : parseInt(phaseArg)));
     if (targetPhase) {
       output({ phase: targetPhase.number, status: targetPhase.status }, raw, targetPhase.status);
     } else {
