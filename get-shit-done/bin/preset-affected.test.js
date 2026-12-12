@@ -1135,6 +1135,17 @@ describe('import aliases read from the project (deno.json, import map, tsconfig,
     assert.strictEqual(ext.err.split('\n').filter((l) => /tsconfig\.json/.test(l)).length, 1, ext.err);
   });
 
+  test('the workspace part of a member\'s aliases is built once per run, not once per importing file or specifier', async () => {
+    const { autoAliases } = await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'adapters', 'aliases.mjs')).href);
+    const { files } = igamingShape();
+    const all = { ...files, 'apps/api/libs/application/src/x.ts': '', 'apps/api/libs/application/src/y.ts': '' };
+    const aliases = autoAliases(new Set(Object.keys(all)), (f) => all[f] ?? null, () => {});
+    const entryOf = (file) => aliases(file).find(([k]) => k.startsWith('@igaming/domain'));
+    assert.ok(entryOf('apps/api/libs/application/src/x.ts'));
+    assert.strictEqual(entryOf('apps/api/libs/application/src/x.ts'), entryOf('apps/api/libs/application/src/y.ts'));
+    assert.strictEqual(aliases('apps/api/libs/application/src/x.ts'), aliases('apps/api/libs/application/src/x.ts'));
+  });
+
   test('derive.aliases in the selector config wins over an auto-read entry for the same prefix', () => {
     const base = {
       'deno.json': J({ imports: { '@e/': './src/auto/', '@f/': './src/auto/' } }),

@@ -17,10 +17,10 @@
 # runs that command with only the failed files appended (a command whose log names test files must end with the runner
 # call that takes them). Any other tree, an uncomputable tree or a tree that changed during the run records and reuses
 # nothing. A runner may end a red log with "Failed files: <group> <file>..." and "Rerun: <command>" (scripts/lib/failed-files.mjs
-# validates both): the files are then the failed set. The command is printed; it is run as it is on the resume only when it starts
-# with this check's own configured command (word boundary, plain words after it) and the Failed files line is also present,
-# otherwise it is warned about and ignored (the files, or the whole check, rerun). The marker needs every configured check passed.
-# A record for this tree with a line that is not "pass<TAB>key", "cmd<TAB>key<TAB>command" or "failed|rerun<TAB>key<TAB>file" fails the
+# validates both). The gate always builds the resume command itself (the configured command plus the validated failed files); a Rerun
+# line is printed for humans and never executed. A Failed files line counts only when it names every file the parser reads as failed;
+# with no parser for the log it is advisory and the whole check reruns. The marker needs every configured check passed.
+# A record for this tree with a line that is not "pass<TAB>key" or "failed|rerun<TAB>key<TAB>file" fails the
 # gate and is removed (the next run is a full run).
 set -u
 
@@ -50,7 +50,6 @@ STATE=$(tree_state) || STATE=""
 if [ -n "$STATE" ] && [ -f "$PROGRESS" ] && [ "$(head -n 1 "$PROGRESS")" = "$STATE" ]; then
   if ! awk -F'\t' 'NR == 1 { next }
     $1 == "pass" && NF == 2 && $2 ~ /^[0-9]+-[A-Za-z0-9._-]+$/ { next }
-    $1 == "cmd" && NF == 3 && $2 ~ /^[0-9]+-[A-Za-z0-9._-]+$/ && length($3) <= 4096 { next }
     ($1 == "failed" || $1 == "rerun") && NF == 3 && $2 ~ /^[0-9]+-[A-Za-z0-9._-]+$/ && $3 ~ /^[A-Za-z0-9._][A-Za-z0-9._\/-]*$/ && $3 !~ /(^|\/)\.\.(\/|$)/ { next }
     { bad = 1; print "pre-pr-gate: malformed resume record line " NR ": " $0 > "/dev/stderr"; exit }
     END { exit bad }' "$PROGRESS"; then
@@ -208,14 +207,9 @@ resume_check() {
   _key="$((CHECK_N + 1))-$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_')"
   awk -F"$TAB" -v k="$_key" '$1 == "rerun" && $2 == k { print $3 }' "$TMPD/prev" > "$TMPD/rerun"
   awk -F"$TAB" -v k="$_key" '$1 == "failed" && $2 == k { print $3 }' "$TMPD/prev" > "$TMPD/failed"
-  awk -F"$TAB" -v k="$_key" '$1 == "cmd" && $2 == k { print $3 }' "$TMPD/prev" > "$TMPD/prev-cmd"
   _cmd="$3"
   _name="$2"
-  if [ -s "$TMPD/prev-cmd" ]; then
-    _cmd=$(cat "$TMPD/prev-cmd")
-    _name="$1, the runner's own rerun command"
-    CARRIED=1
-  elif [ -s "$TMPD/failed" ]; then
+  if [ -s "$TMPD/failed" ]; then
     _cmd="$3$(sed "s/.*/ '&'/" "$TMPD/failed" | tr -d '\n')"
     _name="$1, only the $(wc -l < "$TMPD/failed" | tr -d ' ') file(s) that failed earlier on this tree"
     CARRIED=1
@@ -225,18 +219,14 @@ resume_check() {
   if [ "$_res" -eq 0 ]; then
     cat "$TMPD/failed" >> "$TMPD/rerun"
   # Only exit 1 is "tests failed": an interrupted run (130) can leave files unrun that its log does not show.
-  elif [ "$_res" -eq 1 ] && { node scripts/lib/failed-files.mjs --rerun "$LOG" "$3" > "$TMPD/now-cmd" || : > "$TMPD/now-cmd"; node scripts/lib/failed-files.mjs "$LOG" > "$TMPD/now-failed" || : > "$TMPD/now-failed"; [ -s "$TMPD/now-cmd" ] || [ -s "$TMPD/now-failed" ]; }; then
+  elif [ "$_res" -eq 1 ] && { node scripts/lib/failed-files.mjs "$LOG" > "$TMPD/now-failed" || : > "$TMPD/now-failed"; [ -s "$TMPD/now-failed" ]; }; then
     sed "s/^/failed$TAB$_key$TAB/" "$TMPD/now-failed" >> "$TMPD/next"
-    if [ -s "$TMPD/now-failed" ]; then grep -vxF -f "$TMPD/now-failed" "$TMPD/failed" >> "$TMPD/rerun"; fi
+    grep -vxF -f "$TMPD/now-failed" "$TMPD/failed" >> "$TMPD/rerun"
     echo "  failed files (a gate rerun on this tree runs only these; rerun one after a fix with the command shown):"
-    if [ -s "$TMPD/now-cmd" ]; then
-      printf 'cmd\t%s\t%s\n' "$_key" "$(cat "$TMPD/now-cmd")" >> "$TMPD/next"
-      sed 's/^/  Rerun: /' "$TMPD/now-cmd"
-    fi
     while IFS= read -r _f; do
-      if [ -s "$TMPD/now-cmd" ]; then echo "    $_f"
-      elif [ -n "${4:-}" ]; then echo "    $_f: ${4%%"{file}"*}$_f${4#*"{file}"}"; else echo "    $_f: $3 '$_f'"; fi
+      if [ -n "${4:-}" ]; then echo "    $_f: ${4%%"{file}"*}$_f${4#*"{file}"}"; else echo "    $_f: $3 '$_f'"; fi
     done < "$TMPD/now-failed"
+    if node scripts/lib/failed-files.mjs --rerun "$LOG" > "$TMPD/now-hint"; then sed 's/^/  Rerun (the runner'"'"'s hint, informational, never executed): /' "$TMPD/now-hint"; fi
   else
     echo "  failed files not certain: the next run on this tree runs $1 in full"
     : > "$TMPD/rerun"

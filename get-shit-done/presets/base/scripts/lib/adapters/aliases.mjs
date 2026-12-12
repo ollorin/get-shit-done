@@ -2,7 +2,7 @@
 // (deno.json, deno.jsonc and the importMap file it names; the nearest config up from the importing file), tsconfig/jsconfig
 // `compilerOptions.paths` + `baseUrl` (nearest config, following relative `extends`; package `extends` is skipped), and package.json
 // `workspaces` (package name to its directory). A workspace member config also gets its root's imports and scopes, every member's
-// `name` to `exports`, and the imports of its sibling members (a union only widens a selection). A file under no member config (a repo-root
+// `name` to `exports`, and the imports of its sibling members (a union only widens a selection). A file under no alias config file (a repo-root
 // script run with `--config`) and a workspace member list the reader cannot expand get nothing: `derive.aliases` is the override. Order of power: derive.aliases of the selector config, then these (ts.mjs).
 // An unreadable or invalid file is one stderr line and yields no entries: a selection never gets smaller than without this reader.
 import path from 'node:path';
@@ -61,6 +61,15 @@ function upFrom(file, names, files) {
 
 const globRe = (pattern) => new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '\0').replace(/\*/g, '[^/]+').replace(/\0/g, '.*')}$`);
 
+// memo(fn): fn computed once per argument (the arguments are file paths).
+const memo = (fn) => {
+  const seen = new Map();
+  return (arg) => {
+    if (!seen.has(arg)) seen.set(arg, fn(arg)); // style-gate:ignore memo of a pure lookup
+    return seen.get(arg);
+  };
+};
+
 export function autoAliases(files, read, warn = (line) => process.stderr.write(`${line}\n`)) {
   const cache = new Map();
   const warned = new Set();
@@ -111,16 +120,20 @@ export function autoAliases(files, read, warn = (line) => process.stderr.write(`
       ? [[k === '.' ? conf.name : `${conf.name}/${k.replace(/^\.\//, '')}`, joined(base, v)]] : []));
   };
   const workspaceNames = (ws) => [ws.root, ...ws.members].flatMap((f) => (load(f) === null ? [] : exportTargets(load(f), dirOf(f))));
+  // The part of a member's list that does not depend on the file (workspace names and siblings' imports), built once per config.
+  const workspaceTail = memo((conf) => {
+    const ws = roots.find((r) => r.members.includes(conf) || r.root === conf);
+    return ws === undefined ? null : { ws, tail: [...workspaceNames(ws), ...ws.members.filter((m) => m !== conf).flatMap((m) => denoOf(m).imports)] };
+  });
   const denoFor = (file) => {
     const conf = upFrom(file, ['deno.json', 'deno.jsonc'], files);
     if (conf === undefined) return [];
     const scoped = (d) => [...d.scopes.filter((s) => s.covers(file)).flatMap((s) => s.entries), ...d.imports];
     const own = scoped(denoOf(conf));
-    const ws = roots.find((r) => r.members.includes(conf) || r.root === conf);
-    if (ws === undefined) return own;
-    const inherited = ws.root === conf ? [] : scoped(denoOf(ws.root));
-    const siblings = ws.members.filter((m) => m !== conf).flatMap((m) => denoOf(m).imports);
-    return [...own, ...inherited, ...workspaceNames(ws), ...siblings];
+    const shared = workspaceTail(conf);
+    if (shared === null) return own;
+    const inherited = shared.ws.root === conf ? [] : scoped(denoOf(shared.ws.root));
+    return [...own, ...inherited, ...shared.tail];
   };
 
   const pathEntries = (paths, base) => (isObject(paths) ? Object.entries(paths).flatMap(([k, v]) => {
@@ -159,5 +172,5 @@ export function autoAliases(files, read, warn = (line) => process.stderr.write(`
     .flatMap((re) => packageFiles.filter((f) => f !== root && re.test(dirOf(f)))))
     .flatMap((f) => (typeof load(f)?.name === 'string' ? [[load(f).name, dirOf(f)]] : []));
 
-  return (file) => [...denoFor(file), ...tsFor(file), ...workspaces];
+  return memo((file) => [...denoFor(file), ...tsFor(file), ...workspaces]);
 }

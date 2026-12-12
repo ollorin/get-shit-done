@@ -2,11 +2,11 @@
 // Prints the failed test files of a run log, one per line, for the pre-PR gate's resume. Exit 0 only when the set is
 // certain; exit 1 (reason on stderr) means "rerun everything".
 //   node scripts/lib/failed-files.mjs <log>           failed files, one per line
-//   node scripts/lib/failed-files.mjs --rerun <log> <configured command>   the runner's own rerun command (exit 1 when there is none or it is refused)
-// A runner may end a red log with "Failed files: <group> <file>..." (each an existing test file, group not a test file) and "Rerun: <ready command>"; only the last 20
-// lines are read, one such line each, no control character, at most 4096 bytes; anything else is warned about on
-// stderr and ignored, so the report shapes below decide. The Rerun line is used only with a valid Failed files line and
-// only when it starts with the configured command of the check (the third argument of --rerun) and adds plain words.
+//   node scripts/lib/failed-files.mjs --rerun <log>   the log's "Rerun:" line, informational only (exit 1 when there is none or it is refused)
+// A runner may end a red log with "Failed files: <group> <file>..." (each an existing test file, group not a test file) and "Rerun: <command>"; only the last 20
+// lines are read, one such line each, no control character, at most 4096 bytes; anything else is warned about on stderr and ignored.
+// The Rerun line is never executed. A Failed files line is a hint checked against the parser: used only when it names every file the parser
+// reads as failed (it may add files); where no parser reads the log it is advisory and the whole check reruns.
 // Two report shapes are read: a file summary (" FAIL  <file> > test" lines, one "Test Files  N failed | M passed (T)"
 // line) and a list report ("Running N tests using W workers", a "  N failed" count followed by its entries). Exactly one
 // shape must read the log as certain; a log neither reads, or both, is uncertain.
@@ -111,20 +111,8 @@ export const runnerLine = (log, prefix) => {
   return { ok: true, value };
 };
 
-// Plain words only after the check's own command: no shell operator, quote, substitution or escape from the log.
-const SHELL_META = /[;&|<>`$(){}\\"'*?~#!]/;
-
-// rerunCommand(log, configured): the log's "Rerun:" line, only when it is the check's own command (the configured one, on a word
-// boundary, plus plain words) and a valid "Failed files:" line also names the failed set; anything else is a refusal with a reason.
-export const rerunCommand = (log, configured, isFile) => {
-  const line = runnerLine(log, "Rerun: ");
-  if (!line.ok) return line;
-  const rest = typeof configured === "string" && configured !== "" && line.value.startsWith(configured) ? line.value.slice(configured.length) : null;
-  if (rest === null || (rest !== "" && !rest.startsWith(" ")) || SHELL_META.test(rest)) return refuse("it is not the configured command of this check followed by plain words (printed for information: " + line.value + ")");
-  const declared = declaredFiles(log, isFile);
-  if (!declared.ok) return refuse("no valid Failed files line, so the failed set is uncertain and the whole check reruns (printed for information: " + line.value + ")");
-  return line;
-};
+// rerunHint(log): the log's "Rerun:" line, for a human to read. Nothing executes it: the gate builds its own resume command.
+export const rerunHint = (log) => runnerLine(log, "Rerun: ");
 
 // declaredFiles(log, isFile): the files of a "Failed files: <group> <file>..." line, each an existing test file of this tree. The group
 // is one token that is not itself a test file path, so a line without a group (its first file taken as the group) is refused.
@@ -156,22 +144,37 @@ const warnUnlessAbsent = (result, what) => {
   if (!result.ok && result.reason !== "") console.error("failed-files: ignoring " + what + " line: " + result.reason);
 };
 
+// resolveFailed(log, isFile): the failed set a rerun may use. A parser's certain set is the floor: a "Failed files" line is used only when
+// it names every file the parser reads (it may add files, never drop one). With no parser reading the log the line is advisory: the whole check reruns.
+export const resolveFailed = (log, isFile) => {
+  const parsed = failedFiles(log, isFile);
+  const declared = declaredFiles(log, isFile);
+  const warnings = declared.ok || declared.reason === "" ? [] : ["ignoring Failed files line: " + declared.reason];
+  if (!parsed.ok) {
+    const note = declared.ok ? ["a Failed files line (" + declared.files.join(" ") + ") is advisory only: no parser reads this log, so the whole check reruns"] : [];
+    return { ok: false, reason: parsed.reason, warnings: [...warnings, ...note] };
+  }
+  if (!declared.ok) return { ...parsed, warnings };
+  const named = new Set(declared.files);
+  if (!parsed.files.every((f) => named.has(f))) return { ...parsed, warnings: [...warnings, "ignoring Failed files line: it leaves out a file the parser reads as failed"] };
+  return { ...declared, warnings };
+};
+
 const main = (args) => {
-  const rerun = args[0] === "--rerun";
-  const read = readLog(rerun ? args[1] : args[0]);
+  const hint = args[0] === "--rerun";
+  const read = readLog(hint ? args[1] : args[0]);
   if (!read.ok) {
     console.error("failed-files: " + read.reason);
     return 1;
   }
-  if (rerun) {
-    const cmd = rerunCommand(read.text, args[2], isFile);
-    warnUnlessAbsent(cmd, "Rerun");
-    if (cmd.ok) console.log(cmd.value);
-    return cmd.ok ? 0 : 1;
+  if (hint) {
+    const line = rerunHint(read.text);
+    warnUnlessAbsent(line, "Rerun");
+    if (line.ok) console.log(line.value);
+    return line.ok ? 0 : 1;
   }
-  const declared = declaredFiles(read.text, isFile);
-  warnUnlessAbsent(declared, "Failed files");
-  const result = declared.ok ? declared : failedFiles(read.text, isFile);
+  const result = resolveFailed(read.text, isFile);
+  for (const w of result.warnings) console.error("failed-files: " + w);
   if (!result.ok) {
     console.error("failed-files: " + result.reason);
     return 1;

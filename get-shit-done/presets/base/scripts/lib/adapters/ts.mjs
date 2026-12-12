@@ -13,8 +13,15 @@ const TYPE_IMPORT_RE = new RegExp(String.raw`\b(?:import|export)\s+type\s+${SPEC
 // "export * from 'x'" and "export { a } from 'x'": a barrel's re-export, the same module for the importer (no hop).
 const REEXPORT_RE = new RegExp(String.raw`\bexport\s+${SPECIFIERS}\s*from\s*['"][^'"\n]+['"]`, 'g');
 
+// Longest prefix first, sorted once per alias list (the lists are built once per run, autoAliases memoizes its result per file).
+const sortedCache = new WeakMap();
+const longestFirst = (aliases) => {
+  if (!sortedCache.has(aliases)) sortedCache.set(aliases, [...aliases].sort((a, b) => b[0].length - a[0].length)); // style-gate:ignore memo of a pure sort
+  return sortedCache.get(aliases);
+};
+
 function resolveWith(from, specifier, aliases, files) {
-  const alias = [...aliases].sort((a, b) => b[0].length - a[0].length)
+  const alias = longestFirst(aliases)
     .find(([prefix]) => specifier === prefix || specifier.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`));
   const relative = specifier.startsWith('./') || specifier.startsWith('../');
   if (!alias && !relative) return null;

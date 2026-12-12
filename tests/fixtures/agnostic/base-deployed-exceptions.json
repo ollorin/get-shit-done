@@ -56,7 +56,7 @@
   {
     "file": "scripts/lib/adapters/aliases.mjs",
     "class": "deno",
-    "lines": [1, 2, 96, 115],
+    "lines": [1, 2, 105, 129],
     "reason": "the ts adapter reads deno.json and its import map: a language config file any project may hold"
   },
   {

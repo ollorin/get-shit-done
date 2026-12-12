@@ -731,23 +731,22 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     assert.deepStrictEqual(run('green').calls, ['typecheck', 'lint', 'test_all', 'gate', 'ui']);
   });
 
-  test('G-r6 a Rerun line in the red log is printed verbatim and is the command the resumed run executes, instead of test_file plus the files', () => {
+  test('G-r6 a Rerun line in the red log is printed as information and never executed: the resume is the configured command plus the failed files', () => {
     const { run } = resumeProject();
     const red = run('rerun');
     assert.strictEqual(red.rc, 1, red.out);
-    assert.match(red.out, /Rerun: sh stub\.sh --bucket x tests\/b\.test\.js\n/);
-    assert.deepStrictEqual(run('green').calls, ['test_all --bucket x tests/b.test.js', 'gate', 'ui']);
+    assert.match(red.out, /Rerun \(the runner's hint, informational, never executed\): sh stub\.sh --bucket x tests\/b\.test\.js\n/);
+    assert.deepStrictEqual(run('green').calls, ['test_all tests/b.test.js', 'gate', 'ui']);
   });
 
-  test('G-r9 a Rerun line that is not the configured command of its check is warned about and ignored: a hostile one never turns a red check green or writes the marker', () => {
-    for (const mode of ['hostile', 'injected']) {
+  test('G-r9 a hostile Rerun line is never executed: the resume still runs the failed file (or the whole check) and writes no marker', () => {
+    for (const [mode, calls] of [['hostile', ['test_all tests/b.test.js']], ['injected', ['test_all']]]) {
       const { root, run } = resumeProject();
       const red = run(mode);
       assert.strictEqual(red.rc, 1, red.out);
-      assert.match(red.out, /ignoring Rerun line/, mode + red.out);
       const again = run(mode);
       assert.strictEqual(again.rc, 1, mode + again.out);
-      assert.deepStrictEqual(again.calls, ['test_all tests/b.test.js'], mode);
+      assert.deepStrictEqual(again.calls, calls, mode);
       assert.strictEqual(fs.existsSync(marker(root)), false, mode);
       assert.strictEqual(fs.existsSync(path.join(root, 'pwned.txt')), false, mode);
     }
@@ -757,7 +756,6 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     const { run } = resumeProject();
     const red = run('rerununcertain');
     assert.strictEqual(red.rc, 1, red.out);
-    assert.match(red.out, /ignoring Rerun line/, red.out);
     assert.deepStrictEqual(run('green').calls, ['test_all', 'gate', 'ui']);
   });
 
@@ -782,12 +780,12 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     assert.strictEqual(fs.existsSync(marker(root)), false);
   });
 
-  test('G-r7 a Failed files line is the failed set when the parser cannot read the log', () => {
+  test('G-r7 a Failed files line is advisory when the parser cannot read the log: the whole check reruns', () => {
     const { run } = resumeProject();
     const red = run('failedline');
     assert.strictEqual(red.rc, 1, red.out);
-    assert.match(red.out, /    tests\/b\.test\.js: sh stub\.sh tests\/b\.test\.js\n/);
-    assert.deepStrictEqual(run('green').calls, ['test_all tests/b.test.js', 'gate', 'ui']);
+    assert.match(red.out, /Failed files line \(tests\/b\.test\.js\) is advisory only/);
+    assert.deepStrictEqual(run('green').calls, ['test_all', 'gate', 'ui']);
   });
 
   test('G-r8 an over-long or repeated Rerun line is refused with a warning and the file form is used', () => {
@@ -808,7 +806,7 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
       fs.writeFileSync(log, lines.join('\n') + '\n');
       return spawnSync('node', [path.join(SCRIPTS, 'lib', 'failed-files.mjs'), log], { cwd: root, encoding: 'utf8' });
     };
-    const ok = read(['Failed files: unit tests/a.test.js tests/b.test.js']);
+    const ok = read([' FAIL  tests/a.test.js > x', ' FAIL  tests/b.test.js > y', ' Test Files  2 failed | 0 passed (2)', 'Failed files: unit tests/a.test.js tests/b.test.js']);
     assert.deepStrictEqual([ok.status, ok.stdout], [0, 'tests/a.test.js\ntests/b.test.js\n']);
     for (const line of ['Failed files: tests/a.test.js tests/b.test.js', 'Failed files: a.test.js b.test.js', 'Failed files: unit tests/a.test.js tests/not-a-test.js', 'Failed files: unit tests/a.test.js tests/ghost.test.js']) {
       const r = read([line]);
@@ -816,8 +814,8 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
       assert.match(r.stderr, /ignoring Failed files line|failed-files:/, line);
     }
     const long = read(['boom', 'Failed files: unit tests/a.test.js', 'Rerun: true ' + '\u00e9'.repeat(2100)]);
-    const rerun = spawnSync('node', [path.join(SCRIPTS, 'lib', 'failed-files.mjs'), '--rerun', path.join(root, 'run.log'), 'true'], { cwd: root, encoding: 'utf8' });
-    assert.strictEqual(long.status, 0);
+    const rerun = spawnSync('node', [path.join(SCRIPTS, 'lib', 'failed-files.mjs'), '--rerun', path.join(root, 'run.log')], { cwd: root, encoding: 'utf8' });
+    assert.strictEqual(long.status, 1);
     assert.strictEqual(rerun.status, 1, rerun.stdout);
     assert.match(rerun.stderr, /over 4096 bytes/);
   });
