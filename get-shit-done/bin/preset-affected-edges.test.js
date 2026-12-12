@@ -151,3 +151,41 @@ describe('integration kind: no hub, depth or test_support cap', () => {
     assert.deepStrictEqual(selected(integration).files, ['tests/a.test.ts', 'tests/b.test.ts', 'tests/c.test.ts']);
   });
 });
+
+describe('integration with partial bucket_files', () => {
+  afterEach(cleanup);
+  const PARTIAL = cfg({ bucket_files: { a: '^tests/a/' }, fallback: ['^harness/'], map: [{ match: '^src/', buckets: ['a'] }] });
+  const FILES = {
+    'harness/setup.ts': 'export const s = 1;',
+    'src/x.ts': 'export const x = 1;',
+    'tests/a/x.test.ts': 'import "../../src/x.ts";',
+    'tests/other.test.ts': 'export {};',
+    'migrations/001.sql': 'create table public.t (id int);',
+  };
+
+  test('a harness change takes the whole suite, including a test in no bucket', () => {
+    const dir = repo(PARTIAL, FILES);
+    write(dir, 'harness/setup.ts', 'export const s = 2;');
+    const r = selected(dir);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual([r.full, r.wholeSuite, r.files], [true, true, ['tests/a/x.test.ts', 'tests/other.test.ts']]);
+  });
+
+  test('a wide migration statement takes the whole suite, including a test in no bucket', () => {
+    const dir = repo(PARTIAL, FILES);
+    write(dir, 'migrations/001.sql', 'do $$ begin null; end $$;');
+    assert.deepStrictEqual(selected(dir).files, ['tests/a/x.test.ts', 'tests/other.test.ts']);
+  });
+
+  test('a migration object no derive.migrations.objects rule names (every bucket) takes the whole suite', () => {
+    const dir = repo(PARTIAL, FILES);
+    write(dir, 'migrations/001.sql', 'create table public.t (id int, n int);');
+    assert.deepStrictEqual(selected(dir).files, ['tests/a/x.test.ts', 'tests/other.test.ts']);
+  });
+
+  test('control: a change that widens nothing keeps its own selection', () => {
+    const dir = repo(PARTIAL, FILES);
+    write(dir, 'src/x.ts', 'export const x = 2;');
+    assert.deepStrictEqual(selected(dir).files, ['tests/a/x.test.ts']);
+  });
+});

@@ -9,9 +9,35 @@ import { done, escapeRe, unique } from './result.mjs';
 const bare = (name) => name.slice(name.lastIndexOf('.') + 1);
 
 const STRING = /(["'])(?:\\.|(?!\1)[^\\\n])*\1/y;
-const TEMPLATE = /`(?:\\[\s\S]|[^`\\])*`/y;
 const REGEX = /\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/y;
 const before = (text, i) => text.slice(Math.max(0, i - 200), i).trimEnd().slice(-1);
+
+// The index just past the template starting at `i`, or `i` when it is unterminated: a ${} expression may hold any literal,
+// a backtick included, so it is walked by pastExpr rather than matched by a regex.
+function pastTemplate(text, i) {
+  const at = { j: i + 1 }; // style-gate:ignore the scan's own local cursor
+  while (at.j < text.length) {
+    const ch = text[at.j];
+    if (ch === '`') return at.j + 1;
+    const next = ch === '$' && text[at.j + 1] === '{' ? pastExpr(text, at.j + 2) : at.j + (ch === '\\' ? 2 : 1);
+    if (next < 0) return i;
+    at.j = next; // style-gate:ignore same
+  }
+  return i;
+}
+
+// The index just past the `}` closing a ${} expression whose body starts at `from`, or -1.
+function pastExpr(text, from) {
+  const at = { k: from, depth: 1 }; // style-gate:ignore the scan's own local state
+  while (at.k < text.length) {
+    const skipped = pastLiteral(text, at.k);
+    if (skipped > at.k) { at.k = skipped; continue; } // style-gate:ignore same
+    at.depth += text[at.k] === '{' ? 1 : text[at.k] === '}' ? -1 : 0; // style-gate:ignore same
+    at.k += 1; // style-gate:ignore same
+    if (at.depth === 0) return at.k;
+  }
+  return -1;
+}
 
 // The index just past the string, template, comment or regex literal starting at `i`, or `i` when none starts there: a brace inside one
 // is no brace of the declaration. An unterminated block comment runs to the end of the text.
@@ -19,7 +45,8 @@ function pastLiteral(text, i) {
   const pair = text.slice(i, i + 2);
   if (pair === '//') return text.indexOf('\n', i) < 0 ? text.length : text.indexOf('\n', i);
   if (pair === '/*') return text.indexOf('*/', i + 2) < 0 ? text.length : text.indexOf('*/', i + 2) + 2;
-  const sticky = { '"': STRING, "'": STRING, '`': TEMPLATE }[text[i]] ?? (text[i] === '/' && (before(text, i) === '' || '(,=:[!&|?{};'.includes(before(text, i))) ? REGEX : null);
+  if (text[i] === '`') return pastTemplate(text, i);
+  const sticky = { '"': STRING, "'": STRING }[text[i]] ?? (text[i] === '/' && (before(text, i) === '' || '(,=:[!&|?{};'.includes(before(text, i))) ? REGEX : null);
   if (sticky === null) return i;
   sticky.lastIndex = i; // style-gate:ignore a module regex's own cursor, reset before every use
   const m = sticky.exec(text);
@@ -44,19 +71,37 @@ function declEnd(text, from) {
   return -1;
 }
 
+// The ranges of every string, template, comment and regex literal of the text, in order.
+function literalRanges(text) {
+  const out = [];
+  const at = { i: 0 }; // style-gate:ignore the scan's own local cursor
+  while (at.i < text.length) {
+    const end = pastLiteral(text, at.i);
+    if (end > at.i) out.push([at.i, end]); // style-gate:ignore the function's own local list
+    at.i = Math.max(end, at.i + 1); // style-gate:ignore same
+  }
+  return out;
+}
+
 export function withoutTypeDecls(text) {
+  const ranges = literalRanges(text);
+  const inLiteral = (pos) => ranges.some(([a, b]) => pos >= a && pos < b);
   const decl = /(?:^|\n)[ \t]*(?:export\s+)?(?:declare\s+)?(?:interface|type)\s+\w+/g;
   const cuts = [];
   for (const m of text.matchAll(decl)) {
+    if (inLiteral(m.index + m[0].length - 1)) continue;
     const end = declEnd(text, m.index + m[0].length);
     if (end > m.index && (cuts.length === 0 || m.index >= cuts[cuts.length - 1][1])) cuts.push([m.index, end]); // style-gate:ignore the function's own local list
   }
   return cuts.reduceRight((acc, [a, b]) => acc.slice(0, a) + '\n' + acc.slice(b), text);
 }
 
-// A quoted string is one line; a template may span lines; no length cap (a longer literal only adds matches).
-const LITERAL_RE = /(['"])((?:\\.|(?!\1)[^\\\n])*)\1|`((?:\\[\s\S]|[^`\\])*)`/g;
-export const stringText = (text) => [...withoutTypeDecls(text).matchAll(LITERAL_RE)].map((m) => m[2] ?? m[3]).join('\n');
+// The text of every string and template literal (a quoted string is one line, a template may span lines, no length cap: a longer
+// literal only adds matches); comments and regex literals are walked past, so a quote inside one pairs with nothing.
+export const stringText = (text) => {
+  const code = withoutTypeDecls(text);
+  return literalRanges(code).filter(([a]) => ['"', "'", '`'].includes(code[a])).map(([a, b]) => code.slice(a + 1, b - 1)).join('\n');
+};
 
 // The names a changed migration reaches: result value { names, ... } or an error value (widen: an unplaced or wide statement).
 export function sqlNames(text, migrationTexts) {

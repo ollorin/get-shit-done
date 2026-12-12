@@ -63,3 +63,23 @@ describe('mention scan degrades to more files', () => {
     });
   }
 });
+
+describe('the scan walks literals and comments as the brace scan does', () => {
+  afterEach(cleanup);
+  const same = (name, source) => test(`${name}: the mention survives`, () => {
+    const r = run(source);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.files.includes('tests/h.test.ts'), r.files.join());
+  });
+  same('a regex literal holding a quote before the name on one line', `const re = /"/; ${MENTION}\n`);
+  same('a regex literal holding an apostrophe before the name', `const re = /'/g; ${MENTION}\n`);
+  same('a template nesting a backtick in an expression before the name', `const t = \`\${"\`"}\`; ${MENTION}\n`);
+  same('a block comment line starting with the word type', `/*\ntype of thing is here\n*/\n${MENTION}\n`);
+  same('a block comment line starting with the word interface', `/*\ninterface notes for later;\n*/\n${MENTION}\n`);
+  same('an apostrophe in a comment before the name', `// it's here\n${MENTION}\n`);
+
+  test('control: a name only inside a comment is not a mention', () => {
+    const r = run('// "wallet_ledger"\nexport const z = 1;\n');
+    assert.ok(!r.files.includes('tests/h.test.ts'), r.files.join());
+  });
+});

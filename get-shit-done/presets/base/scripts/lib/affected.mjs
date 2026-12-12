@@ -42,7 +42,7 @@
 //                 matching it is parsed for the schema-qualified objects it creates or changes (sqlObjects); each graphed
 //                 file naming an object selects as if it had changed, and every object adds the buckets of the first
 //                 objects entry matching it (none: every bucket_files bucket); an unparsed statement widens to every bucket
-//   kind          optional "unit" (default) or "integration": no hub, depth or test_support cap, and a full selection is every candidate
+//   kind          optional "unit" (default) or "integration": no hub, depth or test_support cap, and a full selection (or a widening to every bucket while a candidate lies in no bucket_files regex) is every candidate
 //   derive.edge_kinds.endpoint, .path, .sql, .http   test-side edges (edge-kinds.mjs, sql-edge.mjs, sql-closure.mjs, http-edge.mjs); under integration test_support
 //                 stays a helper of the test side and of the mention scan (it only loses the direct-importers cap)
 //   always_run    entries may be { when: [globs], when_group: [names], files: [globs] }: added when a changed path or a selected group matches
@@ -213,7 +213,7 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
   const placeMigration = (p, rules) => {
     const loose = config.derive.edges.sql;
     const objects = loose ? sqlNames(graph.sql?.get(p), graph.sql) : sqlObjects(graph.sql?.get(p));
-    if (!objects.ok) return { path: p, files: [], buckets: everyBucket, why: [`${p}: ${objects.error}; every named bucket`], paths: [], hubs: [], cuts: [] };
+    if (!objects.ok) return { path: p, files: [], buckets: everyBucket, wide: true, why: [`${p}: ${objects.error}; every named bucket`], paths: [], hubs: [], cuts: [] };
     const callers = objects.value.map((o) => ({ o, files: loose ? mentionsOf({ texts: graph.texts, name: o, self: p, skip: skipSupport, isCandidate: (f) => known.has(f) || isSupport(f), isMigration: (f) => migrations.match.test(f) }) : callersOf(graph.texts, o, p, skipSupport) }));
     const readers = derived.pathSpecs([p]).filter((f) => known.has(f));
     const fromCallers = [...unique(callers.flatMap((c) => c.files)).map(placeReach), ...readers.map(placeReach)];
@@ -221,6 +221,7 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
     const ruled = callers.map(({ o, files }) => ({ o, files, buckets: ruleFor(o) }));
     return {
       path: p,
+      wide: ruled.some((x) => !rules.some((r) => r.re.test(x.o))),
       files: unique(fromCallers.flatMap((x) => x.files)),
       buckets: unique([...fromCallers.flatMap((x) => x.buckets), ...ruled.flatMap((x) => x.buckets)]),
       paths: [...fromCallers.flatMap((x) => x.paths), `${p}: kind=source, edge=migration, n=${unique(fromCallers.flatMap((x) => x.files)).length}`],
@@ -241,7 +242,8 @@ function placer({ config, known, graph, derived, everyBucket, ignored }) {
 }
 
 // The whole suite (every candidate, every group) replaces a selection when the kind is integration and the selection is full (a
-// fallback or unmapped path with no bucket to widen to), or when its estimated seconds reach the cost rule's full run; else null.
+// fallback or unmapped path with no bucket to widen to, or a widening to every bucket while a candidate lies in no bucket_files
+// bucket: a bucket widening cannot reach it), or when its estimated seconds reach the cost rule's full run; else null.
 function wholeSuite({ config, known, full, files, grouped, changed, forced }) {
   const estimated = config.cost ? estimateSeconds(config.cost, files, grouped?.groups.needed ?? []) : null;
   const overCost = estimated !== null && estimated >= config.cost.limit;
@@ -289,7 +291,8 @@ export function selectAffected({ changed, all, config, graph = null, missing = [
   };
   // widenedBy names every path that widened the run: with a budget, as before, and with the integration kind or a cost rule.
   const widening = config.budget || config.integration || config.cost ? { widenedBy } : {};
-  const whole = wholeSuite({ config, known, full, files, grouped, changed, forced: gone.whole ?? undefined });
+  const outsideBuckets = config.bucketFiles ? [...known].some((f) => ![...config.bucketFiles.values()].some((re) => re.test(f))) : false;
+  const whole = wholeSuite({ config, known, full: full || ((why !== undefined || placed.some((x) => x.wide)) && outsideBuckets), files, grouped, changed, forced: gone.whole ?? undefined });
   if (whole) return done({ full: true, files: whole.files, buckets, reason: whole.reason ?? why, ...(why ? widening : {}), why: bucketWhy, ...explain, ...whole.extra, ...(whole.groups ? { groups: whole.groups, added: [] } : {}) });
   if (why) {
     return done(widened.length > 0
