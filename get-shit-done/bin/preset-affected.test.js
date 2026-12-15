@@ -131,6 +131,34 @@ describe('derived spec selection, widening buckets and the empty-selection error
     assert.deepStrictEqual(viaSeed.files, ['e2e/admin-staff.spec.ts', 'e2e/smoke.spec.ts'], 'a file outside the spec directory is not read');
   });
 
+  test('route prefixes drop groups and leading dynamics, and truncate at a later dynamic segment', async () => {
+    const files = {
+      'src/pages/[locale]/wallet/index.astro': '',
+      'src/pages/(dashboard)/analytics/index.astro': '',
+      'src/pages/(dashboard)/bonus/campaigns/[id]/edit/index.astro': '',
+      'src/pages/wallet/[id].astro': '',
+      'src/pages/games/index.astro': '',
+      'e2e/wallet.spec.ts': 'test("w", () => page.goto("/wallet"));',
+      'e2e/analytics.spec.ts': 'test("a", () => page.goto("/analytics"));',
+      'e2e/bonus-campaigns.spec.ts': 'test("b", () => page.goto("/bonus/campaigns/7/edit"));',
+      'e2e/games.spec.ts': 'test("g", () => page.goto("/games"));',
+      'e2e/smoke.spec.ts': 'test("s", () => {});',
+    };
+    const all = Object.keys(files);
+    const texts = new Map(Object.entries(files));
+    const cases = [
+      ['src/pages/[locale]/wallet/index.astro', 'e2e/wallet.spec.ts'],
+      ['src/pages/(dashboard)/analytics/index.astro', 'e2e/analytics.spec.ts'],
+      ['src/pages/(dashboard)/bonus/campaigns/[id]/edit/index.astro', 'e2e/bonus-campaigns.spec.ts'],
+      ['src/pages/wallet/[id].astro', 'e2e/wallet.spec.ts'],
+      ['src/pages/games/index.astro', 'e2e/games.spec.ts'],
+    ];
+    for (const [changed, spec] of cases) {
+      const r = await select(UI, all, [changed], texts);
+      assert.deepStrictEqual([...r.files].sort(), [spec, 'e2e/smoke.spec.ts'].sort(), changed);
+    }
+  });
+
   test('a changed helper selects every spec that imports it', async () => {
     assert.deepStrictEqual((await ui(['e2e/helpers/nav.ts'])).files, ['e2e/cart.spec.ts', 'e2e/smoke.spec.ts']);
   });

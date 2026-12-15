@@ -101,11 +101,19 @@ export function buildGraph(texts, files, aliases, opts = {}) {
 
 export const importGraph = (texts, files, aliases, opts) => buildGraph(texts, files, aliases, opts).deps;
 
-// The route up to its first dynamic segment; "" (a root page) names no route a text search can tell apart.
+// The route up to its first dynamic segment after a static one; "" (a root page) names no route a text search can tell apart.
+// (group) segments drop anywhere, and a leading dynamic segment ([locale], :lang) is locale-like: drop it while nothing static is kept yet.
 const routePrefix = (route) => {
-  const segments = route.split('/');
-  const dynamic = segments.findIndex((s) => s.includes('[') || s.startsWith(':'));
-  return (dynamic < 0 ? segments : segments.slice(0, dynamic)).join('/').replace(/\/+$/, '');
+  const kept = [];
+  for (const s of route.split('/')) {
+    if (s === '' || (s.startsWith('(') && s.endsWith(')'))) continue;
+    if (s.includes('[') || s.startsWith(':')) {
+      if (kept.length === 0) continue;
+      break;
+    }
+    kept.push(s);
+  }
+  return kept.join('/');
 };
 
 // The route search reads a spec and the helpers beside it (its directory tree) that it imports, never through a harness
