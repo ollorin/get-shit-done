@@ -272,7 +272,7 @@ function isPlanFile(f) { return planOverlap.planNumOf(f) !== null || f === 'PLAN
 function isUIFile(filePath) {
   const isConfigOrDeclaration = /\.(config|d)\.[jt]sx?$/.test(filePath) ||
     /^(vite|next|tailwind|jest|vitest|webpack|babel|eslint|prettier)\./.test(path.basename(filePath));
-  if (isConfigOrDeclaration) return false;
+  if (isConfigOrDeclaration || isTestOrSpecFile(filePath)) return false;
   if (UI_FILE_PATTERNS.some(ext => filePath.endsWith(ext))) return true;
   const isRoutePath = /(^|\/)(app|pages|routes)\//.test(filePath);
   const isApiPath = /(^|\/)api\//.test(filePath);
@@ -6261,7 +6261,7 @@ function cmdVerifyPlanStructure(cwd, filePath, raw) {
     ? fm.files_modified
     : (fm.files_modified ? [String(fm.files_modified)] : []);
   const hasUiFiles = filesModified.some(f =>
-    UI_FILE_PATTERNS.some(ext => f.endsWith(ext))
+    !isTestOrSpecFile(f) && UI_FILE_PATTERNS.some(ext => f.endsWith(ext))
   );
   const hasUiQaTask = /<task[^>]+type=["']?checkpoint:ui-qa/.test(content);
   if (hasUiFiles && !hasUiQaTask && projectContext.uiQaMode(cwd) !== 'none') {
@@ -6626,19 +6626,19 @@ function collectPhaseEvidenceErrors(cwd, phaseNumber, phaseDir, dirFiles, opts =
   }
   const plans = planFiles.map(f => ({ planNum: planOverlap.planNumOf(f) }));
   const { warnings, files: touched } = collectPhaseTouchedFiles(cwd, phaseNumber, plans);
+  // A phase closed earlier (a `phase_complete` event, or checked in the ROADMAP when the one-time `gate_baseline` was taken) was
+  // closed under the rules of its time: the commit-tag, review and answer-table rules judge only phases still open.
+  const closedEarlier = closedPhaseKeys(cwd).has(dispatch.phaseKey(phaseNumber));
   for (const w of warnings) {
     if (w.warning === 'no_commits_found') {
       errors.push(`Plan ${phaseNumber}-${w.plan} has no commits reachable from HEAD with the subject tag "(${phaseNumber}-${w.plan})"`);
-    } else if (w.warning === 'untagged_commits') {
+    } else if (w.warning === 'untagged_commits' && !closedEarlier) {
       errors.push(`Plan ${phaseNumber}-${w.plan} has commits not tagged in the subject: the required form is "type(${phaseNumber}-${w.plan}): ..." (found: ${w.subjects.join(' | ')})`);
     }
   }
   // A spike has no separate review file: its {N}-VERIFICATION.md (the merged final review) is the record, checked below.
   const spike = rigour.resolveRigour(cwd, phaseNumber, getMilestoneInfo(cwd).version).rigour === 'spike';
   const ledger = new Map(require('./decisions.js').load(path.join(cwd, '.planning', 'DECISIONS.jsonl')).records.map((r) => [r.id, r.kind]));
-  // A phase closed earlier (a `phase_complete` event, or checked in the ROADMAP when the one-time `gate_baseline` was taken) was
-  // closed under the rules of its time: the review and answer-table rules judge only phases still open.
-  const closedEarlier = closedPhaseKeys(cwd).has(dispatch.phaseKey(phaseNumber));
   const verification = readPhaseVerification(phaseDir, phaseNumber);
   if (!spike && !closedEarlier && !opts.preVerifier) errors.push(...reviewGate.reviewErrors(phaseDir, dirFiles, touched, { risk: riskAddons(cwd, phaseNumber, 'standard'), phaseNumber, ledger, phaseSection: (p) => getPhaseInvariantsText(cwd, p), verificationOpen: verification.exists ? Number(verification.data.open_critical_high) : undefined }));
   // The verifier writes the answer table, so the pre-verifier gate cannot demand it; the final gate does.

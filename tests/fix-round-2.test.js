@@ -71,6 +71,18 @@ describe('N6 the review is a disk check: {N}-REVIEW.md frontmatter', () => {
     logComplete(dir);
     assert.deepStrictEqual(reviewErr(gate(dir)), []);
   });
+  test('a closed phase whose plan commits are untagged is not reported incomplete', () => {
+    const dir = project();
+    const pd = phaseDir(dir, 1);
+    write(dir, '.planning/phases/' + path.basename(pd) + '/01-01-PLAN.md', '---\nphase: 01\nplan: "01"\nfiles_modified: [src/a.js]\n---\n# Plan\n');
+    write(dir, '.planning/phases/' + path.basename(pd) + '/01-01-SUMMARY.md', '# Summary\n\n## Self-Check: PASSED\n');
+    write(dir, '.planning/phases/' + path.basename(pd) + '/01-VERIFICATION.md', '---\nstatus: passed\n---\n# V\n');
+    write(dir, 'src/a.js', 'x');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'feat: plan 01-01 work');
+    logComplete(dir);
+    assert.deepStrictEqual(gate(dir).work_errors.filter((e) => /not tagged/.test(e)), []);
+  });
   test('a ROADMAP box hand-checked after the gate_baseline does not skip the review gate', () => {
     const { dir } = executed();
     write(dir, '.planning/EXECUTION_LOG.md', '{"timestamp":"2026-01-01T00:00:00.000Z","type":"gate_baseline","phases":[]}\n');

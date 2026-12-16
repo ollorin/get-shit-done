@@ -2751,6 +2751,33 @@ must_haves:
     assert.strictEqual(parsed.valid, true, 'valid should be true');
   });
 
+  test('plan whose only .tsx files are tests needs no checkpoint:ui-qa task', () => {
+    const planPath = writePlan(`---
+phase: 99
+plan: "99-03b"
+type: implementation
+wave: 1
+depends_on: []
+files_modified:
+  - src/components/Dashboard.test.tsx
+  - src/components/__tests__/Sidebar.tsx
+autonomous: true
+must_haves:
+  - Tests pass
+---
+
+<task type="auto">
+  <name>Add tests</name>
+  <files>src/components/Dashboard.test.tsx</files>
+  <action>Write tests</action>
+  <verify>Tests pass</verify>
+  <done>Done</done>
+</task>
+`);
+    const parsed = JSON.parse(runVerify(planPath).output);
+    assert.ok(!parsed.errors.some(e => e.includes('checkpoint:ui-qa')), JSON.stringify(parsed.errors));
+  });
+
   test('plan with route.ts AND tdd="true" task — exits 0, valid', () => {
     const planPath = writePlan(`---
 phase: 99
@@ -6266,6 +6293,20 @@ describe('verify e2e-gaps + gap-aware e2e_plan check (Phase 46-01)', () => {
     const gateParsed = JSON.parse(gateResult.output);
     const e2eCheck = gateParsed.checks.find(c => c.type === 'e2e_plan');
     assert.strictEqual(e2eCheck.required, false, 'e2e_plan check must remain not-required for a non-UI phase, unchanged from Phase 45 behavior');
+  });
+
+  test('test and spec files (.test.tsx, .spec.tsx, __tests__/) are never UI pages -> has_ui false, gap_count 0', () => {
+    const phaseDir = phaseDirPath('46-testsonly');
+    fs.mkdirSync(path.join(phaseDir, '__tests__'), { recursive: true });
+    writePlan(phaseDir);
+    fs.writeFileSync(path.join(phaseDir, 'login.test.tsx'), 'test("x", () => {});\n');
+    fs.writeFileSync(path.join(phaseDir, 'sidebar.spec.jsx'), 'test("x", () => {});\n');
+    fs.writeFileSync(path.join(phaseDir, '__tests__', 'Header.tsx'), 'export const h = 1;\n');
+    commitAll('test(46-01): component unit tests only');
+
+    const gapParsed = JSON.parse(runE2EGaps('46', tmpDir).output);
+    assert.strictEqual(gapParsed.has_ui, false);
+    assert.deepStrictEqual(gapParsed.gaps, []);
   });
 
   test('UI phase, no E2E-TEST-PLAN.md at all -> gaps contains every touched UI basename, gap_count > 0, exit 1; phase-gate fails missing_e2e_plan', () => {
