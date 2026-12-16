@@ -75,7 +75,7 @@ The PR-time requirement above applies in full at the milestone PR (Phase 422 pre
 Stage A, push marker; that is the milestone's one full run. Within a phase, cost is bounded:
 
 1. **Inside a plan and in fix loops:** run only the affected unit files (`deno task test <file>`;
-   `npx nx test <project>` for frontend). Integration files run through their bucket by name:
+   `npx nx test <project>` for frontend). In web-app fix loops, `npm run test:related -- <changed-files>` may run only related tests (`vitest related`). Run it from the app dir with app-relative paths. Integration files run through their bucket by name:
    `scripts/run-integration-tests.sh --bucket=<id> <file.integration.test.ts>...`, which uses the bucket's
    exact env and fails if a file is not in that bucket. No full `scripts/preflight.sh` inside a plan.
 2. **One named-set run per phase**, on the final phase tree, before the final review, in `captures/gates.txt`:

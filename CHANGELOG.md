@@ -7,6 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- **igaming preset carries the project's `test:related` fix-loop sentence** in `rules/pre-pr-quality-gates.md` (overrides.sha256 updated), so the sync no longer conflicts with the project's edit of the same line.
 - **A test or spec file is never a UI page.** `isUIFile` (HAS_UI, `verify e2e-gaps`, `verify phase-gate` e2e_plan/UI QA) and the plan-structure `checkpoint:ui-qa` check skip `isTestOrSpecFile` paths, so `login.test.tsx` and `__tests__/*.tsx` no longer count as pages or record e2e_generation_failed. Sweep: `git grep -n -E "UI_FILE_PATTERNS|isUIFile" -- get-shit-done/bin`.
 - **A closed phase is not reported incomplete for untagged commits.** `collectPhaseEvidenceErrors` applies the `closedEarlier` exemption its review and answer-table checks already had to the `untagged_commits` error.
 - **`sql` edge cost warning (base preset, N+4).** Measured on a ~1,100-name closure the `sql` edge costs ~9-10 min per selection and selected the whole suite on 8 of 12 real migration commits (0 mention losses, no saving): enable it only with a bounded closure. Writes-only closure, a cached identifier index and a `selected N of M` line stay backlog.
