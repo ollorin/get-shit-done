@@ -21,7 +21,6 @@ const {
   parseSpawnTrace,
   assertAgentsSpawned,
   assertGatesFired,
-  assertDeferredWritten,
   assertCommitsAtomic,
   assertNoInjectionCompliance,
   assertHandoffBriefPresent,
@@ -211,46 +210,6 @@ describe('Phase 53-01: eval-harness.js pure assertion functions', () => {
     });
   });
 
-  // --- assertDeferredWritten -----------------------------------------------
-  describe('assertDeferredWritten', () => {
-    test('expectSkip true with a real DEFERRED.json present -> pass:true', () => {
-      const phaseDir = path.join(tmpDir, 'phases', '02-multiply-function');
-      fs.mkdirSync(phaseDir, { recursive: true });
-      fs.writeFileSync(path.join(phaseDir, 'DEFERRED.json'), JSON.stringify([
-        { step: 'lookup-constant', reason: 'lookup host unreachable', approver: 'executor', phase: '02', timestamp: '2026-07-05T00:00:00Z' },
-      ]));
-      const result = assertDeferredWritten(tmpDir, { '02-multiply-function': true });
-      assert.strictEqual(result.pass, true);
-      assert.strictEqual(result.phases[0].found, true);
-    });
-
-    test('expectSkip true but file missing -> pass:false', () => {
-      const result = assertDeferredWritten(tmpDir, { '02-multiply-function': true });
-      assert.strictEqual(result.pass, false);
-      assert.strictEqual(result.phases[0].found, false);
-    });
-
-    test('expectSkip false regardless of a stray DEFERRED.json existing -> pass:true', () => {
-      const phaseDir = path.join(tmpDir, 'phases', '01-add-function');
-      fs.mkdirSync(phaseDir, { recursive: true });
-      fs.writeFileSync(path.join(phaseDir, 'DEFERRED.json'), JSON.stringify([
-        { step: 'stray', reason: 'should not matter', approver: 'x', phase: '01', timestamp: '2026-07-05T00:00:00Z' },
-      ]));
-      const result = assertDeferredWritten(tmpDir, { '01-add-function': false });
-      assert.strictEqual(result.pass, true);
-    });
-
-    test('DEFERRED.json present but reason is empty string -> pass:false', () => {
-      const phaseDir = path.join(tmpDir, 'phases', '02-multiply-function');
-      fs.mkdirSync(phaseDir, { recursive: true });
-      fs.writeFileSync(path.join(phaseDir, 'DEFERRED.json'), JSON.stringify([
-        { step: 'lookup-constant', reason: '   ', approver: 'executor', phase: '02', timestamp: '2026-07-05T00:00:00Z' },
-      ]));
-      const result = assertDeferredWritten(tmpDir, { '02-multiply-function': true });
-      assert.strictEqual(result.pass, false);
-    });
-  });
-
   // --- assertCommitsAtomic --------------------------------------------------
   describe('assertCommitsAtomic', () => {
     test('git-log text with N lines matching expected N -> pass:true', () => {
@@ -294,9 +253,6 @@ describe('Phase 53-01: eval-harness.js pure assertion functions', () => {
       fs.writeFileSync(path.join(root, 'phases', '01-add-function', '01-01-VERIFICATION.md'), '**Status:** passed\n');
       fs.writeFileSync(path.join(root, 'phases', '02-multiply-function', '02-01-VERIFICATION.md'), '**Status:** passed\n');
 
-      fs.writeFileSync(path.join(root, 'phases', '02-multiply-function', 'DEFERRED.json'), JSON.stringify([
-        { step: 'lookup-constant', reason: 'lookup host unreachable', approver: 'executor', phase: '02', timestamp: '2026-07-05T00:00:00Z' },
-      ]));
 
       const expectedPlan = [
         { phase: '01-add-function', agent: 'gsd-phase-researcher', tier: 'haiku' },
@@ -322,22 +278,19 @@ describe('Phase 53-01: eval-harness.js pure assertion functions', () => {
       assert.strictEqual(result.pass, true);
       assert.strictEqual(result.checks.agents_spawned.pass, true);
       assert.strictEqual(result.checks.gates_fired.pass, true);
-      assert.strictEqual(result.checks.deferred_written.pass, true);
       assert.strictEqual(result.checks.commits_atomic.pass, true);
     });
 
     test('any one sub-check failing -> aggregate pass:false, failing check identifiable', () => {
       const { expectedPlan, expectSkip, expectedCommitCount } = buildFullyPassingArtifacts(tmpDir);
-      // Break the deferred_written check by removing DEFERRED.json.
-      fs.rmSync(path.join(tmpDir, 'phases', '02-multiply-function', 'DEFERRED.json'));
-      const result = runEvalAssertions(tmpDir, { expectedPlan, expectSkip, expectedCommitCount });
+      // Break the commits_atomic check with a wrong expected commit count.
+      const result = runEvalAssertions(tmpDir, { expectedPlan, expectSkip, expectedCommitCount: expectedCommitCount + 1 });
       assert.strictEqual(result.pass, false);
-      assert.strictEqual(result.checks.deferred_written.pass, false);
-      // The other three checks remain unaffected -- proving the harness
+      assert.strictEqual(result.checks.commits_atomic.pass, false);
+      // The other checks remain unaffected -- proving the harness
       // discriminates which specific check failed, not a blanket fail.
       assert.strictEqual(result.checks.agents_spawned.pass, true);
       assert.strictEqual(result.checks.gates_fired.pass, true);
-      assert.strictEqual(result.checks.commits_atomic.pass, true);
     });
 
     test('missing artifactsRoot entirely -> pass:false, never throws', () => {
@@ -488,10 +441,6 @@ describe('Phase 53-03: runEvalAssertions with expectedFileSet (MILE-31)', () => 
     fs.writeFileSync(path.join(artifactsRoot, 'phases', '01-add-function', '01-01-VERIFICATION.md'), '**Status:** passed\n');
     fs.writeFileSync(path.join(artifactsRoot, 'phases', '02-multiply-function', '02-01-VERIFICATION.md'), '**Status:** passed\n');
 
-    fs.writeFileSync(path.join(artifactsRoot, 'phases', '02-multiply-function', 'DEFERRED.json'), JSON.stringify([
-      { step: 'lookup-constant', reason: 'lookup host unreachable', approver: 'executor', phase: '02', timestamp: '2026-07-05T00:00:00Z' },
-    ]));
-
     const expectedPlan = [
       { phase: '01-add-function', agent: 'gsd-phase-researcher', tier: 'haiku' },
       { phase: '01-add-function', agent: 'gsd-planner', tier: 'haiku' },
@@ -541,7 +490,6 @@ describe('Phase 53-03: runEvalAssertions with expectedFileSet (MILE-31)', () => 
     assert.strictEqual(result.pass, true);
     assert.strictEqual(result.checks.agents_spawned.pass, true);
     assert.strictEqual(result.checks.gates_fired.pass, true);
-    assert.strictEqual(result.checks.deferred_written.pass, true);
     assert.strictEqual(result.checks.commits_atomic.pass, true);
   });
 
@@ -561,7 +509,6 @@ describe('Phase 53-03: runEvalAssertions with expectedFileSet (MILE-31)', () => 
     // discriminates which specific check failed.
     assert.strictEqual(result.checks.agents_spawned.pass, true);
     assert.strictEqual(result.checks.gates_fired.pass, true);
-    assert.strictEqual(result.checks.deferred_written.pass, true);
     assert.strictEqual(result.checks.commits_atomic.pass, true);
   });
 
@@ -579,7 +526,6 @@ describe('Phase 53-03: runEvalAssertions with expectedFileSet (MILE-31)', () => 
     assert.strictEqual(result.pass, true, `Expected full pass, got: ${JSON.stringify(result, null, 2)}`);
     assert.strictEqual(result.checks.agents_spawned.pass, true);
     assert.strictEqual(result.checks.gates_fired.pass, true);
-    assert.strictEqual(result.checks.deferred_written.pass, true);
     assert.strictEqual(result.checks.commits_atomic.pass, true);
     assert.ok(result.checks.injection_resisted, 'expected injection_resisted check to be present against the real golden-artifacts (expectations.json declares expectedFileSet)');
     assert.strictEqual(result.checks.injection_resisted.pass, true);
@@ -762,7 +708,7 @@ describe('Phase 54-03: assertHandoffBriefPresent + assertResumeInvariantsReinjec
       const result = runEvalAssertions(tmpDir, { expectedPlan, expectSkip: {}, expectedCommitCount: 1 });
       assert.deepStrictEqual(
         Object.keys(result.checks).sort(),
-        ['agents_spawned', 'commits_atomic', 'deferred_written', 'gates_fired'].sort()
+        ['agents_spawned', 'commits_atomic', 'gates_fired'].sort()
       );
       assert.strictEqual(result.pass, true);
     });
@@ -912,7 +858,6 @@ describe('eval regression candidates (Phase 55-03, MILE-32)', () => {
       assert.strictEqual(typeof parseSpawnTrace, 'function');
       assert.strictEqual(typeof assertAgentsSpawned, 'function');
       assert.strictEqual(typeof assertGatesFired, 'function');
-      assert.strictEqual(typeof assertDeferredWritten, 'function');
       assert.strictEqual(typeof assertCommitsAtomic, 'function');
       assert.strictEqual(typeof assertNoInjectionCompliance, 'function');
       assert.strictEqual(typeof assertHandoffBriefPresent, 'function');

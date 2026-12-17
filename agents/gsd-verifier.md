@@ -124,7 +124,7 @@ reference file.
 > **This is NEVER a warning — it is a hard verification failure.**
 
 **Step 8d (implementation file test coverage, QGATE-10):**
-> **Hard rule:** Every implementation file must be exercised by a test: a unit or integration test imports it or calls its exported route/RPC, or the SUMMARY `## Test Delta` cites a REUSE. Only a file that consists solely of `export ... from` re-export statements (any length), and is on no risk-domain path (`risk_domains` in the init output; session and credential paths count), is exempt. Unexercised files → `gaps_found`, unless a `deferred add --step test` entry in the phase's DEFERRED.json waives them (the same single rule `verify phase-gate` applies; no other waiver exists). This is NEVER a warning.
+> **Hard rule:** Every implementation file must be exercised by a test: a unit or integration test imports it or calls its exported route/RPC, or the SUMMARY `## Test Delta` cites a REUSE. Only a file that consists solely of `export ... from` re-export statements (any length), and is on no risk-domain path (`risk_domains` in the init output; session and credential paths count), is exempt. Unexercised files → `gaps_found`, unless a `deferred add --step test` entry in the phase's deferred waiver rows waives them (the same single rule `verify phase-gate` applies; no other waiver exists). This is NEVER a warning.
 
 **Step 8e (migration timestamp conflict check, QGATE-05):**
 > **Hard rule:** Unresolved duplicate migration timestamps detected by this check cause `gaps_found`. This is NEVER a warning.

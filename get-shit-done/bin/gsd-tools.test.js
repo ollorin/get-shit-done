@@ -9930,18 +9930,12 @@ describe('Phase 53-01: eval CLI (plan/assert)', () => {
     ];
   }
 
-  function buildArtifactsDir(root, { includeDeferred = true } = {}) {
+  function buildArtifactsDir(root, { commitCount = 2 } = {}) {
     fs.mkdirSync(path.join(root, 'phases', '01-add-function'), { recursive: true });
     fs.mkdirSync(path.join(root, 'phases', '02-multiply-function'), { recursive: true });
 
     fs.writeFileSync(path.join(root, 'phases', '01-add-function', '01-01-VERIFICATION.md'), '**Status:** passed\n');
     fs.writeFileSync(path.join(root, 'phases', '02-multiply-function', '02-01-VERIFICATION.md'), '**Status:** passed\n');
-
-    if (includeDeferred) {
-      fs.writeFileSync(path.join(root, 'phases', '02-multiply-function', 'DEFERRED.json'), JSON.stringify([
-        { step: 'lookup-shared-constant', reason: 'lookup host unreachable', approver: 'executor', phase: '02', timestamp: '2026-07-05T00:00:00Z' },
-      ]));
-    }
 
     const expectedPlan = fullyPassingExpectedPlan();
     fs.writeFileSync(path.join(root, 'spawn-trace.json'), JSON.stringify(
@@ -9955,8 +9949,7 @@ describe('Phase 53-01: eval CLI (plan/assert)', () => {
 
     fs.writeFileSync(path.join(root, 'expectations.json'), JSON.stringify({
       expectedPlan,
-      expectSkip: { '01-add-function': false, '02-multiply-function': true },
-      expectedCommitCount: 2,
+      expectedCommitCount: commitCount,
     }));
   }
 
@@ -9991,13 +9984,12 @@ describe('Phase 53-01: eval CLI (plan/assert)', () => {
       assert.strictEqual(parsed.pass, true);
       assert.strictEqual(parsed.checks.agents_spawned.pass, true);
       assert.strictEqual(parsed.checks.gates_fired.pass, true);
-      assert.strictEqual(parsed.checks.deferred_written.pass, true);
       assert.strictEqual(parsed.checks.commits_atomic.pass, true);
     });
 
-    test('missing DEFERRED.json where one was expected -> pass:false, checks.deferred_written.pass:false, exit 1', () => {
+    test('commit count differing from expectations -> pass:false, checks.commits_atomic.pass:false, exit 1', () => {
       const artifactsDir = path.join(tmpDir, 'artifacts');
-      buildArtifactsDir(artifactsDir, { includeDeferred: false });
+      buildArtifactsDir(artifactsDir, { commitCount: 3 });
 
       const result = runEvalCli('eval assert artifacts --raw', tmpDir);
       assert.strictEqual(result.success, false, 'eval assert should exit non-zero when a mandatory gate/deferral is missing');
@@ -10005,7 +9997,7 @@ describe('Phase 53-01: eval CLI (plan/assert)', () => {
 
       const parsed = JSON.parse(result.output);
       assert.strictEqual(parsed.pass, false);
-      assert.strictEqual(parsed.checks.deferred_written.pass, false);
+      assert.strictEqual(parsed.checks.commits_atomic.pass, false);
     });
 
     test('against a nonexistent directory -> clear error, no crash, exits non-zero', () => {

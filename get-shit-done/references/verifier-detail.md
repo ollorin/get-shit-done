@@ -407,7 +407,7 @@ The coordinator ran the mechanical gates and the phase's named test sets (`test_
 2. Read its test section: a failing or timed-out run is a gap per failing file below; the exit code and counts you cite are the capture's, by line.
 3. `test_all` of `none` (or empty) declares that the project has no test suite: treat it as "no tests exist" below. It is a hard fail when the phase produced implementation files, and acceptable only for phases that produced none.
 
-**One waiver rule for tests (Steps 8b and 8d, and `verify phase-gate` check `test`).** A missing test is a hard fail unless the phase's `DEFERRED.json` holds a `deferred add --step test` entry (reason + approver) for it; that is the only sanctioned waiver, and `verify phase-gate` honors the same entry (`waived: true`). Record a waived test check as `waived (DEFERRED.json: <reason>)` in VERIFICATION.md rather than as a pass. No other prose, SUMMARY note or ruling waives it.
+**One waiver rule for tests (Steps 8b and 8d, and `verify phase-gate` check `test`).** A missing test is a hard fail unless the phase's waiver rows hold a `deferred add --step test` entry (reason + approver) for it; that is the only sanctioned waiver, and `verify phase-gate` honors the same entry (`waived: true`). Record a waived test check as `waived (deferred: <reason>)` in VERIFICATION.md rather than as a pass. No other prose, SUMMARY note or ruling waives it.
 
 **If tests fail:**
 - Each failing test file = one GAP entry in VERIFICATION.md
@@ -502,7 +502,7 @@ gaps:
 | `broken_chain` | A multi-step causal chain has a gap — frontend calls route that doesn't exist, mutation has no persistence, step 1 runs but step 2 is absent |
 | `regression` | A truth that previously passed now fails — confirmed by re-verification mode or test that was previously green |
 | `missing_test` | Implementation exists and functions correctly but has no automated test coverage |
-| `contract_mismatch` | A cross-phase integration boundary produced by one phase disagrees with what a dependent phase consumes (API shape, schema, component props) -- written by `execute-roadmap` step 5b via `verify append-gap`, NOT by the verifier itself |
+| `contract_mismatch` | A cross-phase integration boundary produced by one phase disagrees with what a dependent phase consumes (API shape, schema, component props) -- appended with `verify append-gap`, NOT by the verifier itself |
 
 **Assign failure_type inline:** When writing each gap entry, determine which type best describes the root cause. A gap may have only one failure_type. When in doubt, choose the most specific type (e.g. prefer `semantic_stub` over `stub` when the artifact exists but behaves inertly).
 
@@ -672,11 +672,11 @@ If TRIGGER_QA_CHECK == false OR UI_QA_FOUND == true: this check passes silently.
 
 **Hard rule:** Any deferral of tests, QA, or verification to a future phase is a verification failure. This is NEVER a warning.
 
-**Sanctioned channels (not violations).** A `deferred-items.md` entry, or a SUMMARY.md line referencing one, for a **pre-existing, out-of-scope** issue the executor found but did not cause (`<scope_boundary>` in gsd-executor.md), with a justification; and a recorded `DEFERRED.json` waiver (`deferred add`), which `verify phase-gate` honors. Only deferral of **THIS phase's own** tests, QA or verification is a violation.
+**Sanctioned channels (not violations).** A `deferred-items.md` entry, or a SUMMARY.md line referencing one, for a **pre-existing, out-of-scope** issue the executor found but did not cause (`<scope_boundary>` in gsd-executor.md), with a justification; and a recorded waiver row (`deferred add`), which `verify phase-gate` honors. Only deferral of **THIS phase's own** tests, QA or verification is a violation.
 
 **Step A — find the claim.** Read the SUMMARY.md and VERIFICATION.md files for a sentence that defers this phase's own tests, QA or verification ("to be added later", "QA skipped", "will be tested in a future phase"). The word alone is not a finding.
 
-**Step B — judge the truth, not the wording.** For each such sentence check whether the test, QA run or verification it names actually ran in this phase (the evidence of Steps 8b, 8c and 8d). It ran: the sentence is stale wording: mention it in your report body. It did not run and no `DEFERRED.json` waiver covers it:
+**Step B — judge the truth, not the wording.** For each such sentence check whether the test, QA run or verification it names actually ran in this phase (the evidence of Steps 8b, 8c and 8d). It ran: the sentence is stale wording: mention it in your report body. It did not run and no waiver row covers it:
 - Add gap:
   ```yaml
   - truth: "All tests and QA were completed in this phase (no deferral)"

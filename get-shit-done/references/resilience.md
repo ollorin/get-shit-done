@@ -4,9 +4,9 @@ This file documents the executor-level extension of the coordinator-death-recove
 
 > **Scope boundary — read this before assuming this protocol "just handles" a session-limit death.** Every recovery mechanism described below — the sleep-loops, the wait-until-reset logic, the respawn — is PROSE EXECUTED BY AN LLM ORCHESTRATOR. It only fires while that specific orchestrator process is alive and able to keep running tool calls in a loop (e.g. `execute-roadmap.md`'s 4a step recovering a *spawned phase-coordinator sub-agent* that died, while the roadmap orchestrator itself survives to detect it and act). None of it can fire for the failure mode where the TOP-LEVEL orchestrator process is what dies — a process cannot observe or recover from its own death, and there is no meta-orchestrator above it within this protocol to notice. Earlier phrasing here implied this protocol was a complete answer to session-limit death; it is not, and that gap cost real debugging time chasing a "wait-until-reset" path that structurally cannot run when nothing is left running to run it.
 >
-> The mechanism that actually survives a top-level orchestrator death is external to this protocol and external to the Claude process entirely: an OS-level supervisor script that wraps the `claude` invocation, watches the child process, detects it dying on a session/quota limit, waits for the actual reset, and launches a **brand-new** `claude` process (no memory of the old one — it re-derives everything from the execution events (`gsd-tools execution-log history`) / `CHECKPOINT.json` / `ROADMAP.md` on disk). See `workflows/execute-roadmap.md`'s `<autonomous_resumption>` section for the supervisor invocation pattern and the `GSD_AUTONOMOUS=1` contract that lets a relaunched, unattended orchestrator pass the two human-approval gates (`resume_capability`, `confirm_execution`) it would otherwise stall on with nobody present to answer them.
+> The mechanism that actually survives a top-level orchestrator death is external to this protocol and external to the Claude process entirely: an OS-level supervisor script that wraps the `claude` invocation, watches the child process, detects it dying on a session/quota limit, waits for the actual reset, and launches a **brand-new** `claude` process (no memory of the old one — it re-derives everything from the execution events (`gsd-tools execution-log history`) / phase checkpoint rows / `ROADMAP.md`). See `workflows/execute-roadmap.md`'s `<autonomous_resumption>` section for the supervisor invocation pattern and the `GSD_AUTONOMOUS=1` contract that lets a relaunched, unattended orchestrator pass the two human-approval gates (`resume_capability`, `confirm_execution`) it would otherwise stall on with nobody present to answer them.
 
-**Why a separate level is needed:** `execute-roadmap.md`'s 4a step detects a dead *coordinator* and resumes it from its phase-level `CHECKPOINT.json` (lifecycle granularity — which of discuss/research/plan/execute/verify ran). That granularity is too coarse for an executor: a single `execute-plan` run can contain many tasks, and a coordinator-level resume would restart the ENTIRE plan from scratch, redoing already-committed tasks. This protocol adds task-level granularity underneath it. There is no context-based self-stop: an executor works until the plan is done and a full window is handled by auto-compaction (`autoCompactWindow` in the agent frontmatter).
+**Why a separate level is needed:** `execute-roadmap.md`'s 4a step detects a dead *coordinator* and resumes it from its phase-level checkpoint row (lifecycle granularity — which of discuss/research/plan/execute/verify ran). That granularity is too coarse for an executor: a single `execute-plan` run can contain many tasks, and a coordinator-level resume would restart the ENTIRE plan from scratch, redoing already-committed tasks. This protocol adds task-level granularity underneath it. There is no context-based self-stop: an executor works until the plan is done and a full window is handled by auto-compaction (`autoCompactWindow` in the agent frontmatter).
 
 Two failure modes are addressed:
 
@@ -47,8 +47,8 @@ Written by the **coordinator** (`workflows/execute-phase.md`), not the executor,
   "reset_time_iso": "2026-07-13T08:00:00Z",
   "phase": 61,
   "plan": "61-02",
-  "task_checkpoint": { "...": "last known TASK-CHECKPOINT.json contents, verbatim" },
-  "resume_instruction": "Respawn executor for plan 61-02 from TASK-CHECKPOINT.json's next_task_index once reset_time_iso has passed."
+  "task_checkpoint": { "...": "last known plan checkpoint row, verbatim" },
+  "resume_instruction": "Respawn executor for plan 61-02 from the plan checkpoint's next_task_index once reset_time_iso has passed."
 }
 ```
 
@@ -58,7 +58,7 @@ Written by the **coordinator** (`workflows/execute-phase.md`), not the executor,
 
 ## No Executor Self-Stop
 
-Full text lives in `<executor_resilience_protocol>` in `references/executor-detail.md`. An executor never stops or hands back because of context fill: it works until the plan is done and relies on auto-compaction. It still writes TASK-CHECKPOINT.json after every task commit, because a death (crash, session or quota limit) is still possible and a continuation agent resumes from it.
+Full text lives in `<executor_resilience_protocol>` in `references/executor-detail.md`. An executor never stops or hands back because of context fill: it works until the plan is done and relies on auto-compaction. It still records `plan checkpoint` after every task commit, because a death (crash, session or quota limit) is still possible and a continuation agent resumes from it.
 
 ---
 
@@ -96,7 +96,7 @@ Runs in `execute-phase.md`'s `handle_failure` step, BEFORE the existing retry/de
 | Return shape | Meaning | Coordinator action |
 |---|---|---|
 | `Agent()` threw, or return doesn't parse as PLAN COMPLETE / checkpoint, AND `resilience parse-death` matches with a reset time | Session/quota-limit death | Write PAUSED.json (`type: "session_limit"`). If wait < 30 min: sleep-loop (same pattern as `execute-roadmap.md` 4a) then respawn. If wait >= 30 min or reset time implausible: return `status: "paused_session_limit"` to this coordinator's own caller instead of blocking its own context for hours. |
-| Same, but no reset time AND `resilience check-staleness` on TASK-CHECKPOINT.json reports `stale: true` | Context-overflow death, no clean handoff, but committed work exists | Same as pre-spawn handoff — immediate continuation respawn from TASK-CHECKPOINT.json. No waiting; nothing to wait for. |
+| Same, but no reset time AND `resilience check-staleness` on the plan checkpoint reports `stale: true` | Context-overflow death, no clean handoff, but committed work exists | Same as pre-spawn handoff — immediate continuation respawn from the plan checkpoint. No waiting; nothing to wait for. |
 | Neither of the above | Genuine task-logic failure | Falls through to the existing `execution-state record-failure` retry/debug/escalate ladder, unchanged. |
 
 The wait-vs-bubble-up split (30 minutes) exists because a coordinator sleeping for hours risks becoming the next death itself — better to hand the wait off to whatever is driving this coordinator (the roadmap orchestrator, or the main session) than to block silently.

@@ -13,7 +13,7 @@ Read STATE.md before any operation to load project context.
 </required_reading>
 
 <autonomous_resumption>
-A long roadmap can outlive one session. A process supervisor outside this process (see `docs/host-setup.md` in the GSD fork) can relaunch `claude -p "/gsd:execute-roadmap --auto"` after a session or quota death; each relaunch has no memory and only what is on disk (the execution events, ROADMAP.md, STATE.md, each phase's CHECKPOINT.json). That is a different mechanism from step 4a below, which recovers a spawned sub-agent dying while this orchestrator survives (`references/resilience.md`). Nothing inside this workflow can detect the orchestrator process itself dying.
+A long roadmap can outlive one session. A process supervisor outside this process (see `docs/host-setup.md` in the GSD fork) can relaunch `claude -p "/gsd:execute-roadmap --auto"` after a session or quota death; each relaunch has no memory and only what is on disk (the execution events, ROADMAP.md, STATE.md, each phase's checkpoint row). That is a different mechanism from step 4a below, which recovers a spawned sub-agent dying while this orchestrator survives (`references/resilience.md`). Nothing inside this workflow can detect the orchestrator process itself dying.
 
 **A project without a brief or stack profile:** an unattended run exports `GSD_LEGACY=1` before the first command; the flag alone does not reach spawned agents, so every spawn prompt also carries `legacy: {legacy}` from init.
 
@@ -175,7 +175,7 @@ IS_DEATH=$(node -e "console.log(JSON.parse(process.argv[1]).is_death)" "$DEATH_C
 RESET_TIME_ISO=$(node -e "console.log(JSON.parse(process.argv[1]).reset_time_iso || '')" "$DEATH_CHECK")
 ```
 
-2. Separately, check staleness of the phase's own CHECKPOINT.json (the threshold comes from config `resilience.staleness_threshold_minutes`):
+2. Separately, check staleness of the phase's own checkpoint row (the threshold comes from config `resilience.staleness_threshold_minutes`):
 ```bash
 STALENESS_CHECK=$(node ~/.claude/get-shit-done/bin/gsd-tools.js resilience check-staleness .planning/phases/{phase_dir}/CHECKPOINT.json)
 IS_STALE=$(node -e "console.log(JSON.parse(process.argv[1]).stale)" "$STALENESS_CHECK")
@@ -197,7 +197,7 @@ IS_STALE=$(node -e "console.log(JSON.parse(process.argv[1]).stale)" "$STALENESS_
      BRIEF_TEXT=$(node -e "console.log(JSON.parse(process.argv[1]).brief_text)" "$RESUME_BRIEF")
      RESUME_FROM=$(node -e "console.log(JSON.parse(process.argv[1]).resume_from)" "$RESUME_BRIEF")
      ```
-     A missing CHECKPOINT.json means the coordinator died before its first checkpoint: `resume-brief` already reports `resume_from: "discuss"`; nothing special is needed beyond the loud logging.
+     A missing phase checkpoint row means the coordinator died before its first checkpoint: `resume-brief` already reports `resume_from: "discuss"`; nothing special is needed beyond the loud logging.
    - **Wait-until-reset:** if `RESET_TIME_ISO` is non-empty, compute the wait and cap it at 6 hours; an implausible reset time is escalated, not slept on:
      ```bash
      NOW_EPOCH=$(date -u +%s)
@@ -299,7 +299,7 @@ node ~/.claude/get-shit-done/bin/gsd-tools.js execution-log event \
 </step>
 
 <step name="handle_failure">
-**Scope note:** `handle_failure` is entered ONLY for genuine `status: "failed"` task-logic failures. A detected coordinator death (session or quota limit, or CHECKPOINT.json staleness) is handled entirely by step 4a and never reaches this ladder: a death retried immediately here would die again before the reset. The one exception is an implausible reset time, which 4a sends here for visibility.
+**Scope note:** `handle_failure` is entered ONLY for genuine `status: "failed"` task-logic failures. A detected coordinator death (session or quota limit, or checkpoint staleness) is handled entirely by step 4a and never reaches this ladder: a death retried immediately here would die again before the reset. The one exception is an implausible reset time, which 4a sends here for visibility.
 
 `roadmap record` already logged the failure (`phase_retry` or `phase_failed`) and applied the deterministic ladder, which is `gsd-tools execution-state record-failure --phase {N} --error "{error}" --step "{step}" --files "{files}" --raw` at phase granularity (no `--plan`). Auto (auto_mode, references/auto-mode.md K5): follow the returned `action`; there is no retry/skip/stop choice for a human:
 
@@ -338,7 +338,7 @@ Parse the JSON. If `action_required` is true: run EVERY check listed in `checks`
 ```bash
 node ~/.claude/get-shit-done/bin/gsd-tools.js gate pre-pr --mark-passed
 ```
-`.planning/eval-queue/` and the phase `CHECKPOINT.json` / `TASK-CHECKPOINT-{plan_id}.json` are run state: `git-status-clean` ignores them and nothing commits them for the gate. Any check failing: stop, fix the failure, re-run from the beginning. There is no bypass; `--mark-passed` records the marker event that the `pr` action requires, and `gate pre-pr` run again afterwards prints `"passed": true`.
+`.planning/eval-queue/` and the phase and plan checkpoint rows are run state: `git-status-clean` ignores them and nothing commits them for the gate. Any check failing: stop, fix the failure, re-run from the beginning. There is no bypass; `--mark-passed` records the marker event that the `pr` action requires, and `gate pre-pr` run again afterwards prints `"passed": true`.
 
 **E2E regression gate:** runs only when `stack.capabilities.ui_qa` and at least one `stack.services[].launch` command exist. Start the services, run the UI QA regression command; every regression-tagged test must pass; on failure spawn a debug agent, fix, re-run only the failed tests by name plus those covering the fix (`test_cost_rule` item 4; at most 3 attempts), and a red gate parks the run with the failure in the report. Demos follow `@~/.claude/get-shit-done/workflows/demo.md` section 2 for each phase of this run whose `*-DEMO.md` says `demo_recorded: false` (skip when `demo.mode` is `off`); a demo that cannot be recorded is reported, not blocking.
 

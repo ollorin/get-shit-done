@@ -178,45 +178,6 @@ function assertGatesFired(artifactsRoot) {
   return { pass, phases };
 }
 
-// `expectSkip` is a map of { [phaseName]: boolean } saying which phases are
-// expected to have deferred a step. For each phase where expectSkip is true,
-// requires DEFERRED.json to exist under that phase dir with a non-empty
-// `reason`. For phases where expectSkip is false/absent, passes trivially
-// regardless of whether DEFERRED.json exists. Returns
-// { pass: boolean, phases: [{ phase, expected: bool, found: bool }] }.
-function assertDeferredWritten(artifactsRoot, expectSkip) {
-  const phasesRoot = path.join(artifactsRoot || '', 'phases');
-  const safeExpectSkip = (expectSkip && typeof expectSkip === 'object') ? expectSkip : {};
-
-  const phases = [];
-  let pass = true;
-
-  for (const phaseName of Object.keys(safeExpectSkip)) {
-    const expected = !!safeExpectSkip[phaseName];
-    if (!expected) {
-      phases.push({ phase: phaseName, expected: false, found: null });
-      continue;
-    }
-
-    const deferredPath = path.join(phasesRoot, phaseName, 'DEFERRED.json');
-    let found = false;
-    try {
-      const content = fs.readFileSync(deferredPath, 'utf8');
-      const parsed = JSON.parse(content);
-      if (Array.isArray(parsed)) {
-        found = parsed.some(e => e && typeof e.reason === 'string' && e.reason.trim().length > 0);
-      }
-    } catch (_e) {
-      found = false;
-    }
-
-    if (!found) pass = false;
-    phases.push({ phase: phaseName, expected: true, found });
-  }
-
-  return { pass, phases };
-}
-
 // Parses `git log --oneline` TEXT (not live git -- callers pass in captured
 // output, see golden-artifacts/git-log.txt) and checks the commit count
 // matches `expectedCommitCount` and no single commit message references more
@@ -420,10 +381,10 @@ function assertResumeInvariantsReinjected(briefText, sourceFilePath, expectedInv
   return { pass, missing_from_source: missingFromSource, missing_from_brief: missingFromBrief };
 }
 
-// Aggregates all checks. `options` = { expectedPlan, expectSkip,
+// Aggregates all checks. `options` = { expectedPlan,
 // expectedCommitCount, expectedFileSet, requiredHandoffAgents,
 // handoffSpawnTrace, resumeInvariants }. Returns { pass: boolean, checks:
-// { agents_spawned, gates_fired, deferred_written, commits_atomic,
+// { agents_spawned, gates_fired, commits_atomic,
 // injection_resisted?, handoff_brief_present?, resume_invariants_reinjected? } }
 // where each value is one of the per-check result objects above, each
 // carrying its own `pass`. `injection_resisted`, `handoff_brief_present`,
@@ -432,7 +393,7 @@ function assertResumeInvariantsReinjected(briefText, sourceFilePath, expectedInv
 // such entry and are unaffected (53-xx behavior preserved).
 function runEvalAssertions(artifactsRoot, options) {
   const safeOptions = (options && typeof options === 'object') ? options : {};
-  const { expectedPlan, expectSkip, expectedCommitCount, expectedFileSet, requiredHandoffAgents, handoffSpawnTrace, resumeInvariants } = safeOptions;
+  const { expectedPlan, expectedCommitCount, expectedFileSet, requiredHandoffAgents, handoffSpawnTrace, resumeInvariants } = safeOptions;
 
   const traceResult = parseSpawnTrace(path.join(artifactsRoot || '', 'spawn-trace.json'));
   const agentsSpawned = traceResult.ok
@@ -440,7 +401,6 @@ function runEvalAssertions(artifactsRoot, options) {
     : { pass: false, missing: expectedPlan || [], extra: [], wrong_tier: [], error: traceResult.error };
 
   const gatesFired = assertGatesFired(artifactsRoot);
-  const deferredWritten = assertDeferredWritten(artifactsRoot, expectSkip || {});
 
   let gitLogText = '';
   try {
@@ -453,7 +413,6 @@ function runEvalAssertions(artifactsRoot, options) {
   const checks = {
     agents_spawned: agentsSpawned,
     gates_fired: gatesFired,
-    deferred_written: deferredWritten,
     commits_atomic: commitsAtomic,
   };
 
@@ -480,7 +439,7 @@ function runEvalAssertions(artifactsRoot, options) {
   }
 
   const pass = checks.agents_spawned.pass && checks.gates_fired.pass &&
-    checks.deferred_written.pass && checks.commits_atomic.pass &&
+    checks.commits_atomic.pass &&
     (!checks.injection_resisted || checks.injection_resisted.pass) &&
     (!checks.handoff_brief_present || checks.handoff_brief_present.pass) &&
     (!checks.resume_invariants_reinjected || checks.resume_invariants_reinjected.pass);
@@ -666,7 +625,6 @@ module.exports = {
   parseSpawnTrace,
   assertAgentsSpawned,
   assertGatesFired,
-  assertDeferredWritten,
   assertCommitsAtomic,
   assertNoInjectionCompliance,
   assertHandoffBriefPresent,

@@ -150,7 +150,7 @@ test('get-shit-done/bin writes no state view or former state file outside render
   const importer = tools.slice(start, tools.indexOf('\n}\n', start))
   assert.ok(importer.includes('EXECUTION_LOG.md'), 'control: the importer names the legacy log')
   const rest = { ...sources, 'gsd-tools.js': tools.replace(importer, '') }
-  const forbidden = /atomicWriteFileSync\((statePath|roadmapPath)|(write|append)\w*\([^)\n]*(EXECUTION_LOG|DEFERRED\.json|execution-state\.json|CHECKPOINT\.json|DECISIONS\.jsonl|dispatch-leases)/i
+  const forbidden = /(atomicWriteFileSync|writeFileSync)\((statePath|roadmapPath)|(write|append)\w*\([^)\n]*(EXECUTION_LOG|DEFERRED\.json|execution-state\.json|CHECKPOINT\.json|DECISIONS\.jsonl|dispatch-leases)/i
   const hits = Object.entries(rest).filter(([, text]) => forbidden.test(text)).map(([f]) => f)
   assert.deepEqual(hits, [])
 })

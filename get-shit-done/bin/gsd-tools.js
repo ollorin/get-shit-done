@@ -4820,12 +4820,12 @@ function cmdEval(cwd, args, raw) {
     }
 
     // `expectations.json` at the root of artifactsRoot is the independent
-    // manifest of what SHOULD be true (expectedPlan/expectSkip/
+    // manifest of what SHOULD be true (expectedPlan/
     // expectedCommitCount) -- deliberately NOT derived from the artifacts
-    // being checked (spawn-trace.json/VERIFICATION.md/DEFERRED.json/
+    // being checked (spawn-trace.json/VERIFICATION.md/
     // git-log.txt), since deriving expectations from the same files being
     // validated would make every check trivially self-satisfying and unable
-    // to catch a real regression (e.g. a dropped DEFERRED.json would just
+    // to catch a real regression (e.g. a dropped commit would just
     // silently lower the expectation instead of failing the check).
     const expectationsPath = path.join(artifactsRoot, 'expectations.json');
     if (!fs.existsSync(expectationsPath)) {
@@ -4843,11 +4843,10 @@ function cmdEval(cwd, args, raw) {
       process.exit(2);
       return;
     }
-    const { expectedPlan, expectSkip, expectedCommitCount, expectedFileSet } = expectations || {};
+    const { expectedPlan, expectedCommitCount, expectedFileSet } = expectations || {};
 
     const assertOptions = {
       expectedPlan: expectedPlan || [],
-      expectSkip: expectSkip || {},
       expectedCommitCount: expectedCommitCount || 0,
     };
     // MILE-31: additive -- only include expectedFileSet (and therefore the
@@ -5086,12 +5085,11 @@ function buildEvalCandidatesFromVerificationFile(cwd, verificationFilePath) {
 // ─── Verification Gap Append (Phase 59-01, MILE-38 support) ────────────────
 // appendVerificationGap composes with buildEvalCandidatesFromVerificationFile above --
 // reads the SAME VERIFICATION.md frontmatter shape via gray-matter, appends one gap
-// object, flips status to 'gaps_found', writes back preserving the markdown BODY
+// object, flips status to 'gaps_found' (the eval-candidate reader requires it), writes back preserving the markdown BODY
 // untouched. Never throws -- returns {ok:false, error} instead, so a CLI caller can
 // decide its own exit code (mirrors cmdEvalCandidateAccept's structured-error
 // convention, not the generic error() helper). This is the ONLY new gap-write path in
-// the codebase; execute-roadmap step 5b calls this (via the CLI below) on a
-// blocking cross-phase integration mismatch, and the EXISTING
+// the codebase; the CLI below exposes it, and the EXISTING
 // buildEvalCandidatesFromVerificationFile / `eval-candidate from-verification` reader
 // picks up the appended gap unmodified -- no second/parallel gap pipeline.
 function appendVerificationGap(cwd, verificationFilePath, gapEntry) {

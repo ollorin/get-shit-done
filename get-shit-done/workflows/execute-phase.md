@@ -819,7 +819,7 @@ Read status:
 grep "^status:" "$PHASE_DIR"/*-VERIFICATION.md | cut -d: -f2 | tr -d ' '
 ```
 
-Record the lifecycle marker immediately, on all three statuses (`phase complete` in `update_roadmap` refuses a phase whose `CHECKPOINT.json` is not at `verify`; this command is its only writer):
+Record the lifecycle marker immediately, on all three statuses (`phase complete` in `update_roadmap` refuses a phase whose phase checkpoint row is not at `verify`; this command is its only writer):
 ```bash
 node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" phase checkpoint "${PHASE_NUMBER}" --step verify --status {passed|human_needed|gaps_found}
 ```
