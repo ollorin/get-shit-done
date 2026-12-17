@@ -83,6 +83,7 @@ Full details: `.planning/milestones/v1.14.0-ROADMAP.md`
 - [x] Phase 59: Dormant Quality Agents Wired In (4/4 plans)
 - [x] Phase 60: Adversarial Plan Review (3/3 plans)
 - [x] Phase 61: Project-Aware Pre-PR Gate (3/3 plans)
+- [ ] Phase 66: Store backup in git
 
 Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 
@@ -141,6 +142,18 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 4. A synthetic roadmap with two independent phases and one dependent phase dispatches the first two together and the third after both; `npm test` is green.
 **Plans:** TBD
 
+#### Phase 66: Store backup in git
+**Goal:** The whole store is backed up in git (owner request 2026-12-17, option "both"): a sorted text dump that merges and fully restores the store, plus a consistent binary snapshot.
+**Depends on:** Phase 65
+**Risk domains:** storage
+**Success Criteria** (what must be TRUE):
+1. Every store write also writes a deterministic text dump `.planning/state/<table>.jsonl` (one file per table, rows sorted by key, stable key order) in the same transaction as the views; two identical stores produce byte-identical dumps.
+2. `state migrate` on a project with no store restores every table from the dump (leases, waivers, checkpoints, run events included); a test deletes the db, migrates, and compares a full table dump before and after. DECISIONS.jsonl stays the decisions source or is replaced by the dump, not both (one owner per primitive).
+3. A consistent binary snapshot `.planning/gsd-state.db` is produced with `VACUUM INTO` (never a copy of the live file or WAL) at phase and milestone completion and by `gsd-tools state snapshot`; `.gitattributes` marks it binary with a merge strategy that keeps the text dump authoritative; restore prefers the dump.
+4. `project upgrade` and new-project put the dump and snapshot paths under git (not ignored); npm test green; net lines kept small (no new module unless 2+ callers).
+**Plans:** TBD
+
+
 ## Progress
 
 | Phase | Milestone | Plans Complete | Status | Completed |
@@ -148,6 +161,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 | 63 | v1.16.0 | 0/TBD | Not started | - |
 | 64 | v1.16.0 | 0/TBD | Not started | - |
 | 65 | v1.16.0 | 0/TBD | Not started | - |
+| 66. Store backup in git | v1.16.0 | 0/0 | Not started | - |
 
 ## Decision Points
 
