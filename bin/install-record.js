@@ -119,6 +119,7 @@ function ownedFilesOf(targetDir, pkgRoot) {
     .map((file) => path.join(targetDir, to, path.relative(path.join(pkgRoot, from), file)));
   return [
     ...mirrored('get-shit-done', 'get-shit-done'),
+    ...mirrored(path.join('lib', 'store'), path.join('get-shit-done', 'lib', 'store')),
     ...mirrored(path.join('commands', 'gsd'), path.join('commands', 'gsd')),
     ...mirrored('agents', 'agents'),
     ...mirrored(path.join('hooks', 'dist'), 'hooks'),

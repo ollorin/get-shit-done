@@ -1811,6 +1811,8 @@ function install(isGlobal, runtime = 'claude') {
     liveDir: skillDest,
     build: (stageDir, adoptNodeModules) => {
       copyWithPathReplacement(skillSrc, stageDir, pathPrefix, runtime, { verbatimDirs: ['presets'] });
+      // The state store (lib/store) sits inside the tree so its better-sqlite3 resolves from get-shit-done/node_modules.
+      copyWithPathReplacement(path.join(src, 'lib', 'store'), path.join(stageDir, 'lib', 'store'), pathPrefix, runtime);
       // npm dependencies for the doc-compression hook; they live in get-shit-done/node_modules/ so the hook can require() them.
       // The live node_modules moves into the stage first, so npm runs against it and a failure leaves the old tree live.
       if (!isOpencode && !isGemini) {
