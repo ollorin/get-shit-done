@@ -4,10 +4,12 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+const { migrateBeforeWriter } = require('./helpers/store-fixture.js');
 const { makeProject, gsd, git, phaseDir, events, writeEvidence, completePhaseLikeWorkflow, TOOLS } = require('./helpers/roadmap-fixture.js');
 
 // JSON-mode runner (the shared helper always passes --raw, which prints bare words for some commands).
 const gsdJ = (dir, args, env = {}) => {
+  migrateBeforeWriter(dir, args.join(' '));
   const run = (out, rc, err = '') => { let json = null; try { json = JSON.parse(out); } catch { /* text */ } return { rc, out, err, json }; };
   try { return run(execFileSync('node', [TOOLS, ...args], { cwd: dir, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, GSD_LEGACY: '1', GSD_AUTONOMOUS: '', ...env } }), 0); } catch (e) { return run((e.stdout || '').toString(), e.status ?? 1, (e.stderr || '').toString()); }
 };

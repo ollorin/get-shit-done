@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { migrateBeforeWriter } = require('./store-fixture.js');
 
 const TOOLS = path.join(__dirname, '..', '..', 'get-shit-done', 'bin', 'gsd-tools.js');
 const SUMMARY_OK = '# Summary\n\n## Self-Check: PASSED\n';
@@ -19,7 +20,7 @@ function makeProject(phases, config = {}) {
   const checks = phases.map(p => `- [ ] **Phase ${p.n}: ${p.name}** - ${p.name}`).join('\n');
   const sections = phases.map(p => `### Phase ${p.n}: ${p.name}\n**Goal:** ${p.name} goal\n**Depends on:** ${p.deps || 'None'}\n**Risk domains:** none\n`).join('\n');
   fs.writeFileSync(path.join(dir, '.planning', 'ROADMAP.md'), `# Roadmap\n\n## Milestones\n- **v1.0 Test Milestone**\n\n${checks}\n\n${sections}`);
-  fs.writeFileSync(path.join(dir, '.planning', 'STATE.md'), '# State\n\n**Current Phase:** 1\n**Status:** executing\n');
+  fs.writeFileSync(path.join(dir, '.planning', 'STATE.md'), '# State\n\n## Current Position\n\n**Current Phase:** 1\n**Status:** executing\n');
   fs.writeFileSync(path.join(dir, '.planning', 'config.json'), JSON.stringify(config));
   git(dir, 'init', '-q');
   git(dir, 'config', 'user.email', 'gsd-test@example.com');
@@ -30,6 +31,7 @@ function makeProject(phases, config = {}) {
 }
 
 function gsd(dir, args, env = {}) {
+  migrateBeforeWriter(dir, args.join(' '));
   try {
     const out = execFileSync('node', [TOOLS, ...args, '--raw'], { cwd: dir, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, GSD_LEGACY: '1', GSD_AUTONOMOUS: '', ...env } });
     let json = null;

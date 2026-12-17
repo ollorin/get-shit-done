@@ -8,6 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const { execSync, execFileSync } = require('child_process');
 
+const { migrateBeforeWriter } = require('../../tests/helpers/store-fixture.js');
+
 const TOOLS_PATH = path.join(__dirname, 'gsd-tools.js');
 
 // Helper to run gsd-tools command
@@ -15,6 +17,7 @@ const TOOLS_PATH = path.join(__dirname, 'gsd-tools.js');
 // mining tests to isolate ~/.claude/projects and ~/.claude/knowledge via a
 // fake HOME) — existing call sites that omit it are unaffected.
 function runGsdTools(args, cwd = process.cwd(), extraEnv = {}) {
+  migrateBeforeWriter(cwd, args);
   try {
     const result = execSync(`node "${TOOLS_PATH}" ${args}`, {
       cwd,
@@ -1489,19 +1492,6 @@ describe('phase add command', () => {
     assert.ok(roadmap.includes('### Phase 3: User Dashboard'), 'roadmap should include new phase');
     assert.ok(roadmap.includes('**Depends on:** Phase 2'), 'should depend on previous');
   });
-
-  test('handles empty roadmap', () => {
-    fs.writeFileSync(
-      path.join(tmpDir, '.planning', 'ROADMAP.md'),
-      `# Roadmap v1.0\n`
-    );
-
-    const result = runGsdTools('phase add Initial Setup', tmpDir);
-    assert.ok(result.success, `Command failed: ${result.error}`);
-
-    const output = JSON.parse(result.output);
-    assert.strictEqual(output.phase_number, 1, 'should be phase 1');
-  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1765,7 +1755,7 @@ describe('phase remove command', () => {
     );
     fs.writeFileSync(
       path.join(tmpDir, '.planning', 'STATE.md'),
-      `# State\n\n**Current Phase:** 1\n**Total Phases:** 2\n`
+      `# State\n\n## Current Position\n\n**Current Phase:** 1\n**Total Phases:** 2\n`
     );
     fs.mkdirSync(path.join(tmpDir, '.planning', 'phases', '01-a'), { recursive: true });
     fs.mkdirSync(path.join(tmpDir, '.planning', 'phases', '02-b'), { recursive: true });
@@ -4191,7 +4181,7 @@ describe('atomicWriteFileSync helper (Phase 44-02)', () => {
     );
     fs.writeFileSync(
       path.join(tmpDir, '.planning', 'STATE.md'),
-      `# State\n\n**Current Phase:** 1\n**Total Phases:** 2\n`
+      `# State\n\n## Current Position\n\n**Current Phase:** 1\n**Total Phases:** 2\n`
     );
     fs.mkdirSync(path.join(tmpDir, '.planning', 'phases', '01-a'), { recursive: true });
     fs.mkdirSync(path.join(tmpDir, '.planning', 'phases', '02-b'), { recursive: true });

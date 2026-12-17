@@ -1777,24 +1777,27 @@ function withStore(cwd, raw, fn) {
   return output(answer.out, raw, answer.rawValue, answer.exitCode ?? 0);
 }
 
-// One write: fn(db) and the STATE.md re-render share a transaction. A refusal, or a call that changed no row, renders nothing.
-function withStateWrite(cwd, raw, command, fn) {
+// One write: fn(db) and the re-render of the listed views share a transaction. A refusal, or a call that changed no row, renders nothing.
+function withStateWrite(cwd, raw, command, fn, views = ['STATE.md']) {
   return withStore(cwd, raw, (db, store) => store.tx(db, () => {
-    if (stateTemplate(db) === null) return STATE_NOT_MIGRATED;
+    if (views.every((v) => viewTemplate(db, v) === null)) return STATE_NOT_MIGRATED;
     const before = totalChanges(db);
     const answer = fn(db);
     const changed = totalChanges(db) !== before;
     if (answer.event) insertEvent(db, answer.event);
     if (!answer.exitCode && changed) {
       insertEvent(db, { type: 'state_write', command });
-      renderViews(db, cwd, ['STATE.md']);
+      renderViews(db, cwd, views);
     }
     return answer;
   }));
 }
 
 const totalChanges = (db) => db.prepare('SELECT total_changes() AS n').get().n;
-const stateTemplate = (db) => db.prepare(`SELECT value FROM kv WHERE key = 'view:STATE.md'`).get()?.value ?? null;
+const viewTemplate = (db, name) => db.prepare(`SELECT value FROM kv WHERE key = ?`).get(`view:${name}`)?.value ?? null;
+const stateTemplate = (db) => viewTemplate(db, 'STATE.md');
+const roadmapTemplate = (db) => viewTemplate(db, 'ROADMAP.md');
+const setRoadmapTemplate = (db, text) => db.prepare(`UPDATE kv SET value = ? WHERE key = 'view:ROADMAP.md'`).run(text);
 const hasPlaceholder = (db, list) => (stateTemplate(db) ?? '').includes(`{{list:${list}}}`);
 
 // The STATE.md file text the store renders now (marker first), or null when the project is not migrated.
@@ -8570,53 +8573,40 @@ async function cmdRoadmapValidate(cwd, raw) {
 
 // ─── Phase Add ────────────────────────────────────────────────────────────────
 
+// A phases row for a phase the writers add; it follows `afterId`'s milestone, else the active one.
+function insertPhaseRow(db, id, name, afterId) {
+  const milestone = (afterId && db.prepare(`SELECT milestone_id AS m FROM phases WHERE id = ?`).get(afterId)?.m)
+    ?? db.prepare(`SELECT id AS m FROM milestones WHERE status = 'active'`).get()?.m;
+  if (milestone === undefined) return;
+  db.prepare(`INSERT INTO phases (id, milestone_id, name, goal, status, depends_on) VALUES (?, ?, ?, '[To be planned]', 'pending', ?)`)
+    .run(id, milestone, name, JSON.stringify(afterId ? [afterId] : []));
+}
+
+const ROADMAP_NOT_FOUND = { errorText: 'ROADMAP.md not found' };
+
 function cmdPhaseAdd(cwd, description, raw) {
   if (!description) {
     error('description required for phase add');
   }
-
-  const roadmapPath = path.join(cwd, '.planning', 'ROADMAP.md');
-  if (!fs.existsSync(roadmapPath)) {
-    error('ROADMAP.md not found');
-  }
-
-  const content = fs.readFileSync(roadmapPath, 'utf-8');
   const slug = generateSlugInternal(description);
 
-  // Find highest integer phase number
-  const phasePattern = /###\s*Phase\s+(\d+)(?:\.\d+)?:/gi;
-  let maxPhase = 0;
-  let m;
-  while ((m = phasePattern.exec(content)) !== null) {
-    const num = parseInt(m[1], 10);
-    if (num > maxPhase) maxPhase = num;
-  }
+  return withStateWrite(cwd, raw, 'phase add', (db) => {
+    const template = roadmapTemplate(db);
+    if (template === null) return ROADMAP_NOT_FOUND;
+    const maxPhase = Math.max(0, ...db.prepare(`SELECT id FROM phases`).all().map((r) => parseInt(r.id, 10) || 0));
+    const newPhaseNum = maxPhase + 1;
+    const paddedNum = String(newPhaseNum).padStart(2, '0');
+    const dirName = `${paddedNum}-${slug.slice(0, 60).replace(/-+$/, '')}`;
+    fs.mkdirSync(path.join(cwd, '.planning', 'phases', dirName), { recursive: true });
 
-  const newPhaseNum = maxPhase + 1;
-  const paddedNum = String(newPhaseNum).padStart(2, '0');
-  const truncatedSlug = slug.slice(0, 60).replace(/-+$/, '');
-  const dirName = `${paddedNum}-${truncatedSlug}`;
-  const dirPath = path.join(cwd, '.planning', 'phases', dirName);
-
-  // Create directory
-  fs.mkdirSync(dirPath, { recursive: true });
-
-  // Build phase entry
-  const phaseEntry = `\n### Phase ${newPhaseNum}: ${description}\n\n**Goal:** [To be planned]\n**Depends on:** Phase ${maxPhase}\n**Risk domains:** none\n**Plans:** 0 plans\n\nPlans:\n- [ ] TBD (run /gsd:plan-phase ${newPhaseNum} to break down)\n`;
-
-  const updatedContent = roadmapBox.addPhase(content, { num: newPhaseNum, name: description, entry: phaseEntry, prev: maxPhase || null });
-
-  atomicWriteFileSync(roadmapPath, updatedContent);
-
-  const result = {
-    phase_number: newPhaseNum,
-    padded: paddedNum,
-    name: description,
-    slug,
-    directory: `.planning/phases/${dirName}`,
-  };
-
-  output(result, raw, paddedNum);
+    const phaseEntry = `\n### Phase ${newPhaseNum}: ${description}\n\n**Goal:** [To be planned]\n**Depends on:** Phase ${maxPhase}\n**Risk domains:** none\n**Plans:** 0 plans\n\nPlans:\n- [ ] TBD (run /gsd:plan-phase ${newPhaseNum} to break down)\n`;
+    setRoadmapTemplate(db, roadmapBox.addPhase(template, { num: newPhaseNum, name: description, entry: phaseEntry, prev: maxPhase || null }));
+    insertPhaseRow(db, paddedNum, description, maxPhase > 0 ? String(maxPhase).padStart(2, '0') : null);
+    return {
+      out: { phase_number: newPhaseNum, padded: paddedNum, name: description, slug, directory: `.planning/phases/${dirName}` },
+      rawValue: paddedNum,
+    };
+  }, ['ROADMAP.md', 'STATE.md']);
 }
 
 // ─── Phase Insert (Decimal) ──────────────────────────────────────────────────
@@ -8625,78 +8615,39 @@ function cmdPhaseInsert(cwd, afterPhase, description, raw) {
   if (!afterPhase || !description) {
     error('after-phase and description required for phase insert');
   }
-
-  const roadmapPath = path.join(cwd, '.planning', 'ROADMAP.md');
-  if (!fs.existsSync(roadmapPath)) {
-    error('ROADMAP.md not found');
-  }
-
-  const content = fs.readFileSync(roadmapPath, 'utf-8');
   const slug = generateSlugInternal(description);
 
-  // Verify target phase exists
-  const afterPhaseEscaped = afterPhase.replace(/\./g, '\\.');
-  const targetPattern = new RegExp(`###\\s*Phase\\s+${afterPhaseEscaped}:`, 'i');
-  if (!targetPattern.test(content)) {
-    error(`Phase ${afterPhase} not found in ROADMAP.md`);
-  }
-
-  // Calculate next decimal using existing logic
-  const phasesDir = path.join(cwd, '.planning', 'phases');
-  const normalizedBase = normalizePhaseName(afterPhase);
-  let existingDecimals = [];
-
-  try {
-    const entries = fs.readdirSync(phasesDir, { withFileTypes: true });
-    const dirs = entries.filter(e => e.isDirectory()).map(e => e.name);
-    const decimalPattern = new RegExp(`^${normalizedBase}\\.(\\d+)`);
-    for (const dir of dirs) {
-      const dm = dir.match(decimalPattern);
-      if (dm) existingDecimals.push(parseInt(dm[1], 10));
+  return withStateWrite(cwd, raw, 'phase insert', (db) => {
+    const content = roadmapTemplate(db);
+    if (content === null) return ROADMAP_NOT_FOUND;
+    if (!new RegExp(`###\\s*Phase\\s+${afterPhase.replace(/\./g, '\\.')}:`, 'i').test(content)) {
+      return { errorText: `Phase ${afterPhase} not found in ROADMAP.md` };
     }
-  } catch {}
 
-  const nextDecimal = existingDecimals.length === 0 ? 1 : Math.max(...existingDecimals) + 1;
-  const decimalPhase = `${normalizedBase}.${nextDecimal}`;
-  const truncatedSlug = slug.slice(0, 60).replace(/-+$/, '');
-  const dirName = `${decimalPhase}-${truncatedSlug}`;
-  const dirPath = path.join(cwd, '.planning', 'phases', dirName);
+    const normalizedBase = normalizePhaseName(afterPhase);
+    const decimalOf = new RegExp(`^${normalizedBase}\\.(\\d+)`);
+    const dirs = fs.existsSync(path.join(cwd, '.planning', 'phases')) ? fs.readdirSync(path.join(cwd, '.planning', 'phases')) : [];
+    const known = [...dirs, ...db.prepare(`SELECT id FROM phases`).all().map((r) => r.id)];
+    const decimals = known.flatMap((n) => { const dm = n.match(decimalOf); return dm ? [parseInt(dm[1], 10)] : []; });
+    const decimalPhase = `${normalizedBase}.${Math.max(0, ...decimals) + 1}`;
+    const dirName = `${decimalPhase}-${slug.slice(0, 60).replace(/-+$/, '')}`;
+    fs.mkdirSync(path.join(cwd, '.planning', 'phases', dirName), { recursive: true });
 
-  // Create directory
-  fs.mkdirSync(dirPath, { recursive: true });
-
-  // Build phase entry
-  const phaseEntry = `\n### Phase ${decimalPhase}: ${description} (INSERTED)\n\n**Goal:** [Urgent work - to be planned]\n**Depends on:** Phase ${afterPhase}\n**Risk domains:** none\n**Plans:** 0 plans\n\nPlans:\n- [ ] TBD (run /gsd:plan-phase ${decimalPhase} to break down)\n`;
-
-  const updatedContent = roadmapBox.addPhase(content, { num: decimalPhase, name: `${description} (INSERTED)`, entry: phaseEntry, prev: afterPhase, inline: true });
-  atomicWriteFileSync(roadmapPath, updatedContent);
-
-  const result = {
-    phase_number: decimalPhase,
-    after_phase: afterPhase,
-    name: description,
-    slug,
-    directory: `.planning/phases/${dirName}`,
-  };
-
-  output(result, raw, decimalPhase);
+    const phaseEntry = `\n### Phase ${decimalPhase}: ${description} (INSERTED)\n\n**Goal:** [Urgent work - to be planned]\n**Depends on:** Phase ${afterPhase}\n**Risk domains:** none\n**Plans:** 0 plans\n\nPlans:\n- [ ] TBD (run /gsd:plan-phase ${decimalPhase} to break down)\n`;
+    setRoadmapTemplate(db, roadmapBox.addPhase(content, { num: decimalPhase, name: `${description} (INSERTED)`, entry: phaseEntry, prev: afterPhase, inline: true }));
+    insertPhaseRow(db, decimalPhase, description, normalizedBase);
+    return {
+      out: { phase_number: decimalPhase, after_phase: afterPhase, name: description, slug, directory: `.planning/phases/${dirName}` },
+      rawValue: decimalPhase,
+    };
+  }, ['ROADMAP.md', 'STATE.md']);
 }
 
 // ─── Phase Remove ─────────────────────────────────────────────────────────────
 
-function cmdPhaseRemove(cwd, targetPhase, options, raw) {
-  if (!targetPhase) {
-    error('phase number required for phase remove');
-  }
-
-  const roadmapPath = path.join(cwd, '.planning', 'ROADMAP.md');
+// The phase directories of `phase remove`: delete the target's, renumber the later ones. Disk only; the store follows.
+function removePhaseOnDisk(cwd, targetPhase, force) {
   const phasesDir = path.join(cwd, '.planning', 'phases');
-  const force = options.force || false;
-
-  if (!fs.existsSync(roadmapPath)) {
-    error('ROADMAP.md not found');
-  }
-
   // Normalize the target
   const normalized = normalizePhaseName(targetPhase);
   const isDecimal = targetPhase.includes('.');
@@ -8715,7 +8666,7 @@ function cmdPhaseRemove(cwd, targetPhase, options, raw) {
     const files = fs.readdirSync(targetPath);
     const summaries = files.filter(f => f.endsWith('-SUMMARY.md') || f === 'SUMMARY.md');
     if (summaries.length > 0) {
-      error(`Phase ${targetPhase} has ${summaries.length} executed plan(s). Use --force to remove anyway.`);
+      return { errorText: `Phase ${targetPhase} has ${summaries.length} executed plan(s). Use --force to remove anyway.` };
     }
   }
 
@@ -8836,9 +8787,12 @@ function cmdPhaseRemove(cwd, targetPhase, options, raw) {
     } catch {}
   }
 
-  // Update ROADMAP.md
-  let roadmapContent = fs.readFileSync(roadmapPath, 'utf-8');
+  return { targetDir, renamedDirs, renamedFiles };
+}
 
+// Pure: the roadmap text without the target phase, later integer phases renumbered.
+function removePhaseFromRoadmap(content, targetPhase, normalized, isDecimal) {
+  let roadmapContent = content;
   // Remove the target phase section
   const targetEscaped = targetPhase.replace(/\./g, '\\.');
   const sectionPattern = new RegExp(
@@ -8900,39 +8854,60 @@ function cmdPhaseRemove(cwd, targetPhase, options, raw) {
     }
   }
 
-  atomicWriteFileSync(roadmapPath, roadmapContent);
+  return roadmapContent;
+}
 
-  // Update STATE.md phase count
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (fs.existsSync(statePath)) {
-    let stateContent = fs.readFileSync(statePath, 'utf-8');
-    // Update "Total Phases" field
-    const totalPattern = /(\*\*Total Phases:\*\*\s*)(\d+)/;
-    const totalMatch = stateContent.match(totalPattern);
-    if (totalMatch) {
-      const oldTotal = parseInt(totalMatch[2], 10);
-      stateContent = stateContent.replace(totalPattern, `$1${oldTotal - 1}`);
-    }
-    // Update "Phase: X of Y" pattern
-    const ofPattern = /(\bof\s+)(\d+)(\s*(?:\(|phases?))/i;
-    const ofMatch = stateContent.match(ofPattern);
-    if (ofMatch) {
-      const oldTotal = parseInt(ofMatch[2], 10);
-      stateContent = stateContent.replace(ofPattern, `$1${oldTotal - 1}$3`);
-    }
-    atomicWriteFileSync(statePath, stateContent);
+// Renumbering after a removal: every phases row after the removed one moves down by one, plans and events with it.
+function renumberPhaseRows(db, normalized, isDecimal) {
+  const [removedInt, removedDec] = normalized.split('.').map(Number);
+  const moves = db.prepare(`SELECT id FROM phases`).all().flatMap((r) => {
+    const m = r.id.match(/^(\d+)(?:\.(\d+))?$/);
+    if (!m) return [];
+    const [int, dec] = [Number(m[1]), m[2] === undefined ? null : Number(m[2])];
+    if (isDecimal) return int === removedInt && dec > removedDec ? [{ from: r.id, int, dec, to: `${m[1]}.${dec - 1}` }] : [];
+    return int > removedInt ? [{ from: r.id, int, dec, to: `${String(int - 1).padStart(2, '0')}${dec === null ? '' : `.${dec}`}` }] : [];
+  }).sort((a, b) => a.int - b.int || (a.dec ?? 0) - (b.dec ?? 0));
+  db.pragma('defer_foreign_keys = ON');
+  moves.forEach(({ from, to }) => {
+    db.prepare(`UPDATE phases SET id = ? WHERE id = ?`).run(to, from);
+    db.prepare(`UPDATE plans SET phase_id = ?, id = ? || substr(id, ?) WHERE phase_id = ?`).run(to, to, from.length + 1, from);
+    db.prepare(`UPDATE run_events SET phase_id = ? WHERE phase_id = ?`).run(to, from);
+    db.prepare(`UPDATE run_events SET plan_id = ? || substr(plan_id, ?) WHERE plan_id LIKE ? || '-%'`).run(to, from.length + 1, from);
+    db.prepare(`UPDATE decisions SET phase_id = ? WHERE phase_id = ?`).run(to, from);
+  });
+}
+
+function cmdPhaseRemove(cwd, targetPhase, options, raw) {
+  if (!targetPhase) {
+    error('phase number required for phase remove');
   }
+  const normalized = normalizePhaseName(targetPhase);
+  const isDecimal = targetPhase.includes('.');
 
-  const result = {
-    removed: targetPhase,
-    directory_deleted: targetDir || null,
-    renamed_directories: renamedDirs,
-    renamed_files: renamedFiles,
-    roadmap_updated: true,
-    state_updated: fs.existsSync(statePath),
-  };
+  return withStateWrite(cwd, raw, 'phase remove', (db) => {
+    const template = roadmapTemplate(db);
+    if (template === null) return ROADMAP_NOT_FOUND;
+    const disk = removePhaseOnDisk(cwd, targetPhase, options.force || false);
+    if (disk.errorText) return disk;
 
-  output(result, raw);
+    setRoadmapTemplate(db, removePhaseFromRoadmap(template, targetPhase, normalized, isDecimal));
+    db.prepare(`DELETE FROM phases WHERE id = ?`).run(normalized);
+    renumberPhaseRows(db, normalized, isDecimal);
+    const total = fieldRead(db, 'Total Phases');
+    if (total !== null) fieldWrite(db, 'Total Phases', total.replace(/\d+/, (n) => String(Number(n) - 1)));
+    const position = fieldRead(db, 'Phase');
+    if (position !== null) fieldWrite(db, 'Phase', position.replace(/(\bof\s+)(\d+)(\s*(?:\(|phases?))/i, (_m, a, n, z) => `${a}${Number(n) - 1}${z}`));
+    return {
+      out: {
+        removed: targetPhase,
+        directory_deleted: disk.targetDir || null,
+        renamed_directories: disk.renamedDirs,
+        renamed_files: disk.renamedFiles,
+        roadmap_updated: true,
+        state_updated: stateTemplate(db) !== null,
+      },
+    };
+  }, ['ROADMAP.md', 'STATE.md']);
 }
 
 // ─── Roadmap Progress-Table Row Rewriter ────────────────────────────────────

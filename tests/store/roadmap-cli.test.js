@@ -1,0 +1,130 @@
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const { execFileSync, spawn, spawnSync } = require('child_process')
+const { test, before, after } = require('node:test')
+const assert = require('node:assert/strict')
+const Database = require('better-sqlite3')
+
+const TOOLS = path.resolve(__dirname, '../../get-shit-done/bin/gsd-tools.js')
+let root
+
+before(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-roadmap-cli-')) })
+after(() => fs.rmSync(root, { recursive: true, force: true }))
+
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'ignore' })
+const parseJson = (text) => { try { return JSON.parse(text) } catch { return null } }
+
+function run(dir, ...args) {
+  const r = spawnSync(process.execPath, [TOOLS, ...args], { cwd: dir, encoding: 'utf-8' })
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, json: parseJson(r.stdout) }
+}
+
+const runAsync = (dir, ...args) => new Promise((resolve) => {
+  const child = spawn(process.execPath, [TOOLS, ...args], { cwd: dir })
+  let stdout = ''
+  child.stdout.on('data', (d) => { stdout += d })
+  child.on('close', (status) => resolve({ status, json: parseJson(stdout) }))
+})
+
+// A 4-phase roadmap (checklist, details, progress table) and a STATE.md that names the total.
+function roadmapText(phases = 4) {
+  const nums = Array.from({ length: phases }, (_, i) => i + 1)
+  return [
+    '# Roadmap', '', '## Milestones', '- **v1.0 Test**', '',
+    ...nums.map((n) => `- [ ] **Phase ${n}: Name${n}** - goal ${n}`), '',
+    ...nums.flatMap((n) => [`### Phase ${n}: Name${n}`, `**Goal:** goal ${n}`, `**Depends on:** ${n === 1 ? 'Nothing' : `Phase ${n - 1}`}`, '**Plans:** TBD', '']),
+    '## Progress', '', '| Phase | Name | Plans | Status |', '|-------|------|-------|--------|',
+    ...nums.map((n) => `| ${n}. | Name${n} | 0/0 | Not started |`), '',
+  ].join('\n')
+}
+
+const stateText = (phases = 4) => [
+  '# Project State', '', '## Current Position', '',
+  `Phase: 2 of ${phases} (Name2)`, 'Plan: 1 of 1', 'Status: Ready to plan', 'Last activity: 2026-12-17', '',
+  `**Total Phases:** ${phases}`, '', '## Decisions', '', 'None yet.', '', '## Blockers', '', 'None', '',
+].join('\n')
+
+function project(name, { phases = 4, migrate = true } = {}) {
+  const dir = path.join(root, name)
+  fs.mkdirSync(path.join(dir, '.planning', 'phases'), { recursive: true })
+  git(dir, 'init', '-q')
+  git(dir, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init')
+  fs.writeFileSync(path.join(dir, '.planning', 'ROADMAP.md'), roadmapText(phases))
+  fs.writeFileSync(path.join(dir, '.planning', 'STATE.md'), stateText(phases))
+  if (migrate) assert.equal(run(dir, 'state', 'migrate').status, 0)
+  return dir
+}
+
+const read = (dir, name) => fs.readFileSync(path.join(dir, '.planning', name), 'utf-8')
+function query(dir, sql) {
+  const common = execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: dir, encoding: 'utf-8' }).trim()
+  const db = new Database(path.join(fs.realpathSync(path.resolve(dir, common)), 'gsd-state.db'), { readonly: true })
+  try { return db.prepare(sql).all() } finally { db.close() }
+}
+const phaseIds = (dir) => query(dir, 'SELECT id FROM phases ORDER BY id').map((r) => r.id)
+
+test('two concurrent phase add processes take numbers 4 and 5 from the store', async () => {
+  const dir = project('add-concurrent', { phases: 3 })
+  const [a, b] = await Promise.all([runAsync(dir, 'phase', 'add', 'Alpha'), runAsync(dir, 'phase', 'add', 'Beta')])
+  assert.deepEqual([a.status, b.status], [0, 0])
+  assert.deepEqual([a.json.phase_number, b.json.phase_number].sort(), [4, 5])
+  assert.deepEqual(phaseIds(dir), ['01', '02', '03', '04', '05'])
+  const roadmap = read(dir, 'ROADMAP.md')
+  assert.match(roadmap, /### Phase 4: /)
+  assert.match(roadmap, /### Phase 5: /)
+})
+
+test('one phase add on a 3-phase roadmap gives 4 and a pending row', () => {
+  const dir = project('add-one', { phases: 3 })
+  const r = run(dir, 'phase', 'add', 'Gamma')
+  assert.equal(r.json.phase_number, 4)
+  assert.deepEqual(query(dir, `SELECT status, depends_on FROM phases WHERE id = '04'`), [{ status: 'pending', depends_on: '["03"]' }])
+})
+
+test('phase add on an unmigrated project exits 1 naming state migrate and changes nothing', () => {
+  const dir = project('add-unmigrated', { migrate: false })
+  const before = read(dir, 'ROADMAP.md')
+  const r = run(dir, 'phase', 'add', 'x')
+  assert.equal(r.status, 1)
+  assert.match(r.json.hint, /gsd-tools state migrate/)
+  assert.equal(read(dir, 'ROADMAP.md'), before)
+  assert.deepEqual(fs.readdirSync(path.join(dir, '.planning', 'phases')), [])
+})
+
+test('phase insert numbers the decimal from the rows and adds a row', () => {
+  const dir = project('insert')
+  assert.equal(run(dir, 'phase', 'insert', '2', 'Fix').json.phase_number, '02.1')
+  assert.equal(run(dir, 'phase', 'insert', '2', 'Fix again').json.phase_number, '02.2')
+  assert.deepEqual(phaseIds(dir), ['01', '02', '02.1', '02.2', '03', '04'])
+})
+
+test('phase remove renumbers rows, plan ids and the STATE total', () => {
+  const dir = project('remove')
+  fs.mkdirSync(path.join(dir, '.planning', 'phases', '03-name3'))
+  fs.writeFileSync(path.join(dir, '.planning', 'phases', '03-name3', '03-01-PLAN.md'), '---\nwave: 1\n---\n# p\n')
+  assert.equal(run(dir, 'state', 'migrate').status, 0)
+  assert.deepEqual(query(dir, 'SELECT id, phase_id FROM plans'), [{ id: '03-01', phase_id: '03' }])
+  const r = run(dir, 'phase', 'remove', '2')
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(phaseIds(dir), ['01', '02', '03'])
+  assert.deepEqual(query(dir, 'SELECT id, phase_id FROM plans'), [{ id: '02-01', phase_id: '02' }])
+  assert.match(read(dir, 'STATE.md'), /^Phase: 2 of 3 \(Name2\)$/m)
+  assert.match(read(dir, 'STATE.md'), /^\*\*Total Phases:\*\* 3$/m)
+  assert.match(read(dir, 'ROADMAP.md'), /### Phase 2: Name3/)
+  assert.ok(fs.existsSync(path.join(dir, '.planning', 'phases', '02-name3', '02-01-PLAN.md')))
+})
+
+test('removing the last phase renumbers nothing', () => {
+  const dir = project('remove-last')
+  assert.equal(run(dir, 'phase', 'remove', '4').status, 0)
+  assert.deepEqual(phaseIds(dir), ['01', '02', '03'])
+})
+
+test('a state update after phase add does not revert the new phase (63-R03)', () => {
+  const dir = project('no-revert', { phases: 3 })
+  assert.equal(run(dir, 'phase', 'add', 'Delta').status, 0)
+  assert.equal(run(dir, 'state', 'update', 'Status', 'X').status, 0)
+  assert.match(read(dir, 'ROADMAP.md'), /### Phase 4: Delta/)
+  assert.match(read(dir, 'STATE.md'), /^Status: X$/m)
+})
