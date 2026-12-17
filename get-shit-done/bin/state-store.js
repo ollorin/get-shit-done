@@ -125,11 +125,23 @@ function migrate(db) {
   }).immediate()
 }
 
+// WAL is persistent. The switch needs an exclusive lock and SQLite refuses a racing second switcher at once, without
+// consulting busy_timeout; that refusal means another opener is switching, so the mode is re-read, not the switch repeated.
+function enableWal(db) {
+  const mode = () => db.pragma('journal_mode', { simple: true })
+  if (mode() === 'wal') return
+  try {
+    db.pragma('journal_mode = WAL')
+  } catch (e) {
+    if (e.code !== 'SQLITE_BUSY') throw e
+  }
+}
+
 function openStore(cwd) {
   const db = new Database(resolveStorePath(cwd))
   try {
     db.pragma('busy_timeout = 5000')
-    db.pragma('journal_mode = WAL')
+    enableWal(db)
     db.pragma('foreign_keys = ON')
     migrate(db)
     return db
