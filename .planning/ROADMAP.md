@@ -124,7 +124,8 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 3. A grep test over `agents/`, `commands/`, `get-shit-done/workflows/` fails on any instruction to hand-edit a state file; current prose passes it.
 4. `decisions amend` works for A- and D- rows; roadmap-dispatch no longer folds synonyms into "completed".
 5. Owner decision 2026-12-17: token usage and the routing ledger are not moved but deleted: `token-usage-ledger.js`, the `token-usage record` and `savings report` CLI, their workflow call sites, the dead routing-ledger tests and `.planning/routing-ledger.json`. Model escalation (`routing classify-failure`, `routing escalation-decision`) stays; its `task_outcome` events go to `run_events`.
-6. Net line count of `get-shit-done/bin` state code is lower than on `main`; `npm test` is green.
+6. Owner decision 2026-12-17 (session evidence, .tmp/state-files-incidents.md): phase and plan outcome status moves to the store. The verifier records the phase verdict (passed / gaps_found / human_needed, with the verified commit) and the executor records plan completion (self-check result, commit) through a gsd-tools command; `roadmap record` and the phase gate read the store; VERIFICATION.md and SUMMARY.md keep their prose but no longer carry a status field that anything reads. CHECKPOINT/TASK-CHECKPOINT resume points and leases are store rows written in the same transaction as the event they record. OWNER-GATES.json, phase-file-claims.md and config.json stay files (no evidence of write conflicts).
+7. Net line count of `get-shit-done/bin` state code is lower than on `main`; `npm test` is green.
 **Plans:** TBD
 
 #### Phase 65: Parallel dispatch and worktree reaper
