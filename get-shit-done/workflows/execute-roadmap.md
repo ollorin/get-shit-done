@@ -105,7 +105,7 @@ node ~/.claude/get-shit-done/bin/gsd-tools.js execution-log event \
   --type roadmap_start \
   --data '{"total_phases": {N}, "execution_order": [...], "timestamp": "..."}'
 ```
-The log is JSONL under a markdown header, so appends stream. `roadmap_name` is the first heading of ROADMAP.md with a leading "Roadmap: " stripped (fallback "Roadmap"). There is no external notification channel: the orchestrator prints status and any owner question (the owner's title is `owner_title` in init) to the chat, and nothing blocks on a reply. Print "Roadmap execution started" with the phase list.
+The log is JSONL under a markdown header, so appends stream. `roadmap_name` is the first heading of ROADMAP.md with a leading "Roadmap: " stripped (fallback "Roadmap"). There is no external notification channel: the orchestrator prints status and any owner question (the owner's title is `owner_title` in init) to the chat, and nothing blocks on a reply. Print "Roadmap execution started" with the phase list. Run `node ~/.claude/get-shit-done/bin/gsd-tools.js worktree reap` once and print each `kept` entry (path, reason); never delete a kept worktree by hand.
 </step>
 
 <step name="arm_watchdogs">
@@ -420,5 +420,5 @@ Orchestrator: about 10-15% context. Each phase coordinator gets a fresh window. 
 </failure_handling>
 
 <parallel_execution>
-The cap is `parallel.max_phases` in `.planning/config.json` (default 2); each live coordinator's phase is passed as `--exclude` and counts against the cap. Finish-first (started phases before fresh ones) is `roadmap next`'s job. Never run two coordinators in one phase. Plan-ahead (D-281): the plan step of phase N+1 may start once phase N's last executor has ended, and never earlier; before phase N+1 executes, run `gsd-tools plan rebase-check <plan>` on each of its plans and revise a plan it flags (exit 1) against the new tree first.
+The cap is `parallel.max_phases` in `.planning/config.json` (default 2); each live coordinator's phase is passed as `--exclude` and counts against the cap. Finish-first (started phases before fresh ones) is `roadmap next`'s job. Never run two coordinators in one phase. Plan-ahead (D-281): the plan step of phase N+1 may start once phase N's last executor has ended, and never earlier; before phase N+1 executes, run `gsd-tools plan rebase-check <plan>` on each of its plans and revise a plan it flags (exit 1) against the new tree first. Every GSD worktree is made by `worktree add`; a phase lane the project rules put in a worktree uses `worktree add --phase N` too.
 </parallel_execution>
