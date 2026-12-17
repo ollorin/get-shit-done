@@ -96,18 +96,6 @@ test('tx rolls back on throw, nests, and takes the write lock immediately', () =
   other.close()
 })
 
-test('status allow-lists refuse synonyms and match the schema CHECK constraints', () => {
-  const db = openWithPhase('status')
-  assert.throws(() => db.prepare("UPDATE phases SET status = 'done'").run(), /CHECK/)
-  assert.throws(() => store.assertStatus('phase', 'done'), code('BAD_STATUS'))
-  assert.throws(() => store.assertStatus('nope', 'pending'), code('BAD_STATUS'))
-  for (const [kind, table] of [['phase', 'phases'], ['plan', 'plans'], ['milestone', 'milestones']]) {
-    const sql = db.prepare('SELECT sql FROM sqlite_master WHERE name = ?').get(table).sql
-    const listed = [...sql.match(/status IN \(([^)]*)\)/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1])
-    assert.deepEqual(listed, store.STATUS[kind], kind)
-  }
-})
-
 test('phases and plans: dependencies, natural keys, foreign keys, cascade', () => {
   const db = openWithPhase('crud')
   db.prepare("INSERT INTO phases (id, milestone_id, name, goal, status, depends_on) VALUES ('62.1', 1, 'd', 'g', 'pending', '[\"62\"]')").run()

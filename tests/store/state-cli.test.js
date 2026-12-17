@@ -233,6 +233,34 @@ test('advance-plan refuses an unparseable Plan line without a change; Plan: Not 
   assert.equal(run(unstarted, 'state', 'advance-plan', '--phase', '07').json.current_plan, 2)
 })
 
+test('advance-plan inserts a Plan field when STATE.md has none and the phase directory has plans', () => {
+  const dir = project('advance-noplan', { state: stateText().replace(/^Plan:.*\n/m, ''), phase: { plans: 3, summaries: 1 } })
+  migrate(dir)
+  assert.equal(run(dir, 'state', 'advance-plan', '--phase', '07').json.current_plan, 2)
+  assert.match(stateFile(dir), /^Phase: 07 of 08 \(Alpha\)\nPlan: 2 of 3 /m)
+})
+
+test('a state write records one state_write run event in the same transaction; a refused write records none', () => {
+  const dir = project('run-event')
+  migrate(dir)
+  const events = () => {
+    const db = require('../../get-shit-done/bin/state-store.js').openStore(dir)
+    try { return db.prepare('SELECT event_type, data FROM run_events').all() } finally { db.close() }
+  }
+  assert.deepEqual(events(), [])
+  run(dir, 'state', 'update', 'Status', 'executing')
+  run(dir, 'state', 'update', 'Bogus', 'x')
+  assert.deepEqual(events(), [{ event_type: 'state_write', data: JSON.stringify({ command: 'update' }) }])
+})
+
+test('resolving the only blocker renders None when the section has no none-line', () => {
+  const state = stateText().replace('## Blockers\n\nNone\n', '## Blockers\n\n- only one\n')
+  const dir = project('blockers-none', { state })
+  migrate(dir)
+  run(dir, 'state', 'resolve-blocker', '--text', 'only one')
+  assert.match(stateFile(dir), /^## Blockers\n\nNone$/m)
+})
+
 test('advance-plan and record-metric refuse an unknown phase with exit 1; a known phase advances', () => {
   const dir = project('unknown-phase', { phase: { plans: 3, summaries: 1 } })
   migrate(dir)

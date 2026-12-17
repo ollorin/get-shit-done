@@ -81,12 +81,6 @@ CREATE TABLE kv (
   `
 ]
 
-const STATUS = {
-  phase: ['pending', 'in_progress', 'completed', 'blocked', 'failed', 'gaps_found', 'human_needed'],
-  plan: ['pending', 'in_progress', 'completed', 'blocked', 'failed'],
-  milestone: ['draft', 'active', 'completed', 'archived']
-}
-
 function fail(code, message) {
   return Object.assign(new Error(message), { code })
 }
@@ -134,10 +128,4 @@ function tx(db, fn) {
   return db.transaction(fn).immediate()
 }
 
-function assertStatus(kind, value) {
-  const allowed = STATUS[kind]
-  if (!allowed) throw fail('BAD_STATUS', `Unknown status kind: ${kind}`)
-  if (!allowed.includes(value)) throw fail('BAD_STATUS', `Invalid ${kind} status: ${value}`)
-}
-
-module.exports = { resolveStorePath, openStore, tx, STATUS, assertStatus }
+module.exports = { resolveStorePath, openStore, tx }
