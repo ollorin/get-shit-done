@@ -1,0 +1,99 @@
+# Phase 65 final review pass 2 probes, HEAD 2eb20b35, 2026-12-17T21:19:23Z
+
+## $ bash nested.sh (script below, temp repo under $TMPDIR)
+    #!/bin/bash
+    # Probe: lane wt/1 (orphan, clean, no commits) holds a nested plan worktree with uncommitted work; does reap destroy it?
+    set -u
+    TOOL=/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/gsd-tools.js
+    R=$(mktemp -d "$TMPDIR/p65nest.XXXX"); cd "$R"
+    git init -q -b main; printf '.tmp/\n' > .gitignore; echo a > a.txt
+    git -c user.name=t -c user.email=t@t add . ; git -c user.name=t -c user.email=t@t commit -qm base
+    sleep 60 & OWN=$!
+    node "$TOOL" worktree add --phase 1 --owner-pid $OWN
+    LANE=$(cd .tmp/wt-1 && pwd -P)
+    (cd "$LANE" && node "$TOOL" worktree add --phase 1 --plan 1-01 --owner-pid $OWN)
+    PLANWT="$LANE/.tmp/wt-1-1-01"
+    echo "uncommitted executor work" > "$PLANWT/work.txt"
+    echo "--- lane status (should show nothing: .tmp ignored)"; git -C "$LANE" status --porcelain
+    echo "--- plan wt status"; git -C "$PLANWT" status --porcelain
+    kill $OWN; wait $OWN 2>/dev/null
+    echo "--- reap"; node "$TOOL" worktree reap; echo "reap exit=$?"
+    echo "--- work.txt exists after reap?"; test -f "$PLANWT/work.txt" && echo YES-preserved || echo NO-DESTROYED
+    git worktree list
+## output
+{
+  "path": "/private$TMPDIR/p65nest.hIIu/.tmp/wt-1",
+  "branch": "wt/1",
+  "created": true,
+  "reused": false
+}{
+  "path": "/private$TMPDIR/p65nest.hIIu/.tmp/wt-1/.tmp/wt-1-1-01",
+  "branch": "wt/1-1-01",
+  "created": true,
+  "reused": false
+}--- lane status (should show nothing: .tmp ignored)
+--- plan wt status
+?? work.txt
+--- reap
+{
+  "removed": [
+    {
+      "path": "/private$TMPDIR/p65nest.hIIu/.tmp/wt-1",
+      "branch": "wt/1",
+      "phase": "1",
+      "plan": null
+    }
+  ],
+  "kept": [
+    {
+      "path": "/private$TMPDIR/p65nest.hIIu/.tmp/wt-1/.tmp/wt-1-1-01",
+      "branch": "wt/1-1-01",
+      "phase": "1",
+      "plan": "1-01",
+      "reason": "unmerged"
+    }
+  ],
+  "live": 0
+}reap exit=0
+--- work.txt exists after reap?
+NO-DESTROYED
+/private$TMPDIR/p65nest.hIIu                           b39fa4b [main]
+/private$TMPDIR/p65nest.hIIu/.tmp/wt-1/.tmp/wt-1-1-01  b39fa4b [wt/1-1-01] prunable
+## observation script: the result is the printed NO-DESTROYED / "progress: NO" line, not the exit code
+
+## $ bash failmerge.sh (script below, temp repo under $TMPDIR)
+    #!/bin/bash
+    # Probe: execute-roadmap failed-merge path. Lanes wt/1 and wt/2 edit the same file; merge wt/1, wt/2 conflicts -> abort, keep worktree;
+    # "re-run that phase after the other": worktree add --phase 2 adopts the kept lane; is the run branch's progress in it (would a re-merge differ)?
+    set -u
+    TOOL=/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/gsd-tools.js
+    G="git -c user.name=t -c user.email=t@t"
+    R=$(mktemp -d "$TMPDIR/p65fm.XXXX"); cd "$R"
+    $G init -q -b run; printf '.tmp/\n' > .gitignore; echo base > shared.txt; $G add .; $G commit -qm base
+    node "$TOOL" worktree add --phase 1 >/dev/null; node "$TOOL" worktree add --phase 2 >/dev/null
+    L1=$(cd .tmp/wt-1 && pwd -P); L2=$(cd .tmp/wt-2 && pwd -P)
+    (cd "$L1" && echo one > shared.txt && $G commit -qam p1); (cd "$L2" && echo two > shared.txt && $G commit -qam p2)
+    $G merge --no-ff -q -m m1 wt/1; echo "merge wt/1 exit=$?"
+    node "$TOOL" worktree remove --phase 1 >/dev/null; echo "remove 1 exit=$?"
+    $G merge --no-ff -q -m m2 wt/2 >/dev/null 2>&1; echo "merge wt/2 exit=$? (conflict expected)"; $G merge --abort
+    OUT=$(node "$TOOL" worktree add --phase 2); echo "re-run add: $(echo "$OUT" | tr -d '\n ')"
+    git merge-base --is-ancestor run wt/2 && echo "lane contains run progress: YES" || echo "lane contains run progress: NO"
+    $G merge --no-ff -q -m m2b wt/2 >/dev/null 2>&1; echo "re-merge after re-run with no rebase step exit=$? (same conflict)"; $G merge --abort 2>/dev/null
+    echo "remove (non-force) of kept lane:"; node "$TOOL" worktree remove --phase 2 2>&1 | head -2
+## output
+merge wt/1 exit=0
+remove 1 exit=0
+merge wt/2 exit=1 (conflict expected)
+re-run add: {"path":"/private$TMPDIR/p65fm.WpwJ/.tmp/wt-2","branch":"wt/2","created":false,"reused":true}
+lane contains run progress: NO
+re-merge after re-run with no rebase step exit=1 (same conflict)
+remove (non-force) of kept lane:
+Error: worktree remove refused: /private$TMPDIR/p65fm.WpwJ/.tmp/wt-2 (2) is unmerged; merge it, or pass --force
+## observation script: the result is the printed NO-DESTROYED / "progress: NO" line, not the exit code
+
+## lockhold.sh (clone of the 12786-file target repo): worktree add real 2.25 s inside the immediate tx; concurrent reap waited and exited 0
+
+## $ node --test plan-worktree roadmap-dispatch execute-roadmap-wiring store
+# tests 84
+# pass 84
+# fail 0
