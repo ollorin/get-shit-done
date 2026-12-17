@@ -145,9 +145,12 @@ function planProject({ name, root }, ctx) {
 }
 
 function applyProject({ name, root }, planned, ctx) {
+  const adopted = require('./gsd-tools.js').adoptState(root);
+  if (adopted.exitCode) return { error: problem(name, `state migrate refused: ${adopted.out.error}; nothing committed`) };
+  const paths = [...new Set([...planned.paths, ...adopted.out.rendered])];
   const configFile = path.join(root, CONFIG);
   const before = fs.readFileSync(configFile);
-  const created = untrackedUnder(root, planned.paths);
+  const created = untrackedUnder(root, paths);
   const restore = () => writeAtomic(configFile, before);
   try {
     if (planned.configText !== null) writeAtomic(configFile, planned.configText);
@@ -164,7 +167,7 @@ function applyProject({ name, root }, planned, ctx) {
     restore();
     return { error: problem(name, `write failed: ${e.message}`) };
   }
-  const commit = commitPaths(root, planned.paths, ctx.message, created);
+  const commit = commitPaths(root, paths, ctx.message, created);
   return commit.error === undefined ? { commit } : { error: problem(name, commit.error) };
 }
 

@@ -121,6 +121,26 @@ describe('project upgrade', () => {
     assert.deepStrictEqual(fx.roots.map((r) => [head(r.root), snapshot(r.root)]), before);
   });
 
+  test('a pre-store project is migrated and its views committed once; an unparseable STATE.md refuses that project only', () => {
+    const fx = fixture();
+    const [a, b] = fx.roots;
+    writeAt(a.root, '.planning/STATE.md', '# Project State\n\n## Current Position\n\nPhase: 07 of 07 (Alpha)\nStatus: executing\n');
+    writeAt(a.root, '.planning/ROADMAP.md', '# Roadmap\n\n## v1.0 Fixture\n\n- [ ] Phase 07: Alpha\n\n### Phase 07: Alpha\n\n**Goal:** first\n**Depends on:** None\n');
+    writeAt(b.root, '.planning/STATE.md', 'no heading here\n');
+    for (const r of fx.roots) { git(r.root, 'add', '-A'); git(r.root, 'commit', '-q', '-m', 'planning'); }
+    const heads = fx.roots.map((r) => head(r.root));
+    const first = run(fx);
+    assert.strictEqual(first.exitCode, 1);
+    assert.match(first.lines.join('\n'), /FAILED beta: state migrate refused: .*STATE\.md/);
+    assert.strictEqual(head(b.root), heads[1]);
+    assert.strictEqual(git(a.root, 'log', '-1', '--format=%s'), COMMIT_MESSAGE);
+    assert.match(git(a.root, 'show', '--name-only', '--format=', 'HEAD'), /\.planning\/ROADMAP\.md/);
+    assert.match(fs.readFileSync(path.join(a.root, '.planning/STATE.md'), 'utf8'), /^<!-- /);
+    const after = [head(a.root), snapshot(a.root)];
+    assert.strictEqual(run(fx).exitCode, 1);
+    assert.deepStrictEqual([head(a.root), snapshot(a.root)], after);
+  });
+
   test('corrupt settings.local.json in one project refuses before any write', () => {
     const fx = fixture();
     writeAt(fx.roots[1].root, '.claude/settings.local.json', '{ not json');

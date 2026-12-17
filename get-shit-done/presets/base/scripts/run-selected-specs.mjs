@@ -25,7 +25,8 @@ function readRecord(file) {
   try { return done(fs.readFileSync(file, 'utf8')); } catch { return fail(`record ${JSON.stringify(file)} unreadable`); }
 }
 
-const LEDGER = '.planning/DECISIONS.jsonl';
+const LEDGER = '.planning/DECISIONS.md';
+const cells = (line) => line.replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
 function repoTop() {
   const r = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
   return r.status === 0 ? done(r.stdout.trim()) : fail('not inside a git repository');
@@ -33,8 +34,9 @@ function repoTop() {
 
 function readLedger(top) {
   try {
-    return done(fs.readFileSync(path.join(top, LEDGER), 'utf8').split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l)));
-  } catch { return fail(`ledger ${LEDGER} unreadable or not JSON lines`); }
+    const table = fs.readFileSync(path.join(top, LEDGER), 'utf8').split('## Assumptions')[0].split('\n').filter((l) => /^\| D-/.test(l));
+    return done(table.map(cells).map(([id, , , answer, source, status]) => ({ id, kind: 'decision', answer, source, status })));
+  } catch { return fail(`ledger ${LEDGER} unreadable`); }
 }
 
 function ownerTitle(top) {

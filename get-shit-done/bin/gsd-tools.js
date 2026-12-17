@@ -3125,6 +3125,16 @@ function cmdStateRender(cwd, raw) {
     : { out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } }));
 }
 
+// `project upgrade`: imports a pre-store project once (STATE.md present, no view:STATE.md in the store) and renders the views.
+function adoptState(cwd) {
+  const none = { out: { rendered: [] } };
+  if (!fs.existsSync(path.join(cwd, '.planning', 'STATE.md'))) return none;
+  const known = runStore(cwd, (db) => ({ out: stateTemplate(db) !== null }));
+  if (known.exitCode || known.out) return known.exitCode ? known : none;
+  const migrated = migrateState(cwd);
+  return migrated.exitCode ? migrated : runStore(cwd, (db) => ({ out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } }));
+}
+
 function cmdStateSnapshot(cwd, raw) {
   const statePath = path.join(cwd, '.planning', 'STATE.md');
 
@@ -15602,6 +15612,7 @@ Was ${model} the right choice for this task? (y/n): `;
 // point currently executing main() -- otherwise Node's circular-dependency
 // resolution would hand back an empty/partial exports object mid-main().
 module.exports = {
+  adoptState,
   parseDeathSignature,
   parseResetTime,
   stalenessFrom,
