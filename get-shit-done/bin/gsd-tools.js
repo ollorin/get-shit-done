@@ -3138,9 +3138,9 @@ function renderViews(db, cwd, views) {
 }
 
 function cmdStateRender(cwd, raw) {
-  return withStore(cwd, raw, (db) => (stateTemplate(db) === null
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => (stateTemplate(db) === null
     ? STATE_NOT_MIGRATED
-    : { out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } }));
+    : { out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } })));
 }
 
 // `project upgrade`: imports a pre-store project once (STATE.md present, no view:STATE.md in the store) and renders the views.

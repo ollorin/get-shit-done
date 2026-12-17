@@ -154,3 +154,49 @@ test('get-shit-done/bin writes no state view or former state file outside render
   const hits = Object.entries(rest).filter(([, text]) => forbidden.test(text)).map(([f]) => f)
   assert.deepEqual(hits, [])
 })
+
+function dumpRepo(name) {
+  const repo = makeRepo(name)
+  fs.mkdirSync(path.join(repo, '.planning'))
+  return repo
+}
+
+const putKv = (db, ...keys) => store.tx(db, () => keys.forEach((k) => db.prepare('INSERT INTO kv (key, value) VALUES (?, ?)').run(k, 'v')))
+const stateFiles = (repo) => path.join(repo, '.planning', 'state')
+
+test('dump: every table has a file, rows sorted by primary key, byte-identical whatever the insertion order', () => {
+  const [a, b] = ['dump-a', 'dump-b'].map(dumpRepo)
+  const dbA = store.openStore(a)
+  const dbB = store.openStore(b)
+  putKv(dbA, 'k2', 'k1')
+  putKv(dbB, 'k1', 'k2')
+  const text = fs.readFileSync(path.join(stateFiles(a), 'kv.jsonl'), 'utf-8')
+  assert.equal(text, fs.readFileSync(path.join(stateFiles(b), 'kv.jsonl'), 'utf-8'))
+  assert.deepEqual(text.trimEnd().split('\n').map((l) => JSON.parse(l).key), ['k1', 'k2'])
+  assert.deepEqual(fs.readdirSync(stateFiles(a)).sort(), store.tableNames(dbA).map((t) => `${t}.jsonl`).sort())
+  dbA.close()
+  dbB.close()
+})
+
+test('dump: written inside the transaction, so a failing write rolls the store write back', () => {
+  const repo = dumpRepo('dump-atomic')
+  fs.writeFileSync(stateFiles(repo), 'not a dir')
+  const db = store.openStore(repo)
+  assert.throws(() => putKv(db, 'x'))
+  fs.rmSync(stateFiles(repo))
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM kv WHERE key = 'x'").get().n, 0)
+  putKv(db, 'x')
+  assert.match(fs.readFileSync(path.join(stateFiles(repo), 'kv.jsonl'), 'utf-8'), /"key":"x"/)
+  db.close()
+})
+
+test('dump: a transaction that changes nothing, nested ones included, leaves every file untouched', () => {
+  const repo = dumpRepo('dump-stable')
+  const db = store.openStore(repo)
+  putKv(db, 'a')
+  const mtimes = () => fs.readdirSync(stateFiles(repo)).map((f) => fs.statSync(path.join(stateFiles(repo), f)).mtimeMs)
+  const before = mtimes()
+  store.tx(db, () => store.tx(db, () => 1))
+  assert.deepEqual(mtimes(), before)
+  db.close()
+})

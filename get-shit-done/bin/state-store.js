@@ -137,8 +137,11 @@ function enableWal(db) {
   }
 }
 
+const planningOf = new WeakMap()
+
 function openStore(cwd) {
   const db = new Database(resolveStorePath(cwd))
+  planningOf.set(db, path.join(cwd, '.planning'))
   try {
     db.pragma('busy_timeout = 5000')
     enableWal(db)
@@ -151,8 +154,57 @@ function openStore(cwd) {
   }
 }
 
-function tx(db, fn) {
-  return db.transaction(fn).immediate()
+const tableNames = (db) => db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all().map((r) => r.name)
+
+// One JSON row per line in primary-key order (rowid when the table has none), so equal rows give equal bytes.
+function dumpText(db, table) {
+  const pk = db.pragma(`table_info("${table}")`).filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => `"${c.name}"`)
+  const rows = db.prepare(`SELECT * FROM "${table}" ORDER BY ${pk.length > 0 ? pk.join(', ') : 'rowid'}`).all()
+  return rows.map((r) => `${JSON.stringify(r)}\n`).join('')
 }
 
-module.exports = { VIEW_MARKER, resolveStorePath, openStore, tx }
+function writeDump(db) {
+  const planning = planningOf.get(db)
+  if (!planning || !fs.existsSync(planning)) return
+  const dir = path.join(planning, 'state')
+  fs.mkdirSync(dir, { recursive: true })
+  tableNames(db).forEach((table) => {
+    const file = path.join(dir, `${table}.jsonl`)
+    const text = dumpText(db, table)
+    if (fs.existsSync(file) && fs.readFileSync(file, 'utf-8') === text) return
+    const tmp = `${file}.${process.pid}.tmp`
+    fs.writeFileSync(tmp, text)
+    fs.renameSync(tmp, file)
+  })
+}
+
+// Inserts every dump file in the caller's transaction; an unknown table, column or corrupt line refuses the whole restore.
+function restoreDump(db, dir) {
+  db.pragma('defer_foreign_keys = ON')
+  const known = new Set(tableNames(db))
+  fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).forEach((file) => {
+    const table = file.slice(0, -'.jsonl'.length)
+    if (!known.has(table)) throw fail('DUMP_UNKNOWN_TABLE', file)
+    const columns = new Set(db.pragma(`table_info("${table}")`).map((c) => c.name))
+    fs.readFileSync(path.join(dir, file), 'utf-8').split('\n').forEach((line, i) => {
+      if (line.trim() === '') return
+      let row
+      try { row = JSON.parse(line) } catch { throw fail('DUMP_CORRUPT', `${file}:${i + 1}`) }
+      const names = row && typeof row === 'object' && !Array.isArray(row) ? Object.keys(row) : []
+      if (names.length === 0 || !names.every((n) => columns.has(n))) throw fail('DUMP_CORRUPT', `${file}:${i + 1}`)
+      db.prepare(`INSERT INTO "${table}" (${names.map((n) => `"${n}"`).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`)
+        .run(...names.map((n) => row[n]))
+    })
+  })
+}
+
+function tx(db, fn) {
+  const outer = !db.inTransaction
+  return db.transaction(() => {
+    const result = fn()
+    if (outer) writeDump(db)
+    return result
+  }).immediate()
+}
+
+module.exports = { VIEW_MARKER, resolveStorePath, openStore, tx, tableNames, dumpText, restoreDump }
