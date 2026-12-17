@@ -108,3 +108,7 @@ The store port itself holds: every listed command writes through `withStateWrite
 
 _Verified: 2026-12-17T20:45:00Z_
 _Verifier: Claude (gsd-verifier)_
+
+## Gap closure
+
+Commit 104c71ef closed gaps 1-3 (prose, eval-harness DEFERRED check, dead STATE.md patcher). Gap 4 (`verify append-gap` status write) kept on purpose: `buildEvalCandidatesFromVerificationFile` (gsd-tools.js:5046) reads it; false 5b claim fixed. npm test 3409/3409 at 104c71ef. Status above is the first-pass verdict; the final review re-judges.
