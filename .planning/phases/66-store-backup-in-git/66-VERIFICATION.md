@@ -2,9 +2,20 @@
 phase: 66-store-backup-in-git
 verified: 2026-12-17T23:59:00Z
 re_verified: 2026-12-18T00:10:00Z
-status: passed
+status: gaps_found
 ui_qa_ran: false  # no UI files (CLI/store tooling only)
-open_critical_high: 0
+open_critical_high: 1
+final_review: 2026-12-18T00:40:00Z  # 66-REVIEW.md pass 1
+gaps:
+  - truth: "The dump in git works with the documented parallel-lane flow (dump files merge; conflicts resolved by state render)"
+    status: failed
+    failure_type: broken_chain
+    reason: "F-66-4 HIGH: every store write dirties .planning/state in the run-branch checkout, so execute-roadmap lane merge (git merge --no-ff wt/{N}) aborts with local changes would be overwritten, and git-status-clean fails at milestone end"
+    artifacts:
+      - path: "get-shit-done/workflows/execute-roadmap.md"
+        issue: "no commit of views and dump before the lane merge or the milestone checks"
+    missing:
+      - "commit views and dump (gsd-tools commit --files .planning/STATE.md) before each lane merge and before milestone checks; wiring test pins it"
 re_verification:
   previous_status: gaps_found
   gaps_closed:
@@ -17,7 +28,7 @@ re_verification:
 
 **Phase Goal:** The whole store is backed up in git: a sorted text dump that merges and fully restores the store, plus a consistent binary snapshot.
 **Verified:** 2026-12-17T23:59:00Z; re-verified 2026-12-18T00:10:00Z after fix commit 157fc841 (66-03)
-**Status:** passed
+**Status:** gaps_found (final review pass 1: F-66-4 HIGH open, see 66-REVIEW.md)
 **Re-verification:** Yes, after gap closure (only F-66-1..3 and the 66-03 diff checked)
 
 ## Re-verification (66-03)

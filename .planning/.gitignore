@@ -1,0 +1,4 @@
+!gsd-state.db
+!state/
+gsd-state.db.*.tmp
+state/*.tmp
