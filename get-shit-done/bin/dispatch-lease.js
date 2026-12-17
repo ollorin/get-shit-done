@@ -130,6 +130,11 @@ function begin({ db, cwd, phase, role, id, events, now = Date.now(), ttlMin = DE
   return { lease, auto_closed: r.closed.map(closeEvent) };
 }
 
+// Closes every open lease: a lease restored from a dump has no live owner and must not block `begin`.
+function closeOpen(db, reason, now) {
+  writeLeases(db, readLeases(db).map((l) => (l.end ? l : { ...l, end: new Date(now).toISOString(), closed: 'stale', reason })));
+}
+
 function end({ db, id, stale, reason, events, now = Date.now() }) {
   if (!id) return { error: 'dispatch end: --id <agent> (or --stale <agent>) required' };
   if (stale && !reason) return { error: 'dispatch end --stale: --reason "<text>" required' };
@@ -203,4 +208,4 @@ function windows(cwd, events, phase) {
 // Earliest lease begin (ms) of the phase, or null.
 const firstBegin = (cwd, phase) => { const b = load(cwd).filter((l) => l.phase === phaseKey(phase)).map((l) => ms(l.begin)).filter((t) => !Number.isNaN(t)); return b.length ? Math.min(...b) : null; };
 
-module.exports = { windows, unleasedSpawns, firstBegin, begin, end, reapDead, spend, load, closeEvent, DEFAULT_TTL_MIN, WINDOW_CLOSE, ownerOf, detectOwner, ownerGone, MAX_EXECUTORS };
+module.exports = { closeOpen, windows, unleasedSpawns, firstBegin, begin, end, reapDead, spend, load, closeEvent, DEFAULT_TTL_MIN, WINDOW_CLOSE, ownerOf, detectOwner, ownerGone, MAX_EXECUTORS };

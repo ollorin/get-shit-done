@@ -3,7 +3,7 @@
 // the milestone gate's UI run). Prints what runs and what does not, then the command; with nothing selected, no command.
 // Usage: node scripts/run-selected-specs.mjs <record> -- <ui command> [args...]
 //   record: the review record (scripts/lib/affected.mjs parseSelectionRecord); the spec paths are appended to the command.
-//   A record's scope line needs an active owner decision in .planning/DECISIONS.jsonl (at the git top level) naming the record.
+//   A record's scope line needs an active owner decision in .planning/DECISIONS.md (at the git top level) naming the record.
 //   With a budget in the selector config, a run above it needs "keep:" lines or an owner scope (lib/budget.mjs).
 //   <record>.selection.json is written beside the record once the selector has run (a usage, record, ledger, scope or
 //   selector error writes nothing and removes a record of an earlier run), refused by the budget or not: what the selector chose, why per changed path, hub and

@@ -37,10 +37,12 @@ const rows = (dir) => withDb(dir, load);
 const viewOf = (dir) => fs.readFileSync(path.join(dir, '.planning', 'DECISIONS.md'), 'utf8');
 
 describe('decisions survive a lost store', () => {
-  test('add, delete the db, migrate: the row is back from DECISIONS.jsonl', () => {
+  test('add, delete the db, migrate: the row is back from the dump; no DECISIONS.jsonl is written', () => {
     const dir = project();
     execFileSync('node', [TOOLS, 'state', 'migrate'], { cwd: dir });
     cliOk(dir, 'add', '--kind', 'decision', '--source', 'owner', '--prd', 'p', '--question', 'Q one?', '--answer', 'yes', '--global');
+    assert.strictEqual(fs.existsSync(path.join(dir, '.planning', 'DECISIONS.jsonl')), false);
+    assert.match(fs.readFileSync(path.join(dir, '.planning', 'state', 'decisions.jsonl'), 'utf8'), /Q one\?/);
     const db = store.resolveStorePath(dir);
     ['', '-wal', '-shm'].forEach((suffix) => fs.rmSync(db + suffix, { force: true }));
     execFileSync('node', [TOOLS, 'state', 'migrate'], { cwd: dir });
@@ -293,12 +295,13 @@ describe('ids come from the store inside the writing transaction', () => {
     assert.match(cliOk(dir, 'list'), /from worktree/);
   });
 
-  test('state migrate imports the legacy ledger once; an amend survives a second migrate; a corrupt line refuses everything', () => {
+  test('state migrate imports the legacy ledger once; an amend survives a second migrate; a corrupt legacy line refuses when no dump exists', () => {
     const dir = fixtureProject();
     cliOk(dir, 'amend', 'D-01', '--answer', 'amended');
     execFileSync('node', [TOOLS, 'state', 'migrate'], { cwd: dir });
     assert.strictEqual(rows(dir).find((r) => r.id === 'D-01').answer, 'amended');
-    fs.appendFileSync(path.join(dir, '.planning', 'DECISIONS.jsonl'), '{not json\n');
+    fs.rmSync(path.join(dir, '.planning', 'state'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.planning', 'DECISIONS.jsonl'), '{not json\n');
     const refused = spawnSync('node', [TOOLS, 'state', 'migrate'], { cwd: dir, encoding: 'utf8' });
     assert.strictEqual(refused.status, 1);
     assert.match(refused.stdout, /DECISIONS\.jsonl/);

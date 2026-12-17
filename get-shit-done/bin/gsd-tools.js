@@ -2990,6 +2990,12 @@ function cmdStateMigrate(cwd, raw) {
 function migrateState(cwd) {
   const decisions = require('./decisions.js');
   const planningDir = path.join(cwd, '.planning');
+  const dumpDir = path.join(planningDir, 'state');
+  const hasRows = (f) => fs.existsSync(path.join(dumpDir, f)) && fs.statSync(path.join(dumpDir, f)).size > 0;
+  if (fs.existsSync(dumpDir) && fs.readdirSync(dumpDir).some((f) => f.endsWith('.jsonl') && hasRows(f))) {
+    const restored = restoreFromDump(cwd, dumpDir);
+    if (!restored.proceed) return restored;
+  }
   const readOpt = (name) => {
     const p = path.join(planningDir, name);
     return fs.existsSync(p) ? fs.readFileSync(p, 'utf-8') : null;
@@ -3006,7 +3012,8 @@ function migrateState(cwd) {
   if (state && state.error) return refuse('.planning/STATE.md', state.error);
   const roadmap = roadmapText !== null ? parseRoadmapText(roadmapText) : null;
   if (roadmap && roadmap.error) return refuse('.planning/ROADMAP.md', roadmap.error);
-  const loaded = decisions.parseLedger(readOpt('DECISIONS.jsonl') ?? '');
+  const legacyLedger = hasRows('decisions.jsonl') ? null : readOpt('DECISIONS.jsonl');
+  const loaded = decisions.parseLedger(legacyLedger ?? '');
   if (loaded.errors.length > 0) return refuse('.planning/DECISIONS.jsonl', loaded.errors[0]);
   const badKind = loaded.records.find((r) => !DECISION_KINDS.includes(r.kind));
   if (badKind) return refuse('.planning/DECISIONS.jsonl', `record ${badKind.id}: unknown kind`);
@@ -3035,7 +3042,7 @@ function migrateState(cwd) {
   });
   const activeLast = [...milestones.filter((m) => m.status !== 'active'), ...milestones.filter((m) => m.status === 'active')];
 
-  return runStore(cwd, (db, store) => {
+  const answer = runStore(cwd, (db, store) => {
     store.tx(db, () => {
       const putKv = db.prepare(`INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
       if (state) {
@@ -3066,17 +3073,41 @@ function migrateState(cwd) {
       if (firstImport) legacyEvents.forEach((e) => insertEvent(db, e));
       loaded.records.forEach((r) => decisions.put(db, r, { replace: false }));
     });
-    const counts = db.prepare(`SELECT
-      (SELECT COUNT(*) FROM milestones) AS milestones,
-      (SELECT COUNT(*) FROM phases) AS phases,
-      (SELECT COUNT(*) FROM plans) AS plans,
-      (SELECT COUNT(*) FROM decisions) AS decisions,
-      (SELECT COUNT(*) FROM kv WHERE key LIKE 'field:%') AS fields,
-      (SELECT COUNT(*) FROM state_items) AS items,
-      (SELECT COUNT(*) FROM run_events) AS events,
-      (SELECT COUNT(*) FROM kv WHERE key LIKE 'waivers:%') AS waivers,
-      (SELECT COUNT(*) FROM kv WHERE key LIKE 'verdict:%' OR key LIKE 'plan-outcome:%') AS outcomes`).get();
-    return { out: { migrated: true, counts } };
+    return { out: { migrated: true, counts: countsOf(db) } };
+  });
+  if (!answer.exitCode && loaded.records.length > 0) fs.rmSync(path.join(planningDir, 'DECISIONS.jsonl'), { force: true });
+  return answer;
+}
+
+const countsOf = (db) => db.prepare(`SELECT
+  (SELECT COUNT(*) FROM milestones) AS milestones,
+  (SELECT COUNT(*) FROM phases) AS phases,
+  (SELECT COUNT(*) FROM plans) AS plans,
+  (SELECT COUNT(*) FROM decisions) AS decisions,
+  (SELECT COUNT(*) FROM kv WHERE key LIKE 'field:%') AS fields,
+  (SELECT COUNT(*) FROM state_items) AS items,
+  (SELECT COUNT(*) FROM run_events) AS events,
+  (SELECT COUNT(*) FROM kv WHERE key LIKE 'waivers:%') AS waivers,
+  (SELECT COUNT(*) FROM kv WHERE key LIKE 'verdict:%' OR key LIKE 'plan-outcome:%') AS outcomes`).get();
+
+// An empty store takes the dump as it is (dead owners cleared so nothing restored blocks a new dispatch or worktree);
+// a store with rows and no STATE view refuses when the dump holds one (a project's backup, not a dispatch-only dump); otherwise `{ proceed: true }` and the markdown import runs.
+function restoreFromDump(cwd, dumpDir) {
+  return runStore(cwd, (db, store) => {
+    const empty = store.tableNames(db).every((t) => db.prepare(`SELECT 1 FROM "${t}" LIMIT 1`).get() === undefined);
+    if (!empty) {
+      const kvDump = path.join(dumpDir, 'kv.jsonl');
+      const dumpHasView = fs.existsSync(kvDump) && fs.readFileSync(kvDump, 'utf-8').includes('"key":"view:STATE.md"');
+      return stateTemplate(db) === null && dumpHasView
+        ? refusal(`store: has rows but no STATE view while .planning/state holds a dump; move ${store.resolveStorePath(cwd)} aside and rerun gsd-tools state migrate`)
+        : { proceed: true };
+    }
+    return store.tx(db, () => {
+      store.restoreDump(db, dumpDir);
+      db.prepare('UPDATE worktrees SET owner_pid = NULL, owner_start = NULL').run();
+      dispatchLease.closeOpen(db, 'store restored from dump', Date.now());
+      return { out: { migrated: true, restored: true, counts: countsOf(db) } };
+    });
   });
 }
 

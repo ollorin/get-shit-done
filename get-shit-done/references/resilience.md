@@ -133,4 +133,4 @@ Both layers log distinct `execution-log event --type` values so a post-mortem ca
 
 ## Lost store
 
-A lost or fresh-clone store is rebuilt by `gsd-tools state migrate` from the committed STATE.md, ROADMAP.md and DECISIONS.jsonl. Waiver, checkpoint, lease and event rows are not in any committed view and are not rebuilt; gates that read them fail closed until `deferred add` / `phase checkpoint` is re-run.
+A lost or fresh-clone store is rebuilt by `gsd-tools state migrate`: on an empty store it restores every table from the text dump `.planning/state/*.jsonl` (waivers, checkpoints and events included; open leases are closed and worktree owners cleared, so nothing restored blocks a new dispatch or worktree). A corrupt or foreign-key-torn dump refuses and imports nothing. With no dump it imports the committed STATE.md, ROADMAP.md and a legacy DECISIONS.jsonl, and rows outside those views are not rebuilt (gates that read them fail closed until `deferred add` / `phase checkpoint` is re-run). A merge conflict in a dump file is resolved with `gsd-tools state render`.

@@ -235,3 +235,117 @@ test('DECISIONS.md is generated, marked, and holds each decision id', () => {
   assert.equal(text.split('\n')[0], MARKER)
   for (const r of DECISION_LINES) assert.ok(text.includes(`| ${r.id} |`), `missing ${r.id}`)
 })
+
+const gsd = (dir, ...args) => spawnSync(process.execPath, [TOOLS, ...args], { cwd: dir, encoding: 'utf-8' })
+const stateDir = (dir) => path.join(dir, '.planning', 'state')
+const dumpFiles = (dir) => Object.fromEntries(fs.readdirSync(stateDir(dir)).map((f) => [f, fs.readFileSync(path.join(stateDir(dir), f), 'utf-8')]))
+const deleteStore = (dir) => ['', '-wal', '-shm'].forEach((s) => fs.rmSync(store.resolveStorePath(dir) + s, { force: true }))
+const rowCounts = (dir) => {
+  const db = store.openStore(dir)
+  try { return store.tableNames(db).map((t) => db.prepare(`SELECT COUNT(*) AS n FROM "${t}"`).get().n) } finally { db.close() }
+}
+
+// A migrated fixture with a ledger row, waiver, closed lease, run event and an ownerless worktree row.
+function richProject(name) {
+  const dir = writeFixture(makeRepo(name))
+  assert.equal(migrate(dir).status, 0)
+  const db = store.openStore(dir)
+  store.tx(db, () => {
+    db.prepare("INSERT INTO kv (key, value) VALUES ('waivers:07', '[]')").run()
+    db.prepare("INSERT INTO kv (key, value) VALUES ('leases', ?)").run(JSON.stringify([{ id: 'c1', role: 'research', phase: '07', begin: '2026-12-01T00:00:00.000Z', end: '2026-12-01T01:00:00.000Z', closed: 'end' }]))
+    db.prepare("INSERT INTO run_events (event_type, data) VALUES ('probe', '{}')").run()
+    db.prepare("INSERT INTO worktrees (path, branch, base, phase_id) VALUES ('/x/wt', 'wt/7', 'main', '07')").run()
+  })
+  db.close()
+  return dir
+}
+
+test('delete the store: migrate restores every table from the dump, byte for byte, and a second migrate changes nothing', () => {
+  const dir = richProject('restore')
+  const before = dumpFiles(dir)
+  assert.ok(before['run_events.jsonl'].includes('probe'))
+  deleteStore(dir)
+  const restored = migrate(dir)
+  assert.equal(restored.status, 0, restored.stderr)
+  assert.equal(restored.json.restored, true)
+  assert.deepEqual(dumpFiles(dir), before)
+  const again = migrate(dir)
+  assert.equal(again.status, 0)
+  assert.equal(again.json.restored, undefined)
+})
+
+test('restore closes an open lease and clears a dead worktree owner, so dispatch begin and worktree add are not blocked', () => {
+  const dir = richProject('neutral')
+  assert.equal(gsd(dir, 'dispatch', 'begin', '--phase', '7', '--role', 'executor', '--id', 'e1').status, 0)
+  const db = store.openStore(dir)
+  store.tx(db, () => db.prepare("UPDATE worktrees SET owner_pid = 2147483646, owner_start = 'gone'").run())
+  db.close()
+  deleteStore(dir)
+  assert.equal(migrate(dir).status, 0)
+  const check = store.openStore(dir)
+  const lease = JSON.parse(check.prepare("SELECT value FROM kv WHERE key = 'leases'").get().value).find((l) => l.id === 'e1')
+  assert.equal(lease.closed, 'stale')
+  assert.equal(lease.reason, 'store restored from dump')
+  assert.equal(check.prepare('SELECT owner_pid FROM worktrees').get().owner_pid, null)
+  check.close()
+  const begin = gsd(dir, 'dispatch', 'begin', '--phase', '7', '--role', 'executor', '--id', 'e2')
+  assert.equal(begin.status, 0, begin.stdout)
+  const add = gsd(dir, 'worktree', 'add', '--phase', '8')
+  assert.equal(add.status, 0, add.stdout + add.stderr)
+})
+
+test('a corrupt or foreign-key-torn dump refuses the whole restore and every table stays empty', () => {
+  const dir = richProject('torn')
+  const clean = dumpFiles(dir)
+  const restoreWith = (file, text) => {
+    deleteStore(dir)
+    fs.writeFileSync(path.join(stateDir(dir), file), text)
+    return migrate(dir)
+  }
+  const corrupt = restoreWith('kv.jsonl', `${clean['kv.jsonl']}{not json\n`)
+  assert.equal(corrupt.status, 1)
+  assert.match(corrupt.json.error, /kv\.jsonl:\d+/)
+  assert.ok(rowCounts(dir).every((n) => n === 0))
+
+  const tornRow = { ...JSON.parse(clean['plans.jsonl'].split('\n')[0]), phase_id: '99' }
+  const torn = restoreWith('plans.jsonl', `${JSON.stringify(tornRow)}\n`)
+  assert.equal(torn.status, 1)
+  assert.ok(rowCounts(dir).every((n) => n === 0))
+
+  fs.writeFileSync(path.join(stateDir(dir), 'plans.jsonl'), clean['plans.jsonl'])
+  fs.writeFileSync(path.join(stateDir(dir), 'kv.jsonl'), clean['kv.jsonl'])
+  assert.equal(migrate(dir).status, 0)
+  assert.deepEqual(dumpFiles(dir), clean)
+})
+
+test('a legacy DECISIONS.jsonl is imported once when no dump exists, then deleted; a later one is ignored', () => {
+  const dir = writeFixture(makeRepo('legacy'))
+  const first = migrate(dir)
+  assert.equal(first.json.counts.decisions, 2)
+  assert.equal(fs.existsSync(path.join(dir, '.planning', 'DECISIONS.jsonl')), false)
+  assert.equal(dumpFiles(dir)['decisions.jsonl'].trimEnd().split('\n').length, 2)
+  const third = { ...DECISION_LINES[0], id: 'D-3' }
+  fs.writeFileSync(path.join(dir, '.planning', 'DECISIONS.jsonl'), `${JSON.stringify(third)}\n`)
+  assert.equal(migrate(dir).json.counts.decisions, 2)
+})
+
+test('a store with rows but no STATE view refuses to merge with a migrated project dump; a dump without a view imports normally', () => {
+  const dir = writeFixture(makeRepo('rows-no-view'))
+  assert.equal(migrate(dir).status, 0)
+  const saved = dumpFiles(dir)
+  deleteStore(dir)
+  const db = store.openStore(dir)
+  store.tx(db, () => db.prepare("INSERT INTO run_events (event_type, data) VALUES ('probe', '{}')").run())
+  db.close()
+  Object.entries(saved).forEach(([f, text]) => fs.writeFileSync(path.join(stateDir(dir), f), text))
+  const refused = migrate(dir)
+  assert.equal(refused.status, 1)
+  assert.match(refused.json.error, /move .* aside/)
+  assert.equal(rowCounts(dir).reduce((a, n) => a + n, 0), 1)
+
+  const control = writeFixture(makeRepo('rows-no-view-control'))
+  const cdb = store.openStore(control)
+  store.tx(cdb, () => cdb.prepare("INSERT INTO run_events (event_type, data) VALUES ('probe', '{}')").run())
+  cdb.close()
+  assert.equal(migrate(control).status, 0)
+})
