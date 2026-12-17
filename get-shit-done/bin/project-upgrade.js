@@ -15,10 +15,12 @@ const { migrateConfig, neededMigrationIds } = require('./profile-migrations.js')
 const { dirtyLines, commitPaths, untrackedUnder, isRepo, onBranch, forkSha } = require('./project-upgrade-git.js');
 const { appendRun, readRuns, RECORD_ID_RE } = require('./project-upgrade-log.js');
 const { parseJsonc } = require('./jsonc.js');
+const { VIEW_MARKER } = require('./state-store.js');
 
 const COMMIT_MESSAGE = 'chore(gsd): upgrade framework files';
 const FORK_ROOT = path.join(__dirname, '..', '..');
 const LOCAL_SETTINGS = '.claude/settings.local.json';
+const VIEWS = Object.freeze(['STATE.md', 'ROADMAP.md', 'DECISIONS.md'].map((f) => `.planning/${f}`));
 const WRITE_ACTIONS = new Set(['create', 'overwrite', 'merge', 'update', 'delete']);
 // Script basenames whose hook entries settings.local.json loses because a framework hook replaces them.
 // subagent-stop-record.ts is the basename the neighbour's install-subagent-stop-hook.sh itself matches (jq contains());
@@ -139,7 +141,9 @@ function planProject({ name, root }, ctx) {
     ...(plan.ops.settingsText === null ? [] : [SETTINGS]),
     ...(migrations.changed ? [MANIFEST] : []),
   ])];
-  const dirty = dirtyLines(root, paths);
+  // A hand-written view the adopt would overwrite is checked; a marked one is generated output of an earlier run.
+  const handWritten = VIEWS.filter((v) => fs.existsSync(path.join(root, v)) && !fs.readFileSync(path.join(root, v), 'utf8').startsWith(VIEW_MARKER));
+  const dirty = dirtyLines(root, [...paths, ...handWritten]);
   if (dirty.length > 0) return { problems: [problem(name, `uncommitted changes in files the upgrade writes: ${dirty.join(', ')}`)] };
   return { problems: [], plan, paths, engineRuns, migrations: migrations.list, configText: configChanged ? asText(nextConfig) : null, localText: localChanged ? asText(nextLocal) : null };
 }
@@ -147,7 +151,7 @@ function planProject({ name, root }, ctx) {
 function applyProject({ name, root }, planned, ctx) {
   const adopted = require('./gsd-tools.js').adoptState(root);
   if (adopted.exitCode) return { error: problem(name, `state migrate refused: ${adopted.out.error}; nothing committed`) };
-  const paths = [...new Set([...planned.paths, ...adopted.out.rendered])];
+  const paths = [...new Set([...planned.paths, ...VIEWS])];
   const configFile = path.join(root, CONFIG);
   const before = fs.readFileSync(configFile);
   const created = untrackedUnder(root, paths);

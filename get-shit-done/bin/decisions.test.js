@@ -36,6 +36,18 @@ function withDb(dir, fn) {
 const rows = (dir) => withDb(dir, load);
 const viewOf = (dir) => fs.readFileSync(path.join(dir, '.planning', 'DECISIONS.md'), 'utf8');
 
+describe('decisions survive a lost store', () => {
+  test('add, delete the db, migrate: the row is back from DECISIONS.jsonl', () => {
+    const dir = project();
+    execFileSync('node', [TOOLS, 'state', 'migrate'], { cwd: dir });
+    cliOk(dir, 'add', '--kind', 'decision', '--source', 'owner', '--prd', 'p', '--question', 'Q one?', '--answer', 'yes', '--global');
+    const db = store.resolveStorePath(dir);
+    ['', '-wal', '-shm'].forEach((suffix) => fs.rmSync(db + suffix, { force: true }));
+    execFileSync('node', [TOOLS, 'state', 'migrate'], { cwd: dir });
+    assert.deepStrictEqual(rows(dir).map((r) => r.question), ['Q one?']);
+  });
+});
+
 describe('decisions ledger format', () => {
   test('the fixture ledger validates, including --mapped', () => {
     const { records, errors } = parseLedger(read('DECISIONS.jsonl'));

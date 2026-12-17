@@ -2,7 +2,7 @@
 'use strict';
 // Decision ledger + non-blocking owner question queue. Contract: references/decisions-protocol.md.
 // The ledger is the store's decisions table (one JSON record per id in `data`); .planning/DECISIONS.md is its generated view.
-// DECISIONS.jsonl is read only by `state migrate` (parseLedger). No LLM.
+// DECISIONS.jsonl is written with the view and read only by `state migrate` (parseLedger). No LLM.
 
 const fs = require('fs');
 const path = require('path');
@@ -245,11 +245,12 @@ function parseArgs(argv) {
 
 const list = (v) => (typeof v === 'string' && v !== '' ? v.split(',').map((s) => s.trim()).filter(Boolean) : []);
 
-// DECISIONS.md as the store renders it now: marker first, rows by numeric id.
+// DECISIONS.md as the store renders it now: marker first, rows by numeric id. DECISIONS.jsonl carries the full records so a lost store rebuilds through `state migrate`.
 function writeView(db, cwd, out = path.join(cwd, '.planning', 'DECISIONS.md')) {
   const records = load(db).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, `${store.VIEW_MARKER}\n${render(records, ownerTitle(cwd))}`);
+  fs.writeFileSync(path.join(path.dirname(out), 'DECISIONS.jsonl'), records.map((r) => `${JSON.stringify(r)}\n`).join(''));
   return out;
 }
 

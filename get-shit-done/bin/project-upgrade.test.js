@@ -141,6 +141,22 @@ describe('project upgrade', () => {
     assert.deepStrictEqual([head(a.root), snapshot(a.root)], after);
   });
 
+  test('a rerun after a failure past the adopt still commits the generated views; an uncommitted hand edit of a view refuses first', () => {
+    const fx = fixture();
+    const [a] = fx.roots;
+    const state = '# Project State\n\n## Current Position\n\nPhase: 07 of 07 (Alpha)\nStatus: executing\n';
+    writeAt(a.root, '.planning/STATE.md', state);
+    writeAt(a.root, '.planning/ROADMAP.md', '# Roadmap\n\n## v1.0 Fixture\n\n- [ ] Phase 07: Alpha\n\n### Phase 07: Alpha\n\n**Goal:** first\n**Depends on:** None\n');
+    git(a.root, 'add', '-A'); git(a.root, 'commit', '-q', '-m', 'planning');
+    writeAt(a.root, '.planning/STATE.md', `${state}\nmine\n`);
+    assert.match(run(fx).lines.join('\n'), /alpha: uncommitted changes.*STATE\.md/);
+    writeAt(a.root, '.planning/STATE.md', state);
+    assert.strictEqual(require('./gsd-tools.js').adoptState(a.root).exitCode, undefined);
+    assert.match(git(a.root, 'status', '--porcelain'), /STATE\.md/);
+    assert.strictEqual(run(fx).exitCode, 0);
+    assert.match(git(a.root, 'show', '--name-only', '--format=', 'HEAD'), /\.planning\/STATE\.md/);
+  });
+
   test('corrupt settings.local.json in one project refuses before any write', () => {
     const fx = fixture();
     writeAt(fx.roots[1].root, '.claude/settings.local.json', '{ not json');

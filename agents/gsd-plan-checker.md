@@ -510,7 +510,7 @@ A file under the ~500 LOC ceiling can still be a god-module, which the style gat
 
 **Check 12-S1 — non-markdown files in the phase directory:**
 
-List the phase directory. Run-state files (`CHECKPOINT.json`, `TASK-CHECKPOINT.json`, written by `gsd-tools phase checkpoint`) are never a finding of any dimension. Any other file that is not markdown (`.md`) and not a known planning artifact is a **BLOCKING FAIL** — planners and checkers write PLAN.md, RESEARCH.md, and CONTEXT.md, nothing else. A `.sh`/`.ts`/`.py`/`.js` sitting in a phase directory is executable code that no plan task asked for.
+List the phase directory. Run-state files (`CHECKPOINT.json`, `TASK-CHECKPOINT.json`, legacy files from before the store) are never a finding of any dimension. Any other file that is not markdown (`.md`) and not a known planning artifact is a **BLOCKING FAIL** — planners and checkers write PLAN.md, RESEARCH.md, and CONTEXT.md, nothing else. A `.sh`/`.ts`/`.py`/`.js` sitting in a phase directory is executable code that no plan task asked for.
 
 ```yaml
 issue:

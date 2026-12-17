@@ -302,7 +302,7 @@ None critical. All decisions below are assumed defaults (unattended run).
 - **A-01** The store is one SQLite file under the git common directory, shared by all worktrees, never committed. (costly)
 - **A-02** STATE.md, ROADMAP.md and DECISIONS.md become one-way generated views, committed by the coordinator at plan, phase and milestone end. Nothing is imported back except by the one-time migration. (costly)
 - **A-03** Status-like data moves to the store; authored documents stay markdown. (costly)
-- **A-04** Recovery from a lost store is a re-run of the migration on the committed views; no backup system. (cheap)
+- **A-04** Recovery from a lost store is a re-run of the migration on the committed views; no backup system. State, roadmap, plans and decisions come back (decisions from `.planning/DECISIONS.jsonl`); waiver, checkpoint, lease and event rows are not rebuilt and fail closed: re-run `deferred add` / `phase checkpoint`. (cheap)
 - **A-05** Defaults: 2 phases and 2 plans in flight, finish-first, no new worktree while an orphan exists. All are config keys. (cheap)
 - **A-06** Hard cut-over: no dual-write period; markdown-patching paths are deleted. (costly)
 - **A-07** Acceptance runs on a copy of the casino-mall `.planning` tree plus a synthetic project. (cheap)

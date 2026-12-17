@@ -477,8 +477,7 @@ describe('selector CLIs on a temp git repo', () => {
   test('run-selected-specs honours a scope only on an active owner decision in the ledger and prints what it drops', () => {
     const dir = repo();
     const rows = [{ id: 'D-1', kind: 'decision', source: 'owner-chat', status: 'active', answer: '.git/rec.txt and .git/rec2.txt' }, { id: 'D-2', kind: 'decision', source: 'owner-chat', status: 'superseded', answer: '.git/rec.txt and .git/rec2.txt' }, { id: 'D-3', kind: 'decision', source: 'Chief 2026-12-01', status: 'active', answer: '.git/rec3.txt' }];
-    write(dir, '.planning/DECISIONS.md', ['## Binding decisions', '', '| id | phases | question | answer | source | status |', '|---|---|---|---|---|---|',
-      ...rows.map((r) => `| ${r.id} | 1 | q | ${r.answer} | ${r.source} | ${r.status} |`), '', '## Assumptions', ''].join('\n'));
+    write(dir, '.planning/DECISIONS.md', require('./decisions.js').render(rows.map((r) => ({ ...r, phases: ['1'], question: 'q' }))));
     write(dir, '.planning/config.json', JSON.stringify({ project: { owner_title: 'Chief' }, stack: { affected: { specs: SPECS, tests: TESTS } } }));
     gitIn(dir, 'add', '-A');
     gitIn(dir, 'commit', '-q', '-m', 'ledger');

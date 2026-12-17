@@ -130,3 +130,7 @@ The key is read via `loadConfig()` in `gsd-tools.js` with the same "top-level ke
 | Wait/respawn pattern | Sleep-loop capped at 6h, always local to the roadmap orchestrator | Same sleep-loop pattern, but bubbles up to the coordinator's own caller if the wait is >= 30 minutes (a phase coordinator has less budget to spend sleeping than the top-level roadmap orchestrator) |
 
 Both layers log distinct `execution-log event --type` values so a post-mortem can tell which layer intervened: coordinator-level events are `coordinator_death_detected` / `auto_resume_spawned` / `death_reset_time_implausible` (unchanged, existing); executor-level events are `executor_clean_interruption` / `executor_death_detected` / `usage_pause_triggered`.
+
+## Lost store
+
+A lost or fresh-clone store is rebuilt by `gsd-tools state migrate` from the committed STATE.md, ROADMAP.md and DECISIONS.jsonl. Waiver, checkpoint, lease and event rows are not in any committed view and are not rebuilt; gates that read them fail closed until `deferred add` / `phase checkpoint` is re-run.

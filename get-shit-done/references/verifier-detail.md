@@ -502,7 +502,7 @@ gaps:
 | `broken_chain` | A multi-step causal chain has a gap — frontend calls route that doesn't exist, mutation has no persistence, step 1 runs but step 2 is absent |
 | `regression` | A truth that previously passed now fails — confirmed by re-verification mode or test that was previously green |
 | `missing_test` | Implementation exists and functions correctly but has no automated test coverage |
-| `contract_mismatch` | A cross-phase integration boundary produced by one phase disagrees with what a dependent phase consumes (API shape, schema, component props) -- appended with `verify append-gap`, NOT by the verifier itself |
+| `contract_mismatch` | A cross-phase integration boundary produced by one phase disagrees with what a dependent phase consumes (API shape, schema, component props) -- NOT assigned by the verifier itself |
 
 **Assign failure_type inline:** When writing each gap entry, determine which type best describes the root cause. A gap may have only one failure_type. When in doubt, choose the most specific type (e.g. prefer `semantic_stub` over `stub` when the artifact exists but behaves inertly).
 
