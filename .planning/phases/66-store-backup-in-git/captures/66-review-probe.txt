@@ -1,0 +1,187 @@
+# 66 final review probes, HEAD 2f6d3466, 2026-12-17T22:51:48Z; scripts in /tmp/66rev/scripts (copied below)
+$ node /tmp/66rev/scripts/roundtrip.js /Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin
+migrate rc 0 {
+  "migrated": true,
+  "restored": true,
+  "counts": {
+    "milestones": 1,
+    "phases": 1,
+    "plans": 1,
+    "decisions": 1,
+    "fields": 0,
+    "items": 1,
+    "events": 1,
+    "waivers": 1,
+    "outcomes": 0
+  }
+}
+tables differing: kv,worktrees
+kv 
+ BEFORE {"key":"leases","value":"[{\"id\":\"a1\",\"phase\":\"1\",\"role\":\"executor\",\"begin\":\"2026-12-17T00:00:00.000Z\"},{\"id\":\"a0\",\"phase\":\"1\",\"role\":\"x\",\"begin\":\"2026-12-16T00:00:00.000Z\",\"end\":\"2026-12-16T01:00:00.000Z\"}]"}
+{"key":"view:STATE.md","value":"# State"}
+{"key":"waivers:1","value":"[{\"step\":\"test\"}]"} 
+ AFTER  {"key":"leases","value":"[{\"id\":\"a1\",\"phase\":\"1\",\"role\":\"executor\",\"begin\":\"2026-12-17T00:00:00.000Z\",\"end\":\"2026-12-17T22:51:48.748Z\",\"closed\":\"stale\",\"reason\":\"store restored from dump\"},{\"id\":\"a0\",\"phase\":\"1\",\"role\":\"x\",\"begin\":\"2026-12-16T00:00:00.000Z\",\"end\":\"2026-12-16T01:00:00.000Z\"}]"}
+{"key":"view:STATE.md","value":"# State"}
+{"key":"waivers:1","value":"[{\"step\":\"test\"}]"}
+worktrees 
+ BEFORE {"path":"/x","branch":"wt/1","base":"abc","phase_id":"1","plan_id":null,"owner_pid":123,"owner_start":"t","lease_id":null,"created_at":"2026-12-17 22:51:48"} 
+ AFTER  {"path":"/x","branch":"wt/1","base":"abc","phase_id":"1","plan_id":null,"owner_pid":null,"owner_start":null,"lease_id":null,"created_at":"2026-12-17 22:51:48"}
+dump files == after: true
+gitattributes: "gsd-state.db binary\nstate/*.jsonl text eol=lf\n" gitignore: "!gsd-state.db\n!state/\ngsd-state.db.*.tmp\nstate/*.tmp\n"
+exit=0
+
+$ bash /tmp/66rev/scripts/merge.sh /Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/gsd-tools.js
+migrate rc=0
+== same clone, worktree lane (shared store) ==
+merge rc=1 conflicted: .planning/STATE.md .planning/state/run_events.jsonl .planning/state/state_items.jsonl 
+render rc=0
+markers left:        0 items: {"id":1,"list":"blockers","text":"from-lane"} {"id":2,"list":"blockers","text":"from-main"} 
+== separate clone ==
+clone migrate rc=0 (restored from dump)
+pull rc=1 conflicted: .planning/STATE.md .planning/state/run_events.jsonl .planning/state/state_items.jsonl 
+after render in a: {"id":1,"list":"blockers","text":"from-lane"} {"id":2,"list":"blockers","text":"from-main"} {"id":3,"list":"blockers","text":"from-a2"} 
+.planning/STATE.md:0
+.planning/state/state_items.jsonl:0
+exit=1
+
+$ bash /tmp/66rev/scripts/dirty-merge.sh /Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/gsd-tools.js
+dispatch rc=0
+main dirty before merge:  M .planning/state/kv.jsonl  M .planning/state/run_events.jsonl  M .planning/state/state_items.jsonl 
+error: Your local changes to the following files would be overwritten by merge:
+	.planning/state/run_events.jsonl
+	.planning/state/state_items.jsonl
+Please commit your changes or stash them before you merge.
+Aborting
+merge rc=141
+exit=0
+
+$ node /tmp/66rev/scripts/cost.js /Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/state-store.js 5000
+seed ms 82
+dump bytes 4707875 decisions.jsonl:2869893 kv.jsonl:264919 milestones.jsonl:123 phases.jsonl:31244 plans.jsonl:153910 run_events.jsonl:1387786 state_items.jsonl:0 worktrees.jsonl:0
+tx insert one event ms median 16.8 max 19.6
+tx no-change ms median 15.9
+raw tx (no dump) ms median 0.0
+root /tmp/66rev/cost-WyRu4o
+exit=0
+
+$ node /tmp/66rev/scripts/cost.js /Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/state-store.js 100000
+seed ms 710
+dump bytes 31297879 decisions.jsonl:2869893 kv.jsonl:264919 milestones.jsonl:123 phases.jsonl:31244 plans.jsonl:153910 run_events.jsonl:27977790 state_items.jsonl:0 worktrees.jsonl:0
+tx insert one event ms median 241.3 max 293.0
+tx no-change ms median 226.8
+raw tx (no dump) ms median 0.0
+root /tmp/66rev/cost-yQQJao
+exit=0
+
+$ (copy of /Users/ollorin/get-shit-done/.git/gsd-state.db, user_version 2, pre-63 schema) gsd-tools state migrate
+{
+  "error": ".planning/STATE.md: no \"## \" heading",
+  "hint": "fix the file, then rerun gsd-tools state migrate"
+}exit=1
+----- /tmp/66rev/scripts/roundtrip.js
+const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process')
+const bin = process.argv[2], store = require(path.join(bin, 'state-store.js'))
+const root = fs.mkdtempSync('/tmp/66rev/rt-')
+execFileSync('git', ['init', '-q', root]); fs.mkdirSync(path.join(root, '.planning'))
+let db = store.openStore(root)
+store.tx(db, () => {
+  db.prepare(`INSERT INTO milestones (id,name,version,status) VALUES (1,'m','v1','active')`).run()
+  db.prepare(`INSERT INTO phases (id,milestone_id,name,goal,status,depends_on) VALUES ('1',1,'p "q" ünï','g\nline','completed','["0"]')`).run()
+  db.prepare(`INSERT INTO plans (id,phase_id,name,objective,status,wave) VALUES ('1-01','1','pl','o','completed',2)`).run()
+  db.prepare(`INSERT INTO decisions (id,kind,source,question,answer,reversibility,phase_id,data) VALUES ('D-1','decision','s','q','a','cheap','1','{"k":1}')`).run()
+  db.prepare(`INSERT INTO run_events (event_type,phase_id,plan_id,data) VALUES ('ev','1','1-01','{"x":1.5}')`).run()
+  db.prepare(`INSERT INTO state_items (list,text) VALUES ('blockers','b1')`).run()
+  db.prepare(`INSERT INTO kv (key,value) VALUES ('view:STATE.md','# State'),('waivers:1','[{"step":"test"}]'),('leases',?)`).run(JSON.stringify([{ id: 'a1', phase: '1', role: 'executor', begin: '2026-12-17T00:00:00.000Z' }, { id: 'a0', phase: '1', role: 'x', begin: '2026-12-16T00:00:00.000Z', end: '2026-12-16T01:00:00.000Z' }]))
+  db.prepare(`INSERT INTO worktrees (path,branch,base,phase_id,owner_pid,owner_start) VALUES ('/x','wt/1','abc','1',123,'t')`).run()
+})
+const snap = () => Object.fromEntries(store.tableNames(db).map((t) => [t, store.dumpText(db, t)]))
+const before = snap(); db.close()
+const dbPath = store.resolveStorePath(root)
+;['', '-wal', '-shm'].forEach((s) => fs.rmSync(dbPath + s, { force: true }))
+let rc = 0, out
+try { out = execFileSync('node', [path.join(bin, 'gsd-tools.js'), 'state', 'migrate'], { cwd: root, encoding: 'utf-8' }) } catch (e) { rc = e.status; out = e.stdout + e.stderr }
+console.log('migrate rc', rc, out.trim().slice(0, 300))
+db = store.openStore(root)
+const after = snap()
+const diffs = Object.keys(before).filter((t) => before[t] !== after[t])
+console.log('tables differing:', diffs.join(','))
+diffs.forEach((t) => console.log(t, '\n BEFORE', before[t].trim(), '\n AFTER ', after[t].trim()))
+const files = fs.readdirSync(path.join(root, '.planning/state')).filter((f) => f.endsWith('.jsonl'))
+console.log('dump files == after:', files.every((f) => fs.readFileSync(path.join(root, '.planning/state', f), 'utf-8') === after[f.slice(0, -6)]))
+console.log('gitattributes:', JSON.stringify(fs.readFileSync(path.join(root, '.planning/.gitattributes'), 'utf-8')), 'gitignore:', JSON.stringify(fs.readFileSync(path.join(root, '.planning/.gitignore'), 'utf-8')))
+----- /tmp/66rev/scripts/merge.sh
+set -u
+T=$1; R=$(mktemp -d /tmp/66rev/merge-XXXX); cd $R
+g() { git -c user.email=t@t -c user.name=t "$@"; }
+mkdir a && cd a && git init -q && g commit -q --allow-empty -m init && mkdir .planning
+printf '# Project State\n\n## Current Position\n\nPhase: 01 of 02 (A)\nPlan: 1 of 1\nStatus: Ready\nLast activity: x\nProgress: 0%%\n\n## Blockers\n\nNone\n' > .planning/STATE.md
+node $T state migrate >/dev/null; echo "migrate rc=$?"
+g add -A && g commit -qm base
+echo "== same clone, worktree lane (shared store) =="
+g worktree add -q -b wt1 ../lane >/dev/null 2>&1
+(cd ../lane && node $T state add-blocker --text from-lane >/dev/null && g add -A && g commit -qm lane)
+node $T state add-blocker --text from-main >/dev/null && g add -A && g commit -qm main
+g merge -q --no-ff wt1 -m m >/dev/null 2>&1; echo "merge rc=$? conflicted: $(git diff --name-only --diff-filter=U | tr '\n' ' ')"
+node $T state render >/dev/null; echo "render rc=$?"; g add -A; g commit -q --no-edit; echo "markers left: $(git grep -c '<<<<<<<' -- .planning | wc -l) items: $(cat .planning/state/state_items.jsonl | tr '\n' ' ')"
+echo "== separate clone =="
+cd $R && git clone -q a b && cd b
+node $T state migrate >/dev/null; echo "clone migrate rc=$? (restored from dump)"
+node $T state add-blocker --text from-clone >/dev/null && g add -A && g commit -qm clone
+cd ../a && node $T state add-blocker --text from-a2 >/dev/null && g add -A && g commit -qm a2
+g pull -q --no-rebase ../b HEAD >/dev/null 2>&1; echo "pull rc=$? conflicted: $(git diff --name-only --diff-filter=U | tr '\n' ' ')"
+node $T state render >/dev/null; g add -A; g commit -q --no-edit 2>/dev/null
+echo "after render in a: $(cat .planning/state/state_items.jsonl | tr '\n' ' ')"
+grep -c from-clone .planning/STATE.md .planning/state/state_items.jsonl
+----- /tmp/66rev/scripts/dirty-merge.sh
+set -u
+T=$1; R=$(mktemp -d /tmp/66rev/dirty-XXXX); cd $R
+g() { git -c user.email=t@t -c user.name=t "$@"; }
+mkdir a && cd a && git init -q && g commit -q --allow-empty -m init && mkdir .planning
+printf '# Project State\n\n## Current Position\n\nPhase: 01 of 02 (A)\nPlan: 1 of 1\nStatus: Ready\n\n## Blockers\n\nNone\n' > .planning/STATE.md
+node $T state migrate >/dev/null; g add -A && g commit -qm base
+g worktree add -q -b wt1 ../lane >/dev/null 2>&1
+(cd ../lane && node $T state add-blocker --text from-lane >/dev/null && g add -A && g commit -qm lane)
+node $T dispatch begin --phase 1 --role executor --id agent-x >/dev/null 2>&1; echo "dispatch rc=$?"
+echo "main dirty before merge: $(git status --porcelain | tr '\n' ' ')"
+g merge --no-ff wt1 -m m 2>&1 | head -5; echo "merge rc=${PIPESTATUS[0]}"
+----- /tmp/66rev/scripts/cost.js
+const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process')
+const store = require(process.argv[2])
+const root = fs.mkdtempSync('/tmp/66rev/cost-')
+execFileSync('git', ['init', '-q', root]); fs.mkdirSync(path.join(root, '.planning'))
+const db = store.openStore(root)
+const t0 = Date.now()
+store.tx(db, () => {
+  db.prepare(`INSERT INTO milestones (id,name,version,status) VALUES (1,'m','v1','active')`).run()
+  const ph = db.prepare(`INSERT INTO phases (id,milestone_id,name,goal,status) VALUES (?,1,?,?,'completed')`)
+  for (let i = 1; i <= 77; i++) ph.run(String(i), 'phase ' + i, 'g'.repeat(200))
+  const pl = db.prepare(`INSERT INTO plans (id,phase_id,name,objective,status) VALUES (?,?,?,?,'completed')`)
+  for (let i = 1; i <= 77; i++) for (let j = 1; j <= 5; j++) pl.run(`${i}-0${j}`, String(i), 'plan', 'o'.repeat(200))
+  const d = db.prepare(`INSERT INTO decisions (id,kind,source,question,answer,reversibility,data) VALUES (?, 'decision','s',?,?,'cheap',?)`)
+  for (let i = 1; i <= 3300; i++) d.run('D-' + i, 'q'.repeat(150), 'a'.repeat(150), JSON.stringify({ x: 'z'.repeat(400) }))
+  const e = db.prepare(`INSERT INTO run_events (event_type,phase_id,data) VALUES ('ev','1',?)`)
+  for (let i = 1; i <= +process.argv[3]; i++) e.run(JSON.stringify({ n: i, t: 'y'.repeat(150) }))
+  const leases = Array.from({ length: 2000 }, (_, i) => ({ id: 'a' + i, phase: '1', role: 'executor', begin: new Date().toISOString(), end: new Date().toISOString() }))
+  db.prepare(`INSERT INTO kv (key,value) VALUES ('leases',?)`).run(JSON.stringify(leases))
+})
+console.log('seed ms', Date.now() - t0)
+const dir = path.join(root, '.planning/state')
+const total = () => fs.readdirSync(dir).reduce((s, f) => s + fs.statSync(path.join(dir, f)).size, 0)
+console.log('dump bytes', total(), fs.readdirSync(dir).map((f) => f + ':' + fs.statSync(path.join(dir, f)).size).join(' '))
+const ins = db.prepare(`INSERT INTO run_events (event_type,phase_id,data) VALUES ('ev','1','{}')`)
+const times = []
+for (let k = 0; k < 20; k++) { const s = process.hrtime.bigint(); store.tx(db, () => ins.run()); times.push(Number(process.hrtime.bigint() - s) / 1e6) }
+times.sort((a, b) => a - b)
+console.log('tx insert one event ms median', times[10].toFixed(1), 'max', times[19].toFixed(1))
+const noop = []
+for (let k = 0; k < 10; k++) { const s = process.hrtime.bigint(); store.tx(db, () => db.prepare('SELECT 1').get()); noop.push(Number(process.hrtime.bigint() - s) / 1e6) }
+noop.sort((a, b) => a - b); console.log('tx no-change ms median', noop[5].toFixed(1))
+const raw = []
+for (let k = 0; k < 10; k++) { const s = process.hrtime.bigint(); db.transaction(() => ins.run()).immediate(); raw.push(Number(process.hrtime.bigint() - s) / 1e6) }
+raw.sort((a, b) => a - b); console.log('raw tx (no dump) ms median', raw[5].toFixed(1))
+console.log('root', root)
+$ (rerun with a STATE.md that has a ## heading) gsd-tools state migrate
+{
+  "error": "SQLITE_ERROR: table worktrees already exists"
+}exit=1
+note: merge.sh exit=1 is its final grep -c finding 0 'from-clone' lines (the loss it demonstrates); cost.js timings vary with machine load (an earlier loaded run gave 57-650 ms at 5k-20k events)

@@ -2,23 +2,14 @@
 phase: 66-store-backup-in-git
 verified: 2026-12-17T23:59:00Z
 re_verified: 2026-12-18T00:10:00Z
-status: gaps_found
+status: passed
 ui_qa_ran: false  # no UI files (CLI/store tooling only)
-open_critical_high: 1
-final_review: 2026-12-18T00:40:00Z  # 66-REVIEW.md pass 1
-gaps:
-  - truth: "The dump in git works with the documented parallel-lane flow (dump files merge; conflicts resolved by state render)"
-    status: failed
-    failure_type: broken_chain
-    reason: "F-66-4 HIGH: every store write dirties .planning/state in the run-branch checkout, so execute-roadmap lane merge (git merge --no-ff wt/{N}) aborts with local changes would be overwritten, and git-status-clean fails at milestone end"
-    artifacts:
-      - path: "get-shit-done/workflows/execute-roadmap.md"
-        issue: "no commit of views and dump before the lane merge or the milestone checks"
-    missing:
-      - "commit views and dump (gsd-tools commit --files .planning/STATE.md) before each lane merge and before milestone checks; wiring test pins it"
+open_critical_high: 0
+final_review: 2026-12-18T01:20:00Z  # 66-REVIEW.md pass 2
 re_verification:
   previous_status: gaps_found
   gaps_closed:
+    - "Parallel lanes still work with the dump in git: a lane is removed and reaped after its merge (F-66-8, closed f95709c6; F-66-9 and F-66-10 closed likewise)"
     - "state migrate imports STATE.md/ROADMAP.md idempotently and a migrate from the dump fully restores the project (F-66-1, dispatch-only dump)"
   gaps_remaining: []
   regressions: []
@@ -28,7 +19,7 @@ re_verification:
 
 **Phase Goal:** The whole store is backed up in git: a sorted text dump that merges and fully restores the store, plus a consistent binary snapshot.
 **Verified:** 2026-12-17T23:59:00Z; re-verified 2026-12-18T00:10:00Z after fix commit 157fc841 (66-03)
-**Status:** gaps_found (final review pass 1: F-66-4 HIGH open, see 66-REVIEW.md)
+**Status:** passed (final review pass 2: F-66-4..10 closed, F-66-6 ruled unneeded; re-check of f95709c6 in 66-REVIEW.md)
 **Re-verification:** Yes, after gap closure (only F-66-1..3 and the 66-03 diff checked)
 
 ## Re-verification (66-03)
@@ -66,7 +57,7 @@ None open. No logical-cohesion finding.
 
 ### Gaps Summary
 
-None. All three findings closed with on-disk evidence; no CRITICAL/HIGH open.
+Pass 2: F-66-8 HIGH. Phase 66 regressed phase 65 worktree cleanup. A store write in a lane dirties it, and `worktree remove`/`reap` refuse it (`captures/66-review-pass2-probe.txt` probe 1). F-66-9 MED: a project that ignores `.planning` gets no backup in git and no message (probe 2). F-66-10 LOW: machine-local worktree rows in the dump.
 
 ---
 

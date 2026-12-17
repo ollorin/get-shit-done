@@ -1,0 +1,165 @@
+# probe 1: lane merge end-to-end (cmd: <tmp-repo>)
+$ gsd-tools state migrate
+{
+  "migrated": true,
+  "counts": {
+    "milestones": 0,
+    "phases": 0,
+    "plans": 0,
+    "decisions": 0,
+    "fields": 5,
+    "items": 0,
+    "events": 0,
+    "waivers": 0,
+    "outcomes": 0
+  }
+}
+rc=0
+$ gsd-tools commit base --files .planning/STATE.md
+{
+  "committed": true,
+  "hash": "aece470",
+  "reason": "committed",
+  "repo_root": "<tmp-repo>"
+}
+rc=0
+== status after base commit
+$ gsd-tools worktree add --phase 9
+{
+  "path": "<tmp-repo>/.tmp/wt-9",
+  "branch": "wt/9",
+  "created": true,
+  "reused": false
+}
+rc=0
+== main dirty after worktree add:
+ M .planning/state/run_events.jsonl
+ M .planning/state/worktrees.jsonl
+?? .tmp/
+lane=<tmp-repo>/.tmp/wt-9
+$ gsd-tools state add-blocker --text from-lane
+{
+  "added": true,
+  "blocker": "from-lane"
+}
+rc=0
+$ gsd-tools commit lane state --files .planning/STATE.md
+{
+  "committed": true,
+  "hash": "cfb6585",
+  "reason": "committed",
+  "repo_root": "<tmp-repo>/.tmp/wt-9"
+}
+rc=0
+== lane: write after commit (dispatch-like write)
+$ gsd-tools state add-blocker --text lane-after-commit
+{
+  "added": true,
+  "blocker": "lane-after-commit"
+}
+rc=0
+== lane porcelain:
+ M .planning/STATE.md
+ M .planning/state/run_events.jsonl
+ M .planning/state/state_items.jsonl
+$ gsd-tools state add-blocker --text from-main
+{
+  "added": true,
+  "blocker": "from-main"
+}
+rc=0
+== workflow step: commit before merge
+$ gsd-tools commit chore(gsd): state --files .planning/STATE.md
+{
+  "committed": true,
+  "hash": "22da66e",
+  "reason": "committed",
+  "repo_root": "<tmp-repo>"
+}
+rc=0
+== merge
+Auto-merging .planning/STATE.md
+CONFLICT (content): Merge conflict in .planning/STATE.md
+Auto-merging .planning/state/run_events.jsonl
+CONFLICT (content): Merge conflict in .planning/state/run_events.jsonl
+Auto-merging .planning/state/state_items.jsonl
+CONFLICT (content): Merge conflict in .planning/state/state_items.jsonl
+Automatic merge failed; fix conflicts and then commit the result.
+merge rc=1
+.planning/STATE.md
+.planning/state/run_events.jsonl
+.planning/state/state_items.jsonl
+== resolve via render
+$ gsd-tools state render
+{
+  "rendered": [
+    ".planning/STATE.md",
+    ".planning/DECISIONS.md"
+  ]
+}
+rc=0
+commit rc=0
+3
+== worktree remove (non-force)
+$ gsd-tools worktree remove --phase 9
+Error: worktree remove refused: <tmp-repo>/.tmp/wt-9 (9) is dirty; merge it, or pass --force
+
+rc=1
+== reap
+$ gsd-tools worktree reap
+{
+  "removed": [],
+  "kept": [],
+  "live": 1
+}
+rc=0
+== main dirty after remove attempt:
+?? .tmp/
+== committed worktrees.jsonl content (abs path?)
+{"path":"<tmp-repo>/.tmp/wt-9","branch":"wt/9","base":"master","phase_id":"9","plan_id":null,"owner_pid":22218,"owner_start":"Wed Dec 16 19:13:37 2026","lease_id":null,"created_at":"2026-12-17 23:01:47"}
+
+== kv lease line size
+"key":"field:Last activity"
+"key":"field:Phase"
+"key":"field:Plan"
+"key":"field:Progress"
+"key":"field:Status"
+"key":"view:STATE.md"
+probe.sh exit=0
+
+# probe 2: root .gitignore holds .planning/ (cmd: /tmp/p66r2/probe2.sh)
+== root .gitignore holds .planning/
+$ gsd-tools state migrate
+{
+  "migrated": true,
+  "counts": {
+    "milestones": 0,
+    "phases": 0,
+    "plans": 0,
+    "decisions": 0,
+    "fields": 5,
+    "items": 0,
+    "events": 0,
+    "waivers": 0,
+    "outcomes": 0
+  }
+}
+rc=0
+$ gsd-tools state snapshot
+{
+  "snapshot": ".planning/gsd-state.db"
+}
+rc=0
+.gitignore:1:.planning/	.planning/state/kv.jsonl
+.gitignore:1:.planning/	.planning/gsd-state.db
+$ gsd-tools commit docs: roadmap --files .planning/STATE.md
+{
+  "committed": false,
+  "hash": null,
+  "reason": "skipped_gitignored",
+  "repo_root": "<tmp-repo>"
+}
+rc=0
+== tracked under .planning:
+       0
+probe2.sh exit=0

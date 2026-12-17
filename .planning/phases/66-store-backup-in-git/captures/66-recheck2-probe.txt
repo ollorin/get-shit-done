@@ -1,0 +1,119 @@
+### F-66-8
+$ gsd-tools state migrate
+{
+  "migrated": true,
+$ gsd-tools commit base --files .planning/STATE.md
+{
+  "committed": true,
+  "hash": "70eb81c",
+  "reason": "committed",
+  "repo_root": "/private/tmp/p66r2/r8"
+}rc=0
+70eb81c base
+844fe11 init
+  "path": "/private/tmp/p66r2/r8/.tmp/wt-1",
+}rc=0
+  "path": "/private/tmp/p66r2/r8/.tmp/wt-2",
+}rc=0
+  "path": "/private/tmp/p66r2/r8/.tmp/wt-3",
+}rc=0
+-- lane1 porcelain:
+ M .planning/state/run_events.jsonl
+== A: store-only dirty lane -> remove (expect rc0)
+$ gsd-tools worktree remove --phase 1
+{
+  "removed": true,
+  "path": "/private/tmp/p66r2/r8/.tmp/wt-1",
+  "branch": "wt/1"
+}rc=0
+ M src.txt
+== B: dirty source file -> remove (expect refuse)
+$ gsd-tools worktree remove --phase 2
+Error: worktree remove refused: /private/tmp/p66r2/r8/.tmp/wt-2 (2) is dirty; merge it, or pass --force
+rc=1
+== C: nested worktree under lane 3
+$ gsd-tools worktree add --phase 3 --plan 01
+{
+  "path": "/private/tmp/p66r2/r8/.tmp/wt-3-01",
+  "branch": "wt/3-01",
+  "created": true,
+$ gsd-tools worktree remove --phase 3
+{
+  "removed": true,
+  "path": "/private/tmp/p66r2/r8/.tmp/wt-3",
+  "branch": "wt/3"
+}rc=0
+### F-66-9 commit w/ root .planning/ ignore
+$ gsd-tools state migrate
+{
+  "migrated": true,
+$ gsd-tools commit x --files .planning/STATE.md
+{
+  "committed": false,
+  "hash": null,
+  "reason": "skipped_gitignored",
+  "repo_root": "/private/tmp/p66r2/r9",
+  "backup_untracked": [
+    ".planning/state",
+    ".planning/gsd-state.db",
+    ".planning/.gitattributes",
+    ".planning/.gitignore"
+  ],
+  "fix": "ignore .planning/* instead of .planning/ and add !.planning/state/ and !.planning/gsd-state.db, or set commit_docs: true"
+}rc=0
+### F-66-9 commit_docs false
+$ gsd-tools state migrate
+{
+  "migrated": true,
+$ gsd-tools commit x --files .planning/STATE.md
+{
+  "committed": false,
+  "hash": null,
+  "reason": "skipped_commit_docs_false",
+  "repo_root": "/private/tmp/p66r2/r9b",
+  "backup_untracked": [
+    ".planning/state",
+    ".planning/gsd-state.db",
+    ".planning/.gitattributes",
+    ".planning/.gitignore"
+  ],
+  "fix": "ignore .planning/* instead of .planning/ and add !.planning/state/ and !.planning/gsd-state.db, or set commit_docs: true"
+}rc=0
+### C2: truly nested lane (plan lane created from inside lane 3? check)
+/private/tmp/p66r2/r8               70eb81c [main]
+/private/tmp/p66r2/r8/.tmp/wt-2     70eb81c [wt/2]
+/private/tmp/p66r2/r8/.tmp/wt-3-01  70eb81c [wt/3-01]
+{
+  "path": "/private/tmp/p66r2/r8/.tmp/wt-5",
+  "branch": "wt/5",
+  "created": true,
+{
+  "path": "/private/tmp/p66r2/r8/.tmp/wt-5/.tmp/wt-6",
+  "branch": "wt/6",
+  "created": true,
+/private/tmp/p66r2/r8                      70eb81c [main]
+/private/tmp/p66r2/r8/.tmp/wt-2            70eb81c [wt/2]
+/private/tmp/p66r2/r8/.tmp/wt-3-01         70eb81c [wt/3-01]
+/private/tmp/p66r2/r8/.tmp/wt-5            70eb81c [wt/5]
+/private/tmp/p66r2/r8/.tmp/wt-5/.tmp/wt-6  70eb81c [wt/6]
+Error: worktree remove refused: /private/tmp/p66r2/r8/.tmp/wt-5 (5) is contains_worktree; merge it, or pass --force
+rc=1
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..15
+# tests 36
+# suites 4
+# pass 35
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 46807.9345
+### targeted tests: plan-worktree+project-upgrade (t.log) and tests/store/*.test.js
+/tmp/p66r2/t.log:# tests 36
+/tmp/p66r2/t.log:# pass 35
+/tmp/p66r2/t.log:# fail 1
+/tmp/p66r2/t2.log:# tests 96
+/tmp/p66r2/t2.log:# pass 96
+/tmp/p66r2/t2.log:# fail 0
