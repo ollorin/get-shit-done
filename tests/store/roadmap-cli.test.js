@@ -31,7 +31,7 @@ const runAsync = (dir, ...args) => new Promise((resolve) => {
 function roadmapText(phases = 4) {
   const nums = Array.from({ length: phases }, (_, i) => i + 1)
   return [
-    '# Roadmap', '', '## Milestones', '- **v1.0 Test**', '',
+    '# Roadmap', '', '## v1.0 Test', '',
     ...nums.map((n) => `- [ ] **Phase ${n}: Name${n}** - goal ${n}`), '',
     ...nums.flatMap((n) => [`### Phase ${n}: Name${n}`, `**Goal:** goal ${n}`, `**Depends on:** ${n === 1 ? 'Nothing' : `Phase ${n - 1}`}`, '**Plans:** TBD', '']),
     '## Progress', '', '| Phase | Name | Plans | Status |', '|-------|------|-------|--------|',
@@ -127,4 +127,62 @@ test('a state update after phase add does not revert the new phase (63-R03)', ()
   assert.equal(run(dir, 'state', 'update', 'Status', 'X').status, 0)
   assert.match(read(dir, 'ROADMAP.md'), /### Phase 4: Delta/)
   assert.match(read(dir, 'STATE.md'), /^Status: X$/m)
+})
+
+const { makeProject, writeEvidence, gsd } = require('../helpers/roadmap-fixture.js')
+const statusOf = (dir, id) => query(dir, `SELECT status FROM phases WHERE id = '${id}'`)[0].status
+
+test('phase complete persists in the store and survives a later state update (63-R03)', () => {
+  const dir = makeProject([{ n: '1', name: 'one' }, { n: '2', name: 'two' }, { n: '3', name: 'three' }])
+  writeEvidence(dir, 1)
+  assert.equal(gsd(dir, ['phase', 'checkpoint', '1', '--step', 'verify', '--status', 'passed']).rc, 0)
+  assert.equal(gsd(dir, ['phase', 'complete', '1']).rc, 0)
+  assert.equal(run(dir, 'state', 'update', 'Status', 'Y').status, 0)
+  assert.equal(statusOf(dir, '01'), 'completed')
+  assert.match(read(dir, 'ROADMAP.md'), /^- \[x\] \*\*Phase 1:/m)
+  assert.match(read(dir, 'ROADMAP.md'), /^- \[ \] \*\*Phase 2:/m)
+  assert.match(read(dir, 'STATE.md'), /^\*\*Status:\*\* Y$/m)
+  assert.match(read(dir, 'STATE.md'), /^\*\*Current Phase:\*\* 2$/m)
+})
+
+test('phase complete refused for a missing SUMMARY writes no event and leaves the view bytes', () => {
+  const dir = makeProject([{ n: '1', name: 'one' }])
+  writeEvidence(dir, 1, { summary: false, verification: null })
+  gsd(dir, ['phase', 'checkpoint', '1', '--step', 'verify', '--status', 'passed'])
+  assert.equal(run(dir, 'state', 'migrate').status, 0)
+  const before = read(dir, 'ROADMAP.md')
+  const events = query(dir, `SELECT COUNT(*) AS n FROM run_events WHERE event_type = 'phase_complete'`)[0].n
+  assert.equal(run(dir, 'phase', 'complete', '1').status, 1)
+  assert.equal(query(dir, `SELECT COUNT(*) AS n FROM run_events WHERE event_type = 'phase_complete'`)[0].n, events)
+  assert.equal(statusOf(dir, '01'), 'pending')
+  assert.equal(read(dir, 'ROADMAP.md'), before)
+})
+
+test('update-plan-progress changes only its own phase row, never 1 or 12 for phase 2', () => {
+  const dir = project('progress', { phases: 12 })
+  const ph = path.join(dir, '.planning', 'phases', '02-name2')
+  fs.mkdirSync(ph)
+  fs.writeFileSync(path.join(ph, '02-01-PLAN.md'), '---\nwave: 1\n---\n# p\n')
+  fs.writeFileSync(path.join(ph, '02-02-PLAN.md'), '---\nwave: 1\n---\n# p\n')
+  fs.writeFileSync(path.join(ph, '02-01-SUMMARY.md'), '# s\n')
+  assert.equal(run(dir, 'state', 'migrate').status, 0)
+  const rows = (text) => text.split('\n').filter((l) => /^\| (1|2|12)\. /.test(l))
+  const before = rows(read(dir, 'ROADMAP.md'))
+  const r = run(dir, 'roadmap', 'update-plan-progress', '2')
+  assert.equal(r.status, 0, r.stderr)
+  const after = rows(read(dir, 'ROADMAP.md'))
+  assert.equal(after[0], before[0])
+  assert.equal(after[2], before[2])
+  assert.match(after[1], /1\/2/)
+  assert.equal(statusOf(dir, '02'), 'in_progress')
+  assert.deepEqual(query(dir, 'SELECT id FROM plans ORDER BY id').map((p) => p.id), ['02-01', '02-02'])
+})
+
+test('milestone complete marks the milestones row completed and the STATE status', () => {
+  const dir = project('milestone')
+  const r = run(dir, 'milestone', 'complete', 'v1.0', '--name', 'Test')
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(query(dir, `SELECT status FROM milestones WHERE version = 'v1.0'`), [{ status: 'completed' }])
+  assert.match(read(dir, 'STATE.md'), /^Status: v1\.0 milestone complete$/m)
+  assert.ok(fs.existsSync(path.join(dir, '.planning', 'milestones', 'v1.0-ROADMAP.md')))
 })

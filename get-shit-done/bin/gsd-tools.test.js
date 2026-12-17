@@ -1935,7 +1935,7 @@ describe('milestone complete command', () => {
     );
     fs.writeFileSync(
       path.join(tmpDir, '.planning', 'ROADMAP.md'),
-      `# Roadmap v1.0\n`
+      `# Roadmap v1.0\n\n### Phase 1: Foundation\n**Goal:** Setup\n`
     );
     fs.writeFileSync(
       path.join(tmpDir, '.planning', 'STATE.md'),
@@ -2159,7 +2159,7 @@ describe('milestone complete command', () => {
     // ROADMAP.md intentionally omits any parseable phase headings, and even
     // if it had some, --phases should take priority (parity with milestone
     // summarize / milestone archive-phases, which already honor --phases).
-    fs.writeFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), `# Roadmap v4.0\n`);
+    fs.writeFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), `# Roadmap v4.0\n\n### Phase 1: Old\n**Goal:** old\n`);
     fs.writeFileSync(
       path.join(tmpDir, '.planning', 'STATE.md'),
       `# State\n\n**Status:** In progress\n**Last Activity:** 2025-01-01\n**Last Activity Description:** Working\n`
@@ -2316,7 +2316,7 @@ describe('progress command', () => {
   test('renders bar format', () => {
     fs.writeFileSync(
       path.join(tmpDir, '.planning', 'ROADMAP.md'),
-      `# Roadmap v1.0\n`
+      `# Roadmap v1.0\n\n### Phase 1: Foundation\n**Goal:** Setup\n`
     );
     const p1 = path.join(tmpDir, '.planning', 'phases', '01-test');
     fs.mkdirSync(p1, { recursive: true });
@@ -4171,10 +4171,9 @@ describe('atomicWriteFileSync helper (Phase 44-02)', () => {
   });
 
   test('write to an unwritable target directory throws a clear error identifying the target path', () => {
-    // Fixture mirrors the existing "phase remove" tests (see 'updates STATE.md
-    // phase count' above) so the command reaches its atomicWriteFileSync(roadmapPath, ...)
-    // call for a real ROADMAP.md rewrite.
+    // The store render of a phase remove rewrites ROADMAP.md through atomicWriteFileSync.
     const roadmapPath = path.join(tmpDir, '.planning', 'ROADMAP.md');
+    const statePath = path.join(tmpDir, '.planning', 'STATE.md');
     fs.writeFileSync(
       roadmapPath,
       `# Roadmap\n### Phase 1: A\n**Goal:** A\n### Phase 2: B\n**Goal:** B\n`
@@ -4196,12 +4195,12 @@ describe('atomicWriteFileSync helper (Phase 44-02)', () => {
       const result = runGsdTools('phase remove 2', tmpDir);
       assert.strictEqual(result.success, false, 'command should fail loudly, not silently no-op');
       assert.ok(
-        result.error.includes('Atomic write failed for'),
-        `error should identify this as an atomic write failure: ${result.error}`
+        result.output.includes('Atomic write failed for'),
+        `error should identify this as an atomic write failure: ${result.output}`
       );
       assert.ok(
-        result.error.includes(roadmapPath),
-        `error should name the specific target path that failed: ${result.error}`
+        result.output.includes(statePath),
+        `error should name the specific target path that failed: ${result.output}`
       );
     } finally {
       // Restore write permission so afterEach's recursive cleanup can succeed.
@@ -4229,8 +4228,8 @@ describe('atomicWriteFileSync helper (Phase 44-02)', () => {
     // guards against the negative assertions above passing vacuously (e.g. if
     // the whole file were empty or the helper got renamed/removed).
     assert.ok(source.includes('function atomicWriteFileSync('), 'atomicWriteFileSync helper should be defined');
-    assert.ok(source.includes('atomicWriteFileSync(statePath'), 'at least one statePath call site should route through the helper');
-    assert.ok(source.includes('atomicWriteFileSync(roadmapPath'), 'at least one roadmapPath call site should route through the helper');
+    assert.ok(!source.includes('atomicWriteFileSync(statePath'), 'STATE.md is written only by the store render');
+    assert.ok(!source.includes('atomicWriteFileSync(roadmapPath'), 'ROADMAP.md is written only by the store render');
     assert.ok(source.includes('atomicWriteFileSync(configPath'), 'at least one configPath call site should route through the helper');
   });
 });
@@ -11589,6 +11588,9 @@ describe('Phase 57-01 [Rule 1 fix]: roadmap update-plan-progress preserves the M
     const content = [
       '# Roadmap',
       '',
+      '### Phase 57: Routing Ledger',
+      '**Goal:** ledger',
+      '',
       '## Progress',
       '',
       '| Phase | Milestone | Plans | Status | Completed |',
@@ -11640,6 +11642,9 @@ describe('Phase 57-01 [Rule 1 fix]: roadmap update-plan-progress preserves the M
     const row58 = '| 58 Next Phase | MILE-03 | Not started |';
     fs.writeFileSync(roadmapPath, [
       '# Roadmap',
+      '',
+      '### Phase 57: Routing Ledger',
+      '**Goal:** ledger',
       '',
       '#### Progress',
       '',
@@ -11698,6 +11703,9 @@ describe('roadmap progress-table rewrite is header-driven, not positional', () =
     const roadmapPath = path.join(tmpDir, '.planning', 'ROADMAP.md');
     fs.writeFileSync(roadmapPath, [
       '# Roadmap',
+      '',
+      '### Phase 57: Outcome-Informed Routing Ledger',
+      '**Goal:** ledger',
       '',
       '## Progress',
       '',

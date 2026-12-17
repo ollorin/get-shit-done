@@ -1785,7 +1785,7 @@ function withStateWrite(cwd, raw, command, fn, views = ['STATE.md']) {
     const answer = fn(db);
     const changed = totalChanges(db) !== before;
     if (answer.event) insertEvent(db, answer.event);
-    if (!answer.exitCode && changed) {
+    if (changed) {
       insertEvent(db, { type: 'state_write', command });
       renderViews(db, cwd, views);
     }
@@ -2173,30 +2173,6 @@ function cmdStateRecordSession(cwd, options, raw) {
       ? { out: { recorded: true, updated }, rawValue: 'true' }
       : { out: { recorded: false, reason: 'No session fields found in STATE.md' }, rawValue: 'false' };
   });
-}
-
-function stateReplaceField(content, fieldName, newValue) {
-  const escaped = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`(\\*\\*${escaped}:\\*\\*\\s*)(.*)`, 'i');
-  if (pattern.test(content)) {
-    return content.replace(pattern, `$1${newValue}`);
-  }
-  return null;
-}
-
-// Tolerant field replacer: tries the bold pattern first (unchanged behavior for
-// bold-field STATE.md), falls back to a plain multiline `Field: value` line
-// replacement. Returns null if neither pattern matched (matching stateReplaceField's
-// existing null-on-no-match contract).
-function stateReplaceFieldTolerant(content, fieldName, newValue) {
-  const bold = stateReplaceField(content, fieldName, newValue);
-  if (bold !== null) return bold;
-  const escaped = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`(^\\s*${escaped}:\\s*).*$`, 'im');
-  if (pattern.test(content)) {
-    return content.replace(pattern, `$1${newValue}`);
-  }
-  return null;
 }
 
 function cmdResolveModel(cwd, agentType, raw) {
@@ -2975,6 +2951,14 @@ function planRowsOnDisk(cwd, phase) {
     });
 }
 
+function upsertPlans(db, plans) {
+  const putPlan = db.prepare(`INSERT INTO plans (id, phase_id, name, objective, wave, status, depends_on, files_modified)
+    VALUES (?, ?, ?, '', ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET phase_id = excluded.phase_id, wave = excluded.wave, status = excluded.status,
+    depends_on = excluded.depends_on, files_modified = excluded.files_modified, updated_at = datetime('now')`);
+  plans.forEach((p) => putPlan.run(p.id, p.phaseId, p.id, p.wave, p.status, p.dependsOn, p.filesModified));
+}
+
 function cmdStateMigrate(cwd, raw) {
   const { load: loadDecisions } = require('./decisions.js');
   const planningDir = path.join(cwd, '.planning');
@@ -3044,11 +3028,7 @@ function cmdStateMigrate(cwd, raw) {
           ON CONFLICT(id) DO UPDATE SET milestone_id = excluded.milestone_id, name = excluded.name, goal = excluded.goal,
           status = excluded.status, depends_on = excluded.depends_on, updated_at = datetime('now')`);
         phases.forEach((p) => putPhase.run(p.id, milestoneIdOf.get(p.milestone.name).id, p.name, p.goal, p.status, JSON.stringify(p.depends)));
-        const putPlan = db.prepare(`INSERT INTO plans (id, phase_id, name, objective, wave, status, depends_on, files_modified)
-          VALUES (?, ?, ?, '', ?, ?, ?, ?)
-          ON CONFLICT(id) DO UPDATE SET phase_id = excluded.phase_id, wave = excluded.wave, status = excluded.status,
-          depends_on = excluded.depends_on, files_modified = excluded.files_modified, updated_at = datetime('now')`);
-        plans.forEach((p) => putPlan.run(p.id, p.phaseId, p.id, p.wave, p.status, p.dependsOn, p.filesModified));
+        upsertPlans(db, plans);
       }
       const putIfAbsent = db.prepare(`INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`);
       legacyKv.forEach(([key, value]) => putIfAbsent.run(key, JSON.stringify(value)));
@@ -9112,73 +9092,81 @@ function cmdRoadmapUpdatePlanProgress(cwd, phaseNum, raw) {
     return;
   }
 
-  let roadmapContent = fs.readFileSync(roadmapPath, 'utf-8');
   const phaseEscaped = phaseNum.replace('.', '\\.');
+  const phaseId = normalizePhaseName(phaseNum);
 
-  // Progress table row: rewrite ONLY the progress/status cell, located by the
-  // header row that governs it. Positional/fixed-column assumptions corrupted
-  // rows in 3-, 4-, and 5-column layouts (wrote the count into the
-  // Requirements or Flag cell and dropped the row's real status text); see the
-  // Roadmap Progress-Table Row Rewriter block above.
-  const progressToken = `${summaryCount}/${planCount}`;
-  const tableResult = updateProgressTableRow(
-    roadmapContent,
-    phaseEscaped,
-    (existing) => {
-      const text = existing.trim();
-      if (text === '') return `${status} (${progressToken} plans)`;
-      // Retarget an existing tally in place; otherwise append one. The
-      // lifecycle word is re-stated from disk (plans vs summaries), the prose
-      // after it is the roadmap author's and is preserved verbatim.
-      const lifecycle = text.match(/^(\W*)(not started|in progress|complete|completed|executed|planned|blocked)\b/i);
-      const rest = (lifecycle ? text.slice(lifecycle[0].length) : text).trim();
-      // Keep any markdown emphasis wrapping the lifecycle word, drop the word.
-      const leadWithWord = lifecycle
-        ? text.slice(0, lifecycle[0].length) + (text[lifecycle[0].length] === ' ' ? ' ' : '')
-        : '';
-      const leadPrefix = lifecycle ? lifecycle[1] : '';
-      const sameWord = lifecycle && lifecycle[2].toLowerCase() === status.toLowerCase();
-      const head = sameWord ? leadWithWord : `${leadPrefix}${status} `;
-      if (rest === '') return `${head}(${progressToken} plans)`.trim();
-      const retargeted = PLAN_TALLY_RE.test(rest)
-        ? rest.replace(PLAN_TALLY_RE, `${progressToken} plans`)
-        : `${rest} (${progressToken} plans)`;
-      return `${head}${retargeted}`.trim();
-    },
-    (existing) => renderPlansCell(existing, progressToken),
-  );
-  roadmapContent = tableResult.content;
-  const tableUpdated = tableResult.updated;
-  const headerColumnCount = tableResult.header_columns ?? null;
+  return withStateWrite(cwd, raw, 'roadmap update-plan-progress', (db) => {
+    let roadmapContent = roadmapTemplate(db);
+    if (roadmapContent === null) return { out: { updated: false, reason: 'ROADMAP.md not found', plan_count: planCount, summary_count: summaryCount }, rawValue: 'no roadmap' };
 
-  const planCountText = verified
-    ? `${summaryCount}/${planCount} plans complete`
-    : `${summaryCount}/${planCount} plans executed`;
-  roadmapContent = retargetPhasePlansLine(roadmapContent, phaseEscaped, planCountText);
+    const progressToken = `${summaryCount}/${planCount}`;
+    const tableResult = updateProgressTableRow(
+      roadmapContent,
+      phaseEscaped,
+      (existing) => {
+        const text = existing.trim();
+        if (text === '') return `${status} (${progressToken} plans)`;
+        // Retarget an existing tally in place; otherwise append one. The
+        // lifecycle word is re-stated from disk (plans vs summaries), the prose
+        // after it is the roadmap author's and is preserved verbatim.
+        const lifecycle = text.match(/^(\W*)(not started|in progress|complete|completed|executed|planned|blocked)\b/i);
+        const rest = (lifecycle ? text.slice(lifecycle[0].length) : text).trim();
+        // Keep any markdown emphasis wrapping the lifecycle word, drop the word.
+        const leadWithWord = lifecycle
+          ? text.slice(0, lifecycle[0].length) + (text[lifecycle[0].length] === ' ' ? ' ' : '')
+          : '';
+        const leadPrefix = lifecycle ? lifecycle[1] : '';
+        const sameWord = lifecycle && lifecycle[2].toLowerCase() === status.toLowerCase();
+        const head = sameWord ? leadWithWord : `${leadPrefix}${status} `;
+        if (rest === '') return `${head}(${progressToken} plans)`.trim();
+        const retargeted = PLAN_TALLY_RE.test(rest)
+          ? rest.replace(PLAN_TALLY_RE, `${progressToken} plans`)
+          : `${rest} (${progressToken} plans)`;
+        return `${head}${retargeted}`.trim();
+      },
+      (existing) => renderPlansCell(existing, progressToken),
+    );
+    roadmapContent = tableResult.content;
+    const tableUpdated = tableResult.updated;
+    const headerColumnCount = tableResult.header_columns ?? null;
 
-  // Only a verified phase gets its checkbox
-  if (verified) {
-    roadmapContent = roadmapBox.tickCheckbox(roadmapContent, phaseNum, ` (completed ${today})`);
-  }
+    const planCountText = verified
+      ? `${summaryCount}/${planCount} plans complete`
+      : `${summaryCount}/${planCount} plans executed`;
+    roadmapContent = retargetPhasePlansLine(roadmapContent, phaseEscaped, planCountText);
 
-  atomicWriteFileSync(roadmapPath, roadmapContent);
+    // Only a verified phase gets its checkbox
+    if (verified) {
+      roadmapContent = roadmapBox.tickCheckbox(roadmapContent, phaseNum, ` (completed ${today})`);
+    }
+    setRoadmapTemplate(db, roadmapContent);
+    if (db.prepare(`SELECT 1 FROM phases WHERE id = ?`).get(phaseId) !== undefined) {
+      upsertPlans(db, planRowsOnDisk(cwd, { id: phaseId }));
+      const rowStatus = verified ? 'completed' : summaryCount > 0 ? 'in_progress' : null;
+      if (rowStatus !== null) db.prepare(`UPDATE phases SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(rowStatus, phaseId);
+    }
 
-  const tableFailed = !tableResult.updated && Boolean(tableResult.reason) && tableResult.reason !== 'no cell change requested';
-  if (tableFailed) process.stderr.write(`Error: progress table row for phase ${phaseNum} not updated: ${tableResult.reason}\n`);
-  output({
-    updated: true,
-    phase: phaseNum,
-    plan_count: planCount,
-    summary_count: summaryCount,
-    table_update_skipped: tableResult.updated ? null : (tableResult.reason || null),
-    status,
-    complete: verified,
-    executed: isComplete,
-    pending_verification: isComplete && !verified,
-    table_updated: tableUpdated,
-    table_header_columns: headerColumnCount,
-    ...(tableFailed ? { error: `progress table row for phase ${phaseNum} not updated: ${tableResult.reason}` } : {}),
-  }, raw, `${summaryCount}/${planCount} ${status}`, tableFailed ? 1 : 0);
+    const tableFailed = !tableResult.updated && Boolean(tableResult.reason) && tableResult.reason !== 'no cell change requested';
+    if (tableFailed) process.stderr.write(`Error: progress table row for phase ${phaseNum} not updated: ${tableResult.reason}\n`);
+    return {
+      out: {
+        updated: true,
+        phase: phaseNum,
+        plan_count: planCount,
+        summary_count: summaryCount,
+        table_update_skipped: tableResult.updated ? null : (tableResult.reason || null),
+        status,
+        complete: verified,
+        executed: isComplete,
+        pending_verification: isComplete && !verified,
+        table_updated: tableUpdated,
+        table_header_columns: headerColumnCount,
+        ...(tableFailed ? { error: `progress table row for phase ${phaseNum} not updated: ${tableResult.reason}` } : {}),
+      },
+      rawValue: `${summaryCount}/${planCount} ${status}`,
+      exitCode: tableFailed ? 1 : 0,
+    };
+  }, ['ROADMAP.md', 'STATE.md']);
 }
 
 // ─── Requirements Mark Complete ───────────────────────────────────────────────
@@ -9343,9 +9331,6 @@ function cmdPhaseComplete(cwd, phaseNum, raw, opts = {}) {
     error('phase number required for phase complete');
   }
 
-  const roadmapPath = path.join(cwd, '.planning', 'ROADMAP.md');
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  const phasesDir = path.join(cwd, '.planning', 'phases');
   const today = new Date().toISOString().split('T')[0];
 
   // Verify phase info
@@ -9420,139 +9405,102 @@ function cmdPhaseComplete(cwd, phaseNum, raw, opts = {}) {
       : `---\n${block}---\n${vText}`);
   }
 
-  // Update ROADMAP.md: mark phase complete
-  if (fs.existsSync(roadmapPath)) {
-    let roadmapContent = fs.readFileSync(roadmapPath, 'utf-8');
+  const key = dispatch.phaseKey(phaseNum);
+  const b = phaseBudgetStatus(cwd, key, getHistory(cwd));
+  const event = { type: 'phase_complete', phase: key, budget_class: b.budget_class, wall_minutes_spent: b.wall_minutes_spent, dispatches_spent: b.dispatches_spent, total_wall_minutes: b.total_wall_minutes, total_dispatches: b.total_dispatches, budget_wall_minutes: b.budget_wall_minutes, pct: b.pct, warn: b.warn, breach: b.breach };
+  const windows = dispatchLease.windows(cwd, getHistory(cwd), phaseNum);
+  const notices = dispatchLease.unleasedSpawns(cwd, getHistory(cwd), phaseNum);
 
-    // Checkbox: - [ ] Phase N: → - [x] Phase N: (...completed DATE), on the phase's own line only
-    roadmapContent = roadmapBox.tickCheckbox(roadmapContent, phaseNum, ` (completed ${today})`);
-
-    // Progress table: update ONLY the status cell, located by header name.
-    // The previous regex hardcoded Status=column 3 / date=column 4, so on any
-    // other layout it overwrote a Requirements or Flag cell and deleted the
-    // row's real status text.
+  return withStateWrite(cwd, raw, 'phase complete', (db) => {
+    let roadmapContent = roadmapTemplate(db);
     const phaseEscaped = phaseNum.replace('.', '\\.');
-    const tableResult = updateProgressTableRow(
-      roadmapContent,
-      phaseEscaped,
-      (existing) => {
-        const text = existing.trim();
-        if (text === '') return `Complete (${today})`;
-        const lifecycle = text.match(/^(\W*)(not started|in progress|complete|completed|executed|planned|blocked)\b/i);
-        const rest = (lifecycle ? text.slice(lifecycle[0].length) : text).trim()
-          .replace(PLAN_TALLY_RE, `${summaryCount}/${planCount} plans`);
-        const leadPrefix = lifecycle ? lifecycle[1] : '';
-        const sameWord = lifecycle && lifecycle[2].toLowerCase() === 'complete';
-        const dated = /\d{4}-\d{2}-\d{2}/.test(text);
-        return `${leadPrefix}${sameWord ? '' : 'Complete '}${rest}${dated ? '' : ` (completed ${today})`}`.trim();
-      },
-      (existing) => renderPlansCell(existing, `${summaryCount}/${planCount}`),
-    );
-    roadmapContent = tableResult.content;
-    if (!tableResult.updated && tableResult.reason) {
-      process.stderr.write(`[gsd] ROADMAP progress row for phase ${phaseNum} left untouched: ${tableResult.reason}\n`);
+    if (roadmapContent !== null) {
+      roadmapContent = roadmapBox.tickCheckbox(roadmapContent, phaseNum, ` (completed ${today})`);
+
+      // Progress table: only the status cell, located by header name.
+      const tableResult = updateProgressTableRow(
+        roadmapContent,
+        phaseEscaped,
+        (existing) => {
+          const text = existing.trim();
+          if (text === '') return `Complete (${today})`;
+          const lifecycle = text.match(/^(\W*)(not started|in progress|complete|completed|executed|planned|blocked)\b/i);
+          const rest = (lifecycle ? text.slice(lifecycle[0].length) : text).trim()
+            .replace(PLAN_TALLY_RE, `${summaryCount}/${planCount} plans`);
+          const leadPrefix = lifecycle ? lifecycle[1] : '';
+          const sameWord = lifecycle && lifecycle[2].toLowerCase() === 'complete';
+          const dated = /\d{4}-\d{2}-\d{2}/.test(text);
+          return `${leadPrefix}${sameWord ? '' : 'Complete '}${rest}${dated ? '' : ` (completed ${today})`}`.trim();
+        },
+        (existing) => renderPlansCell(existing, `${summaryCount}/${planCount}`),
+      );
+      roadmapContent = retargetPhasePlansLine(tableResult.content, phaseEscaped, `${summaryCount}/${planCount} plans complete`);
+      if (!tableResult.updated && tableResult.reason) {
+        process.stderr.write(`[gsd] ROADMAP progress row for phase ${phaseNum} left untouched: ${tableResult.reason}\n`);
+      }
+      setRoadmapTemplate(db, roadmapContent);
     }
+    db.prepare(`UPDATE phases SET status = 'completed', updated_at = datetime('now') WHERE id = ?`).run(normalizePhaseName(phaseNum));
 
-    // Update plan count in phase section
-    roadmapContent = retargetPhasePlansLine(roadmapContent, phaseEscaped, `${summaryCount}/${planCount} plans complete`);
-
-    atomicWriteFileSync(roadmapPath, roadmapContent);
-  }
-
-  // Find next phase: the smallest phase number above the current one, from ROADMAP.md headings
-  // (the authority) merged with phase directories (the directory spelling wins when both exist).
-  let nextPhaseNum = null;
-  let nextPhaseName = null;
-  let isLastPhase = true;
-  let totalPhases = null;
-
-  {
+    // Next phase: the smallest number above this one, from the ROADMAP headings merged with the phase directories (the directory spelling wins).
     const candidates = new Map();
     const currentFloat = parseFloat(phaseNum);
-    if (fs.existsSync(roadmapPath)) {
-      const rm = fs.readFileSync(roadmapPath, 'utf-8');
-      for (const m of rm.matchAll(/^#{2,4}\s*Phase\s+(\d+[a-z]?(?:\.\d+)?)\s*:\s*(.+?)\s*$/gim)) {
+    let totalPhases = null;
+    if (roadmapContent !== null) {
+      for (const m of roadmapContent.matchAll(/^#{2,4}\s*Phase\s+(\d+[a-z]?(?:\.\d+)?)\s*:\s*(.+?)\s*$/gim)) {
         candidates.set(parseFloat(m[1]), { num: m[1], name: m[2] });
       }
       totalPhases = candidates.size;
     }
     try {
-      const dirs = fs.readdirSync(phasesDir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name).sort();
+      const dirs = fs.readdirSync(path.join(cwd, '.planning', 'phases'), { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name).sort();
       for (const dir of dirs) {
         const dm = dir.match(/^(\d+[a-z]?(?:\.\d+)?)-?(.*)/);
         if (!dm) continue;
-        const key = parseFloat(dm[1]);
-        const prior = candidates.get(key);
-        candidates.set(key, { num: dm[1], name: dm[2] || (prior && prior.name) || null });
+        const prior = candidates.get(parseFloat(dm[1]));
+        candidates.set(parseFloat(dm[1]), { num: dm[1], name: dm[2] || (prior && prior.name) || null });
       }
     } catch {}
     const next = [...candidates.keys()].filter(k => k > currentFloat).sort((x, y) => x - y)[0];
-    if (next !== undefined) {
-      nextPhaseNum = candidates.get(next).num;
-      nextPhaseName = candidates.get(next).name;
-      isLastPhase = false;
-    }
-  }
+    const nextPhaseNum = next === undefined ? null : candidates.get(next).num;
+    const nextPhaseName = next === undefined ? null : candidates.get(next).name;
+    const isLastPhase = next === undefined;
 
-  // Update STATE.md
-  if (fs.existsSync(statePath)) {
-    let stateContent = fs.readFileSync(statePath, 'utf-8');
-    const set = (field, value) => { stateContent = stateReplaceFieldTolerant(stateContent, field, value) || stateContent; };
-    const phaseTotal = (stateContent.match(/^\s*Phase:\s*\d+[a-z]?(?:\.\d+)?\s+of\s+(\d+)/im) || [])[1] || totalPhases;
-
-    // Parallel lanes: a position held by another phase stays (Platform: completing 418a moved it off a running 413.1).
-    const positionPhase = (stateContent.match(/^\s*(?:\*\*Current Phase:\*\*|Phase:)\s*(\d+[a-z]?(?:\.\d+)?)/im) || [])[1];
+    const phaseTotal = (fieldRead(db, 'Phase')?.match(/^\s*\d+[a-z]?(?:\.\d+)?\s+of\s+(\d+)/i) || [])[1] || totalPhases;
+    // Parallel lanes: a position held by another phase stays.
+    const positionPhase = (fieldRead(db, 'Current Phase') ?? fieldRead(db, 'Phase') ?? '').match(/^\s*(\d+[a-z]?(?:\.\d+)?)/)?.[1];
     const movePosition = !positionPhase || normalizePhaseName(positionPhase) === normalizePhaseName(String(phaseNum));
     if (movePosition) {
-      stateContent = stateContent.replace(
-        /(\*\*Current Phase:\*\*\s*).*/,
-        `$1${nextPhaseNum || phaseNum}`
-      );
-      if (nextPhaseName) {
-        stateContent = stateContent.replace(
-          /(\*\*Current Phase Name:\*\*\s*).*/,
-          `$1${nextPhaseName.replace(/-/g, ' ')}`
-        );
-      }
-      // Plain-prose STATE.md ("Phase: 2 of 4 (Name)")
-      if (/^\s*Phase:\s*\d/im.test(stateContent)) {
-        const label = nextPhaseName ? ` (${nextPhaseName.replace(/-/g, ' ')})` : '';
-        set('Phase', `${nextPhaseNum || phaseNum}${phaseTotal ? ` of ${phaseTotal}` : ''}${label}`);
-      }
-      set('Status', isLastPhase ? 'Milestone complete' : 'Ready to plan');
-      set('Current Plan', 'Not started');
-      if (/^\s*Plan:/im.test(stateContent)) set('Plan', 'Not started');
+      const label = nextPhaseName ? ` (${nextPhaseName.replace(/-/g, ' ')})` : '';
+      fieldWrite(db, 'Current Phase', String(nextPhaseNum || phaseNum));
+      if (nextPhaseName) fieldWrite(db, 'Current Phase Name', nextPhaseName.replace(/-/g, ' '));
+      fieldWrite(db, 'Phase', `${nextPhaseNum || phaseNum}${phaseTotal ? ` of ${phaseTotal}` : ''}${label}`);
+      fieldWrite(db, 'Status', isLastPhase ? 'Milestone complete' : 'Ready to plan');
+      fieldWrite(db, 'Current Plan', 'Not started');
+      fieldWrite(db, 'Plan', 'Not started');
     }
-    set('Last Activity', today);
-    set('Last activity', today);
-    set('Last Activity Description', `Phase ${phaseNum} complete${movePosition && nextPhaseNum ? `, transitioned to Phase ${nextPhaseNum}` : ''}`);
+    fieldWrite(db, 'Last Activity', today);
+    fieldWrite(db, 'Last Activity Description', `Phase ${phaseNum} complete${movePosition && nextPhaseNum ? `, transitioned to Phase ${nextPhaseNum}` : ''}`);
 
-    atomicWriteFileSync(statePath, stateContent);
-  }
-
-  {
-    const key = dispatch.phaseKey(phaseNum);
-    const b = phaseBudgetStatus(cwd, key, getHistory(cwd));
-    appendEvent(cwd, { type: 'phase_complete', phase: key, budget_class: b.budget_class, wall_minutes_spent: b.wall_minutes_spent, dispatches_spent: b.dispatches_spent, total_wall_minutes: b.total_wall_minutes, total_dispatches: b.total_dispatches, budget_wall_minutes: b.budget_wall_minutes, pct: b.pct, warn: b.warn, breach: b.breach });
-  }
-
-  const result = {
-    completed_phase: phaseNum,
-    phase_name: phaseInfo.phase_name,
-    plans_executed: `${summaryCount}/${planCount}`,
-    next_phase: nextPhaseNum,
-    next_phase_name: nextPhaseName,
-    is_last_phase: isLastPhase,
-    date: today,
-    roadmap_updated: fs.existsSync(roadmapPath),
-    ...(fs.existsSync(roadmapPath) && roadmapBox.checkboxState(fs.readFileSync(roadmapPath, 'utf-8'), phaseNum) === null ? { roadmap_checkbox_missing: `no checkbox line for phase ${phaseNum} in ROADMAP.md (expected "- [ ] Phase ${phaseNum}"): tick it by hand` } : {}),
-    state_updated: fs.existsSync(statePath),
-    ...(formDebtItems.length > 0 ? { form_debt: formDebtItems } : {}),
-    windows: dispatchLease.windows(cwd, getHistory(cwd), phaseNum),
-    notices: dispatchLease.unleasedSpawns(cwd, getHistory(cwd), phaseNum),
-  };
-
-  output(result, raw);
+    return {
+      event,
+      out: {
+        completed_phase: phaseNum,
+        phase_name: phaseInfo.phase_name,
+        plans_executed: `${summaryCount}/${planCount}`,
+        next_phase: nextPhaseNum,
+        next_phase_name: nextPhaseName,
+        is_last_phase: isLastPhase,
+        date: today,
+        roadmap_updated: roadmapContent !== null,
+        ...(roadmapContent !== null && roadmapBox.checkboxState(roadmapContent, phaseNum) === null ? { roadmap_checkbox_missing: `no checkbox line for phase ${phaseNum} in ROADMAP.md (expected "- [ ] Phase ${phaseNum}"): tick it by hand` } : {}),
+        state_updated: stateTemplate(db) !== null,
+        ...(formDebtItems.length > 0 ? { form_debt: formDebtItems } : {}),
+        windows,
+        notices,
+      },
+    };
+  }, ['ROADMAP.md', 'STATE.md']);
 }
 
 // ─── Phase Size ───────────────────────────────────────────────────────────────
@@ -9890,7 +9838,6 @@ function cmdMilestoneComplete(cwd, version, options, raw) {
 
   const roadmapPath = path.join(cwd, '.planning', 'ROADMAP.md');
   const reqPath = path.join(cwd, '.planning', 'REQUIREMENTS.md');
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
   const milestonesPath = path.join(cwd, '.planning', 'MILESTONES.md');
   const archiveDir = path.join(cwd, '.planning', 'milestones');
   const phasesDir = path.join(cwd, '.planning', 'phases');
@@ -9984,24 +9931,6 @@ function cmdMilestoneComplete(cwd, version, options, raw) {
     fs.writeFileSync(milestonesPath, `# Milestones\n\n${milestoneEntry}`, 'utf-8');
   }
 
-  // Update STATE.md
-  if (fs.existsSync(statePath)) {
-    let stateContent = fs.readFileSync(statePath, 'utf-8');
-    stateContent = stateContent.replace(
-      /(\*\*Status:\*\*\s*).*/,
-      `$1${version} milestone complete`
-    );
-    stateContent = stateContent.replace(
-      /(\*\*Last Activity:\*\*\s*).*/,
-      `$1${today}`
-    );
-    stateContent = stateContent.replace(
-      /(\*\*Last Activity Description:\*\*\s*).*/,
-      `$1${version} milestone completed and archived`
-    );
-    atomicWriteFileSync(statePath, stateContent);
-  }
-
   const result = {
     version,
     name: milestoneName,
@@ -10018,10 +9947,15 @@ function cmdMilestoneComplete(cwd, version, options, raw) {
     },
     milestones_updated: true,
     milestones_appended: milestonesAppended,
-    state_updated: fs.existsSync(statePath),
   };
 
-  output(result, raw);
+  return withStateWrite(cwd, raw, 'milestone complete', (db) => {
+    fieldWrite(db, 'Status', `${version} milestone complete`);
+    fieldWrite(db, 'Last Activity', today);
+    fieldWrite(db, 'Last Activity Description', `${version} milestone completed and archived`);
+    db.prepare(`UPDATE milestones SET status = 'completed', updated_at = datetime('now') WHERE version = ?`).run(version);
+    return { out: { ...result, state_updated: stateTemplate(db) !== null } };
+  });
 }
 
 

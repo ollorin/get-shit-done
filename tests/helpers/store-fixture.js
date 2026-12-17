@@ -23,7 +23,11 @@ const handWritten = (dir) => ['STATE.md', 'ROADMAP.md'].some((f) => {
 
 // Test-runner hook: a roadmap/phase writer command runs on a store that holds the hand-written fixture files.
 function migrateBeforeWriter(dir, command) {
-  if (WRITER.test(command) && handWritten(dir)) {
+  if (WRITER.test(command) && !/(^| )(--help|-h)( |$)/.test(command) && handWritten(dir)) {
+    const stateFile = path.join(dir, '.planning', 'STATE.md')
+    if (fs.existsSync(stateFile) && !/^## /m.test(fs.readFileSync(stateFile, 'utf-8'))) {
+      fs.appendFileSync(stateFile, '\n## Notes\n\nnone\n') // the importer wants one "## " section
+    }
     try { migrateFixture(dir) } catch { /* a fixture the importer refuses stays unmigrated, the command then refuses too */ }
   }
 }
