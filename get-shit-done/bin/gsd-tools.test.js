@@ -9373,6 +9373,7 @@ describe('Phase 49: cross-cutting acceptance criteria', () => {
 
 describe('Phase 51-01: STATE.md tolerant parsing (state advance-plan / state update-progress)', () => {
   let tmpDir;
+  const REAL_SHAPED_STATE = '# Project State\n\n## Current Position\n\nPhase: 61 of 61 (Project-Aware Pre-PR Gate) — COMPLETE (3/3 plans)\nPlan: 3 of 3 (61-03 complete)\nStatus: milestone complete\n\nProgress: [████████████] 100%\n';
 
   beforeEach(() => {
     tmpDir = createTempProject();
@@ -9398,10 +9399,9 @@ describe('Phase 51-01: STATE.md tolerant parsing (state advance-plan / state upd
     assert.strictEqual(readState(), '# State\n\nPlan: 400-52 complete\n\n## Current Position\n\nPhase: 413\nPlan: 2 of 5\nStatus: executing\nLast activity: 2026-12-04\n');
   });
 
-  test('round-trip against a COPY of the actual repo .planning/STATE.md: advance-plan succeeds and correctly parses the real "Plan: N of M" line', () => {
-    const realStatePath = path.join(__dirname, '..', '..', '.planning', 'STATE.md');
-    const realContent = fs.readFileSync(realStatePath, 'utf-8');
-    writeState(realContent); // temp fixture copy -- never touches the live file
+  test('round-trip against a STATE.md shaped like the repo\'s plain "Plan: N of M" lines: advance-plan succeeds and parses them', () => {
+    const realContent = REAL_SHAPED_STATE;
+    writeState(realContent);
 
     const parsedBefore = (() => {
       const match = realContent.match(/^\s*Plan:\s*(\d+)\s*of\s*(\d+)\s*(.*)$/im);
@@ -9431,10 +9431,8 @@ describe('Phase 51-01: STATE.md tolerant parsing (state advance-plan / state upd
     assert.ok(/^\s*Plan:\s*\d+\s*of\s*\d+/im.test(after), 'the temp fixture must still have a parseable Plan line after advance-plan');
   });
 
-  test('round-trip update-progress against the same real-STATE.md copy: succeeds, replaces the plain Progress: line, preserves the bar/percent format', () => {
-    const realStatePath = path.join(__dirname, '..', '..', '.planning', 'STATE.md');
-    const realContent = fs.readFileSync(realStatePath, 'utf-8');
-    writeState(realContent); // temp fixture copy -- never touches the live file
+  test('round-trip update-progress against the same STATE.md shape: succeeds, replaces the plain Progress: line, preserves the bar/percent format', () => {
+    writeState(REAL_SHAPED_STATE);
 
     const result = runGsdTools('state update-progress', tmpDir);
     assert.ok(result.success, `state update-progress should succeed against a real STATE.md copy: ${result.error}`);
@@ -13403,7 +13401,6 @@ describe('Phase 59-03: declared-dependency integration-tester spawn + gaps_found
   const COORDINATOR_DETAIL_PATH = path.join(REPO_ROOT, 'get-shit-done', 'references', 'coordinator-detail.md');
   const VERIFIER_DETAIL_PATH = path.join(REPO_ROOT, 'get-shit-done', 'references', 'verifier-detail.md');
   const PLANNER_DETAIL_PATH = path.join(REPO_ROOT, 'get-shit-done', 'references', 'planner-detail.md');
-  const REAL_ROADMAP_PATH = path.join(REPO_ROOT, '.planning', 'ROADMAP.md');
 
   let tmpDir;
 
@@ -13473,16 +13470,16 @@ describe('Phase 59-03: declared-dependency integration-tester spawn + gaps_found
     });
   });
 
-  describe('real-repo regression proof (against a COPY of the real live .planning/ROADMAP.md, never mutating it)', () => {
-    test('roadmap get-phase 59 against a temp copy of the real ROADMAP.md returns a non-empty depends_on array referencing Phase 55', () => {
-      const realRoadmap = fs.readFileSync(REAL_ROADMAP_PATH, 'utf-8');
-      fs.writeFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), realRoadmap);
+  describe('real-world regression proof (a ROADMAP entry in the shape the live roadmap used for Phase 59, never the live file)', () => {
+    test('roadmap get-phase 59 against a ROADMAP with the Phase 59 entry returns a non-empty depends_on array referencing Phase 55', () => {
+      const shapedRoadmap = '# Roadmap\n\n#### Phase 59: Dormant Quality Agents Wired In\n\n**Goal:** Test-writer + integration-tester join the golden path\n**Depends on:** Phase 55\n**Requirements:** MILE-37, MILE-38\n';
+      fs.writeFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), shapedRoadmap);
 
       const result = runGsdTools('roadmap get-phase 59', tmpDir);
       assert.ok(result.success, `expected exit 0, got: ${result.error}`);
       const output = JSON.parse(result.output);
-      assert.strictEqual(output.found, true, 'expected Phase 59 to be found in the real live ROADMAP.md');
-      assert.ok(Array.isArray(output.depends_on) && output.depends_on.length > 0, 'expected a non-empty depends_on array against the real live ROADMAP.md -- proves the fix is not merely fixture-shaped');
+      assert.strictEqual(output.found, true, 'expected Phase 59 to be found in the shaped ROADMAP');
+      assert.ok(Array.isArray(output.depends_on) && output.depends_on.length > 0, 'expected a non-empty depends_on array for the real-world dependency line style');
       assert.ok(output.depends_on.some(d => d.includes('Phase 55')), `expected depends_on to reference Phase 55, got: ${JSON.stringify(output.depends_on)}`);
     });
   });

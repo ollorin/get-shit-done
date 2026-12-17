@@ -226,7 +226,7 @@ describe('Stop hook timeout wrap and per-turn.js removal', () => {
     let output = '';
     try {
       output = execSync(
-        'grep -rln "per-turn\\|perTurnHook\\|createPerTurnMiddleware" bin/ get-shit-done/ agents/ commands/ scripts/ hooks/ 2>/dev/null',
+        'grep -rln "per-turn\\|perTurnHook\\|createPerTurnMiddleware" bin/ get-shit-done/ agents/ commands/ scripts/ 2>/dev/null',
         { cwd: REPO_ROOT, encoding: 'utf-8' }
       );
     } catch (err) {
@@ -323,13 +323,8 @@ describe('skills/ installation (retired skills)', () => {
   let scratchTarget;
 
   beforeEach(() => {
-    // Full scratch repo copy, including skills/ this time (the earlier
-    // "missing hooks/dist" describe block above deliberately omits skills/ --
-    // it is testing an unrelated code path). hooks/ is copied whole (dist
-    // included) so this test exercises ONLY the skills copy step, not the
-    // inline hooks/dist build fallback.
+    // Full scratch repo copy, including skills/ this time. The repo has no top-level hooks/ (removed with the statusline hook).
     scratchRepo = createScratchDir('gsd-repo-copy-skills-');
-    copyDirRecursive(path.join(REPO_ROOT, 'hooks'), path.join(scratchRepo, 'hooks'));
     copyDirRecursive(path.join(REPO_ROOT, 'bin'), path.join(scratchRepo, 'bin'));
     copyDirRecursive(path.join(REPO_ROOT, 'scripts'), path.join(scratchRepo, 'scripts'));
     copyDirRecursive(path.join(REPO_ROOT, 'commands'), path.join(scratchRepo, 'commands'));
@@ -691,7 +686,7 @@ describe('presets/ is copied byte-for-byte (agnostic-B1)', () => {
     const scratchRepo = createScratchDir('gsd-repo-copy-presets-');
     const scratchTarget = createScratchDir('gsd-install-target-presets-');
     try {
-      for (const d of ['hooks', 'bin', 'scripts', 'commands', 'get-shit-done', 'agents']) {
+      for (const d of ['bin', 'scripts', 'commands', 'get-shit-done', 'agents']) {
         copyDirRecursive(path.join(REPO_ROOT, d), path.join(scratchRepo, d));
       }
       fs.copyFileSync(path.join(REPO_ROOT, 'package.json'), path.join(scratchRepo, 'package.json'));
