@@ -250,7 +250,8 @@ test('a state write records one state_write run event in the same transaction; a
   assert.deepEqual(events(), [])
   run(dir, 'state', 'update', 'Status', 'executing')
   run(dir, 'state', 'update', 'Bogus', 'x')
-  assert.deepEqual(events(), [{ event_type: 'state_write', data: JSON.stringify({ command: 'update' }) }])
+  const rows = events().map((r) => ({ event_type: r.event_type, ...JSON.parse(r.data) }))
+  assert.deepEqual(rows.map(({ timestamp, ...rest }) => rest), [{ event_type: 'state_write', type: 'state_write', command: 'update' }])
 })
 
 test('resolving the only blocker renders None when the section has no none-line', () => {

@@ -191,7 +191,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { EVENT_TYPES, appendEvent, getHistory, getCurrentPhase, getExecutionStats } = require('./execution-log.js');
+const { EVENT_TYPES, appendEvent, insertEvent, getHistory, getCurrentPhase, getExecutionStats } = require('./execution-log.js');
 const { parseRoadmap, buildDAG, getExecutionOrder, detectParallelOpportunities } = require('./roadmap-parser.js');
 const { TokenBudgetMonitor } = require('./token-monitor.js');
 const { FailureHandler, executeWithRetry } = require('./failure-handler.js');
@@ -1784,8 +1784,10 @@ function withStateWrite(cwd, raw, command, fn) {
     if (stateTemplate(db) === null) return STATE_NOT_MIGRATED;
     const before = totalChanges(db);
     const answer = fn(db);
-    if (!answer.exitCode && totalChanges(db) !== before) {
-      db.prepare(`INSERT INTO run_events (event_type, data) VALUES ('state_write', ?)`).run(JSON.stringify({ command }));
+    const changed = totalChanges(db) !== before;
+    if (answer.event) insertEvent(db, answer.event);
+    if (!answer.exitCode && changed) {
+      insertEvent(db, { type: 'state_write', command });
       renderViews(db, cwd, ['STATE.md']);
     }
     return answer;
@@ -1979,7 +1981,7 @@ function addPlanField(db) {
 }
 
 // Plain "Plan: N of M suffix" field. A value that is neither that nor unstarted (with disk counts) is left unchanged.
-function advancePosition(cwd, db, { disk, today }) {
+function advancePosition(db, { disk, today }) {
   if (fieldRead(db, 'Plan') === null && disk) addPlanField(db);
   const planValue = fieldRead(db, 'Plan');
   const match = planValue === null ? null : planValue.match(/^(\d+)\s*of\s*(\d+)\s*(.*)$/i);
@@ -1987,7 +1989,7 @@ function advancePosition(cwd, db, { disk, today }) {
   const parsed = match
     ? { currentPlan: Number(match[1]), totalPlans: Number(match[2]), suffix: match[3].trim() }
     : (unstarted && disk ? { currentPlan: 0, totalPlans: 0, suffix: '' } : null);
-  if (parsed === null) return unparseablePosition(cwd, planValue);
+  if (parsed === null) return unparseablePosition(planValue);
   // The phase directory is the truth: the disk beats a stale Plan field.
   const { currentPlan, totalPlans, suffix } = disk
     ? { ...parsed, currentPlan: disk.summaries, totalPlans: disk.plans }
@@ -2019,14 +2021,12 @@ function unverifiedLast(currentPlan, totalPlans) {
 }
 
 // A position line this command cannot read is never rewritten and never an error: a running executor closes its plan either way.
-function unparseablePosition(cwd, planValue) {
+function unparseablePosition(planValue) {
   const line = planValue === null ? 'no "Plan:" line found' : `line "Plan: ${planValue}"`;
   const warning = `state advance-plan: cannot parse STATE.md ${line} (expected "Plan: N of M ..."); STATE.md left unchanged`;
   process.stderr.write(warning + '\n');
-  try {
-    appendEvent(cwd, { type: 'state_advance_unparseable', line: planValue === null ? null : `Plan: ${planValue}`.slice(0, 200) });
-  } catch { /* the warning already stands */ }
-  return { out: { advanced: false, reason: 'unparseable_position', warning }, rawValue: 'false' };
+  const event = { type: 'state_advance_unparseable', line: planValue === null ? null : `Plan: ${planValue}`.slice(0, 200) };
+  return { out: { advanced: false, reason: 'unparseable_position', warning }, rawValue: 'false', event };
 }
 
 function cmdStateAdvancePlan(cwd, raw, opts = {}) {
@@ -2037,7 +2037,7 @@ function cmdStateAdvancePlan(cwd, raw, opts = {}) {
     const cur = parseInt(fieldRead(db, 'Current Plan'), 10);
     const tot = parseInt(fieldRead(db, 'Total Plans in Phase'), 10);
     if (!Number.isNaN(cur) && !Number.isNaN(tot)) return advanceCounter(db, { cur, tot, disk, today });
-    return advancePosition(cwd, db, { disk, today });
+    return advancePosition(db, { disk, today });
   });
 }
 
@@ -2047,7 +2047,7 @@ function cmdStateRecordMetric(cwd, options, raw) {
     return output({ error: 'phase, plan, and duration required' }, raw);
   }
   if (/^\s*0+(?:\.0+)?\s*(?:m|min|mins|minutes?|s|sec|secs|seconds?|h|hours?)?\s*$/i.test(String(duration))) {
-    return output({ error: `duration "${duration}" is a placeholder zero: pass the plan's measured wall time (first dispatch begin to last dispatch end of the plan in EXECUTION_LOG.md)` }, raw, undefined, 1);
+    return output({ error: `duration "${duration}" is a placeholder zero: pass the plan's measured wall time (first dispatch begin to last dispatch end of the plan in the execution events)` }, raw, undefined, 1);
   }
   const row = `| Phase ${phase} P${plan} | ${duration} | ${tasks || '-'} tasks | ${files || '-'} files |`;
   return withStateWrite(cwd, raw, 'record-metric', (db) => {
@@ -2997,6 +2997,8 @@ function cmdStateMigrate(cwd, raw) {
   const badKind = loaded.records.find((r) => !DECISION_KINDS.includes(r.kind));
   if (badKind) return refuse('.planning/DECISIONS.jsonl', `record ${badKind.id}: unknown kind`);
 
+  const legacyEvents = (readOpt('EXECUTION_LOG.md') ?? '').split('\n').filter((l) => l.trim().startsWith('{'))
+    .flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }).filter((e) => e.type);
   const phases = roadmap ? roadmap.phases.map((p) => ({ ...p, status: phaseStatusOnDisk(cwd, p) })) : [];
   const plans = phases.flatMap((p) => planRowsOnDisk(cwd, p));
   const firstOpen = phases.find((p) => p.status !== 'completed');
@@ -3037,6 +3039,9 @@ function cmdStateMigrate(cwd, raw) {
           depends_on = excluded.depends_on, files_modified = excluded.files_modified, updated_at = datetime('now')`);
         plans.forEach((p) => putPlan.run(p.id, p.phaseId, p.id, p.wave, p.status, p.dependsOn, p.filesModified));
       }
+      const firstImport = legacyEvents.length > 0
+        && db.prepare(`INSERT INTO kv (key, value) VALUES ('import:EXECUTION_LOG.md', '1') ON CONFLICT(key) DO NOTHING`).run().changes === 1;
+      if (firstImport) legacyEvents.forEach((e) => insertEvent(db, e));
       const putDecision = db.prepare(`INSERT INTO decisions (id, kind, source, question, answer, reversibility, phase_id, data)
         VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
         ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, source = excluded.source, question = excluded.question,
@@ -3051,7 +3056,8 @@ function cmdStateMigrate(cwd, raw) {
       (SELECT COUNT(*) FROM plans) AS plans,
       (SELECT COUNT(*) FROM decisions) AS decisions,
       (SELECT COUNT(*) FROM kv WHERE key LIKE 'field:%') AS fields,
-      (SELECT COUNT(*) FROM state_items) AS items`).get();
+      (SELECT COUNT(*) FROM state_items) AS items,
+      (SELECT COUNT(*) FROM run_events) AS events`).get();
     return { out: { migrated: true, counts } };
   });
 }
@@ -3227,35 +3233,21 @@ function cmdStateSnapshot(cwd, raw) {
 }
 
 function cmdGatePrePr(cwd, args, raw) {
-  const markPassed = args.includes('--mark-passed');
-  const planningDir = path.join(cwd, '.planning');
-  const execLogPath = path.join(planningDir, 'EXECUTION_LOG.md');
-
-  if (markPassed) {
-    // Write gate passed marker to execution log
-    const event = JSON.stringify({
-      type: 'gate_pre_pr_passed',
-      timestamp: new Date().toISOString(),
-      checks_passed: true
-    });
-    fs.appendFileSync(execLogPath, event + '\n');
+  if (args.includes('--mark-passed')) {
+    appendEvent(cwd, { type: 'gate_pre_pr_passed', checks_passed: true });
     output({ gate: 'pre-pr', passed: true, marked: true }, raw);
     return;
   }
 
-  // Check if execution log exists
-  if (!fs.existsSync(execLogPath)) {
-    output({ error: 'No EXECUTION_LOG.md found. Run execute-roadmap first.', gate: 'pre-pr', passed: false }, raw);
+  const events = getHistory(cwd);
+  if (events.length === 0) {
+    output({ error: 'No execution events found. Run execute-roadmap first.', gate: 'pre-pr', passed: false }, raw);
     process.exit(1);
   }
 
-  // Check all phases are complete
-  const logContent = fs.readFileSync(execLogPath, 'utf-8');
-  const lines = logContent.split('\n').filter(l => l.trim().startsWith('{'));
-
   // Set comparison by phase id: every phase the run started, parked or failed must have a
   // phase_complete event AND on-disk truth. A phase started twice (retry, respawn) needs one complete.
-  const incomplete = dispatch.incompletePhases(readExecutionEvents(cwd), makeTruthFn(cwd));
+  const incomplete = dispatch.incompletePhases(events, makeTruthFn(cwd));
   if (incomplete.length > 0) {
     output({
       error: `Incomplete phases: ${incomplete.join(', ')}. All started phases must be verified complete (event and on-disk evidence) before PR; parked or failed phases mean no PR.`,
@@ -3267,9 +3259,7 @@ function cmdGatePrePr(cwd, args, raw) {
   }
 
   // Check for existing gate marker
-  const hasGateMarker = lines.some(l => {
-    try { return JSON.parse(l).type === 'gate_pre_pr_passed'; } catch { return false; }
-  });
+  const hasGateMarker = events.some((e) => e.type === 'gate_pre_pr_passed');
 
   if (hasGateMarker) {
     output({ gate: 'pre-pr', passed: true, cached: true, message: 'Gate already passed in this execution.', form_debt: milestoneFormDebt(cwd) }, raw);
@@ -3978,7 +3968,7 @@ function cmdCheckpoint(args, raw) {
 
 /**
  * Walk up from dir until we find a real GSD project root (contains .planning/ with phases/ or ROADMAP.md).
- * A bare .planning/ with only EXECUTION_LOG.md is not considered a real root — it may be an artifact
+ * A bare .planning/ with only run state is not considered a real root — it may be an artifact
  * from incorrect logging when cwd was a subdirectory (e.g. services/api/.planning/).
  * Falls back to the first .planning/ found if no proper root is found.
  */
@@ -4023,7 +4013,7 @@ function cmdExecutionLog(cwd, args, raw) {
         try { extra = JSON.parse(args[dataIndex + 1]); } catch (e) { /* ignore malformed JSON */ }
       }
       const result = appendEvent(cwd, { type, ...extra });
-      output(result, raw, 'Event appended to EXECUTION_LOG.md');
+      output(result, raw, 'Event appended');
       break;
     }
 
@@ -4059,7 +4049,7 @@ function cmdExecutionLog(cwd, args, raw) {
       if (totalPhases !== undefined) event.total_phases = parseInt(totalPhases);
 
       const result = appendEvent(cwd, event);
-      output(result, raw, 'Event appended to EXECUTION_LOG.md');
+      output(result, raw, 'Event appended');
       break;
     }
 
@@ -4242,7 +4232,7 @@ function cmdFailure(cwd, args, raw) {
       };
 
       const result = appendEvent(cwd, event);
-      output(result, raw, 'Failure logged to EXECUTION_LOG.md');
+      output(result, raw, 'Failure logged');
       break;
     }
 
@@ -4328,7 +4318,7 @@ function cmdCompletion(cwd, args, raw) {
     }
 
     case 'log': {
-      // Log completion signal to EXECUTION_LOG.md
+      // Log completion signal to the execution events
       const signalArg = args[1];
 
       if (!signalArg) {
@@ -4342,7 +4332,7 @@ function cmdCompletion(cwd, args, raw) {
         error(`completion log: invalid JSON - ${e.message}`);
       }
 
-      // Append to EXECUTION_LOG.md as NDJSON event
+      // Append as an event
       const event = {
         type: EVENT_TYPES.PHASE_COMPLETE,
         phase: signalData.phase,
@@ -9665,7 +9655,7 @@ function cmdPhaseComplete(cwd, phaseNum, raw, opts = {}) {
 
   {
     const key = dispatch.phaseKey(phaseNum);
-    const b = phaseBudgetStatus(cwd, key, readExecutionEvents(cwd));
+    const b = phaseBudgetStatus(cwd, key, getHistory(cwd));
     appendEvent(cwd, { type: 'phase_complete', phase: key, budget_class: b.budget_class, wall_minutes_spent: b.wall_minutes_spent, dispatches_spent: b.dispatches_spent, total_wall_minutes: b.total_wall_minutes, total_dispatches: b.total_dispatches, budget_wall_minutes: b.budget_wall_minutes, pct: b.pct, warn: b.warn, breach: b.breach });
   }
 
@@ -9681,8 +9671,8 @@ function cmdPhaseComplete(cwd, phaseNum, raw, opts = {}) {
     ...(fs.existsSync(roadmapPath) && roadmapBox.checkboxState(fs.readFileSync(roadmapPath, 'utf-8'), phaseNum) === null ? { roadmap_checkbox_missing: `no checkbox line for phase ${phaseNum} in ROADMAP.md (expected "- [ ] Phase ${phaseNum}"): tick it by hand` } : {}),
     state_updated: fs.existsSync(statePath),
     ...(formDebtItems.length > 0 ? { form_debt: formDebtItems } : {}),
-    windows: dispatchLease.windows(cwd, readExecutionEvents(cwd), phaseNum),
-    notices: dispatchLease.unleasedSpawns(cwd, readExecutionEvents(cwd), phaseNum),
+    windows: dispatchLease.windows(cwd, getHistory(cwd), phaseNum),
+    notices: dispatchLease.unleasedSpawns(cwd, getHistory(cwd), phaseNum),
   };
 
   output(result, raw);
@@ -11839,7 +11829,7 @@ const slugifyMilestone = (name) => String(name || 'milestone').toLowerCase().rep
 // `write` appends the baseline when none exists: only `roadmap next` and `roadmap record` pass it; every other reader computes
 // the same set in memory (a log created by a read would change `init progress` resume state).
 function closedPhaseKeys(cwd, write = false) {
-  const events = readExecutionEvents(cwd);
+  const events = getHistory(cwd);
   const base = events.find((e) => e.type === 'gate_baseline');
   let keys;
   if (base) keys = (base.phases || []).map(dispatch.phaseKey);
@@ -11850,14 +11840,6 @@ function closedPhaseKeys(cwd, write = false) {
     if (write && content !== null) appendEvent(cwd, { type: 'gate_baseline', phases: keys });
   }
   return new Set([...keys, ...events.filter((e) => e.type === 'phase_complete').map((e) => dispatch.phaseKey(e.phase))]);
-}
-
-function readExecutionEvents(cwd) {
-  try {
-    return fs.readFileSync(path.join(cwd, '.planning', 'EXECUTION_LOG.md'), 'utf-8')
-      .split('\n').filter(l => l.trim().startsWith('{'))
-      .map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-  } catch { return []; }
 }
 
 // Cache per-process: phaseTruth shells out to git, and one command asks the same question repeatedly.
@@ -11920,12 +11902,13 @@ function cmdInitExecuteRoadmap(cwd, raw) {
     else blocked.push({ phase: phase.number, missing_deps: missing });
   }
 
-  const hasExecutionLog = fs.existsSync(path.join(cwd, '.planning', 'EXECUTION_LOG.md'));
+  const logEvents = getHistory(cwd);
+  const hasExecutionLog = logEvents.length > 0;
 
   // Resume: events intersected with disk truth.
   let resumeState = null;
   if (hasExecutionLog) {
-    const events = readExecutionEvents(cwd);
+    const events = logEvents;
     const roadmapComplete = events.some(e => e.type === 'roadmap_complete');
     if (!roadmapComplete && events.length > 0) {
       const truth = (k) => completePhases.has(k);
@@ -11944,7 +11927,7 @@ function cmdInitExecuteRoadmap(cwd, raw) {
   }
 
   const milestone = getMilestoneInfo(cwd);
-  const gateView = ownerGateView(cwd, hasExecutionLog ? readExecutionEvents(cwd) : []);
+  const gateView = ownerGateView(cwd, logEvents);
   if (gateView.blocked_by_owner_gate && !(resumeState && resumeState.status === 'in_progress')) {
     resumeState = {
       completed_phases: [], started_incomplete: [], parked: [], ...(resumeState || {}),
@@ -11984,14 +11967,14 @@ function cmdPhaseBudget(cwd, args, raw) {
   const i = args.indexOf('--phase');
   const phase = i !== -1 ? args[i + 1] : undefined;
   if (!phase) error('budget status: --phase required');
-  output(phaseBudgetStatus(cwd, phase, readExecutionEvents(cwd)), raw);
+  output(phaseBudgetStatus(cwd, phase, getHistory(cwd)), raw);
 }
 
 // dispatch begin --phase N --role R --id A [--owner-pid P] [--reason T (a second window)] [--plan <PLAN.md> (executor; required for a second one)] | end --id A | reap-dead --phase N | end --stale A --reason "<text>". A refusal exits 1; only the automatic stale closes it performed are logged.
 function cmdDispatch(cwd, args, raw) {
   const sub = args[0];
   const flag = (name) => { const i = args.indexOf(name); return i !== -1 ? args[i + 1] : undefined; };
-  const events = readExecutionEvents(cwd);
+  const events = getHistory(cwd);
   if (sub === 'begin') {
     const info = reviewGate.REVIEW_ROLES.has(flag('--role')) ? findPhaseInternal(cwd, flag('--phase')) : null;
     const gateErr = info && info.found ? reviewGate.gatesAfterFixError(execGit, cwd, path.join(cwd, info.directory), info.phase_number) : null;
@@ -12071,7 +12054,7 @@ function roadmapInputs(cwd) {
   const content = safeReadFile(path.join(cwd, '.planning', 'ROADMAP.md'));
   if (content === null) error('ROADMAP.md not found');
   const phases = parseRoadmapPhases(content, path.join(cwd, '.planning', 'phases'));
-  return { phases, events: readExecutionEvents(cwd), truth: makeTruthFn(cwd) };
+  return { phases, events: getHistory(cwd), truth: makeTruthFn(cwd) };
 }
 
 function cmdRoadmapNext(cwd, args, raw) {
@@ -12129,7 +12112,7 @@ function cmdRoadmapRecord(cwd, args, raw) {
   if (!phase) error('roadmap record: --phase required (or --kind pr)');
   if (resultArg === undefined) error('roadmap record: --result required');
   closedPhaseKeys(cwd, true);
-  const events = readExecutionEvents(cwd);
+  const events = getHistory(cwd);
   const k = dispatch.phaseKey(phase);
   const truth = phaseTruth(cwd, k);
   const out = dispatch.record({
@@ -15668,7 +15651,7 @@ Was ${model} the right choice for this task? (y/n): `;
         }
         const resolvedFeaturePath = findProjectRoot(featureEventProjectPath);
         const result = appendEvent(resolvedFeaturePath, { type: featureEventType, ...featureEventData });
-        output(result, raw, 'Feature event appended to EXECUTION_LOG.md');
+        output(result, raw, 'Feature event appended');
       } catch (err) {
         error(`log-feature-event: failed to append event: ${err.message}`);
       }
@@ -15754,5 +15737,8 @@ module.exports = {
 // side effects (which would call process.exit() inside the test process).
 // The CLI's own behavior is completely unaffected by this guard.
 if (require.main === module) {
-  main();
+  main().catch((e) => {
+    if (!e || !e.code) throw e;
+    output({ error: `${e.code}: ${e.message}` }, false, undefined, 1);
+  });
 }

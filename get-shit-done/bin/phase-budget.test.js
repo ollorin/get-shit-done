@@ -3,7 +3,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnSync, execFileSync } = require('child_process');
+const { appendEvent, getHistory } = require('./execution-log.js');
 const b = require('./phase-budget.js');
 
 const TOOL = path.join(__dirname, 'gsd-tools.js');
@@ -11,10 +12,10 @@ let dir;
 const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
 const run = (args) => spawnSync('node', [TOOL, ...args], { cwd: dir, encoding: 'utf8' });
 const json = (args) => JSON.parse(run([...args, '--raw']).stdout);
-const log = (...evs) => write('.planning/EXECUTION_LOG.md', evs.map((e) => JSON.stringify(e)).join('\n') + '\n');
+const log = (...evs) => evs.forEach((e) => appendEvent(dir, e));
 const road = (body) => `# Roadmap\n\n### Phase 1: One\n**Goal**: g\n${body}\n`;
 
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-budget-')); write('.planning/ROADMAP.md', road('')); write('.planning/STATE.md', '# s\n'); });
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-budget-')); execFileSync('git', ['init', '-q'], { cwd: dir }); write('.planning/ROADMAP.md', road('')); write('.planning/STATE.md', '# s\n'); });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('CLI-4: budget', () => {
@@ -67,7 +68,7 @@ describe('CLI-4: budget', () => {
   });
   test('budget spend is gone: it logs no spend event and no phase_spend type is declared', () => {
     run(['budget', 'spend', '--phase', '1']);
-    assert.ok(!fs.existsSync(path.join(dir, '.planning', 'EXECUTION_LOG.md')) || !/phase_spend/.test(fs.readFileSync(path.join(dir, '.planning', 'EXECUTION_LOG.md'), 'utf8')));
+    assert.ok(!getHistory(dir).some((e) => e.type === 'phase_spend'));
     assert.ok(!Object.values(require('./execution-log.js').EVENT_TYPES).includes('phase_spend'));
   });
   test('the window restarts after phase_complete and after a budget_exceeded park (retry); a recorded phase_complete stays readable', () => {

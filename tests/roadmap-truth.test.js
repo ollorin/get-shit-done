@@ -3,12 +3,11 @@ const { test, describe, afterEach } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow, events, git } = require('./helpers/roadmap-fixture.js');
+const { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow, events, append, git } = require('./helpers/roadmap-fixture.js');
 
 const dirs = [];
 const project = (phases, cfg) => { const d = makeProject(phases, cfg); dirs.push(d); return d; };
 afterEach(() => { while (dirs.length) fs.rmSync(dirs.pop(), { recursive: true, force: true }); });
-const append = (dir, ev) => fs.appendFileSync(path.join(dir, '.planning', 'EXECUTION_LOG.md'), JSON.stringify(ev) + '\n');
 const ROAD = [{ n: '1', name: 'one' }, { n: '2', name: 'two', deps: 'Phase 1' }, { n: '3', name: 'three' }];
 
 describe('U2 init execute-roadmap fields', () => {

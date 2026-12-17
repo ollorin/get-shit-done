@@ -193,12 +193,10 @@ describe('item 8: run-state files do not fail git-status-clean', () => {
     const check = deriveCheckSet(dir).checks.find((c) => c.id === 'git-status-clean');
     try { execFileSync('sh', ['-c', check.command], { cwd: dir, stdio: 'pipe' }); return true; } catch { return false; }
   };
-  test("the run's own EXECUTION_LOG and CHECKPOINT files are ignored; any other change still fails", () => {
+  test("the run's own CHECKPOINT files are ignored; any other change still fails", () => {
     const dir = project();
-    write(dir, '.planning/EXECUTION_LOG.md', '{"type":"x"}\n');
     git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'log');
     assert.strictEqual(statusClean(dir), true);
-    fs.appendFileSync(path.join(dir, '.planning', 'EXECUTION_LOG.md'), '{"type":"y"}\n');
     write(dir, '.planning/phases/01-p1/CHECKPOINT.json', '{}');
     write(dir, '.planning/phases/01-p1/TASK-CHECKPOINT.json', '{}');
     assert.strictEqual(statusClean(dir), true);

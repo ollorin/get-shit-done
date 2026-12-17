@@ -36,7 +36,16 @@ function runGsdTools(args, cwd = process.cwd(), extraEnv = {}) {
 function createTempProject() {
   const tmpDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'gsd-test-'));
   fs.mkdirSync(path.join(tmpDir, '.planning', 'phases'), { recursive: true });
+  execSync('git init -q', { cwd: tmpDir, stdio: 'pipe' });
+  execSync('git config user.email "gsd-test@example.com"', { cwd: tmpDir, stdio: 'pipe' });
+  execSync('git config user.name "GSD Test"', { cwd: tmpDir, stdio: 'pipe' });
   return tmpDir;
+}
+
+// Seeds execution events through the store, each keeping its own timestamp.
+function seedEvents(dir, ...events) {
+  const { appendEvent } = require('./execution-log.js');
+  events.forEach((e) => appendEvent(dir, e));
 }
 
 // Initializes a git repo in dir and commits everything with `message` (tag it
@@ -9898,13 +9907,11 @@ describe('Phase 52-02: Self-Report Telemetry (analytics.js section + agent-file 
 
     beforeEach(() => {
       tmpDir = createTempProject();
-      // Base EXECUTION_LOG.md fixture so generateReport doesn't early-return
+      // Base events so generateReport doesn't early-return
       // on "no execution history found" before reaching the telemetry section.
-      fs.writeFileSync(
-        path.join(tmpDir, '.planning', 'EXECUTION_LOG.md'),
-        '{"type":"phase_start","phase":1,"timestamp":"2026-01-01T00:00:00Z","name":"fixture-phase"}\n' +
-        '{"type":"phase_complete","phase":1,"timestamp":"2026-01-01T01:00:00Z","name":"fixture-phase"}\n'
-      );
+      seedEvents(tmpDir,
+        { type: 'phase_start', phase: 1, timestamp: '2026-01-01T00:00:00Z', name: 'fixture-phase' },
+        { type: 'phase_complete', phase: 1, timestamp: '2026-01-01T01:00:00Z', name: 'fixture-phase' });
     });
 
     afterEach(() => {
@@ -13270,20 +13277,9 @@ describe('Phase 61-02: project-aware gate pre-pr (MILE-41)', () => {
   });
 
   function createExecutionLog(tmpDir) {
-    // Balanced EXECUTION_LOG.md with phase_start/phase_complete events backed by on-disk evidence
+    // Balanced phase_start/phase_complete events backed by on-disk evidence
     writeVerifiedPhase(tmpDir, '01');
-    const execLogPath = path.join(tmpDir, '.planning', 'EXECUTION_LOG.md');
-    const log = {
-      type: 'phase_start',
-      phase: '01',
-      timestamp: new Date().toISOString(),
-    };
-    const log2 = {
-      type: 'phase_complete',
-      phase: '01',
-      timestamp: new Date().toISOString(),
-    };
-    fs.writeFileSync(execLogPath, JSON.stringify(log) + '\n' + JSON.stringify(log2) + '\n');
+    seedEvents(tmpDir, { type: 'phase_start', phase: '01' }, { type: 'phase_complete', phase: '01' });
   }
 
   test('node-type fixture (package.json with test+lint, no build): returns node checks only', () => {
@@ -13416,8 +13412,8 @@ go 1.21
   test('regression: --mark-passed still writes marker and returns {gate, passed:true, marked:true}', () => {
     createExecutionLog(tmpDir);
 
-    const execLogPath = path.join(tmpDir, '.planning', 'EXECUTION_LOG.md');
-    const initialContent = fs.readFileSync(execLogPath, 'utf-8');
+    const { getHistory } = require('./execution-log.js');
+    const initialCount = getHistory(tmpDir).length;
 
     const result = runGsdTools('gate pre-pr --mark-passed --raw', tmpDir);
     assert.ok(result.success, `Command failed: ${result.error}`);
@@ -13427,25 +13423,14 @@ go 1.21
     assert.strictEqual(parsed.passed, true);
     assert.strictEqual(parsed.marked, true);
 
-    // Check that marker was appended to EXECUTION_LOG.md
-    const updatedContent = fs.readFileSync(execLogPath, 'utf-8');
-    assert.ok(updatedContent.length > initialContent.length);
-    const lines = updatedContent.split('\n').filter(l => l.trim().startsWith('{'));
-    const markerFound = lines.some(l => {
-      try { return JSON.parse(l).type === 'gate_pre_pr_passed'; } catch { return false; }
-    });
-    assert.ok(markerFound, 'gate_pre_pr_passed marker should be in EXECUTION_LOG.md');
+    const events = getHistory(tmpDir);
+    assert.strictEqual(events.length, initialCount + 1);
+    assert.ok(events.some((e) => e.type === 'gate_pre_pr_passed'), 'gate_pre_pr_passed marker should be in the execution events');
   });
 
   test('regression: incomplete-phases error path unchanged', () => {
-    // Create UNBALANCED EXECUTION_LOG.md (phase_start without phase_complete)
-    const execLogPath = path.join(tmpDir, '.planning', 'EXECUTION_LOG.md');
-    const log = {
-      type: 'phase_start',
-      phase: '42',
-      timestamp: new Date().toISOString(),
-    };
-    fs.writeFileSync(execLogPath, JSON.stringify(log) + '\n');
+    // UNBALANCED events (phase_start without phase_complete)
+    seedEvents(tmpDir, { type: 'phase_start', phase: '42' });
 
     const result = runGsdTools('gate pre-pr --raw', tmpDir);
     // Note: output() function exits with code 0 even on errors, so success is true
@@ -13459,16 +13444,12 @@ go 1.21
   });
 
   test('regression: cached gate_pre_pr_passed marker returns {gate, passed:true, cached:true}', () => {
-    // Create EXECUTION_LOG.md with balanced phases AND existing gate_pre_pr_passed marker
-    const execLogPath = path.join(tmpDir, '.planning', 'EXECUTION_LOG.md');
+    // Balanced phases AND an existing gate_pre_pr_passed marker
     writeVerifiedPhase(tmpDir, '01');
-    const entries = [
-      { type: 'phase_start', phase: '01', timestamp: new Date().toISOString() },
-      { type: 'phase_complete', phase: '01', timestamp: new Date().toISOString() },
-      { type: 'gate_pre_pr_passed', timestamp: new Date().toISOString(), checks_passed: true },
-    ];
-    const logContent = entries.map(e => JSON.stringify(e)).join('\n') + '\n';
-    fs.writeFileSync(execLogPath, logContent);
+    seedEvents(tmpDir,
+      { type: 'phase_start', phase: '01' },
+      { type: 'phase_complete', phase: '01' },
+      { type: 'gate_pre_pr_passed', checks_passed: true });
 
     const result = runGsdTools('gate pre-pr --raw', tmpDir);
     assert.ok(result.success, `Command failed: ${result.error}`);

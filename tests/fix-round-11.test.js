@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow } = require('./helpers/roadmap-fixture.js');
+const { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow, events } = require('./helpers/roadmap-fixture.js');
 const tools = require('../get-shit-done/bin/gsd-tools.js');
 const box = require('../get-shit-done/bin/roadmap-box.js');
 const dispatch = require('../get-shit-done/bin/roadmap-dispatch.js');
@@ -50,7 +50,7 @@ describe('R5-16 / R10-G: both phase_complete writers carry the totals, run not g
     writeEvidence(a, 1);
     for (let i = 0; i < 2; i++) leased(a, `s${i}`);
     completePhaseLikeWorkflow(a, 1);
-    const ev = (d) => read(d, '.planning/EXECUTION_LOG.md').split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).filter((e) => e.type === 'phase_complete').pop();
+    const ev = (d) => events(d).filter((e) => e.type === 'phase_complete').pop();
     assert.deepStrictEqual(totals(ev(a)).slice(1), [2, 2]);
     const b = project();
     writeEvidence(b, 1);

@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { makeProject, gsd, git } = require('./helpers/roadmap-fixture.js');
+const { makeProject, gsd, git, events } = require('./helpers/roadmap-fixture.js');
 const reviewGate = require('../get-shit-done/bin/review-gate.js');
 
 const dirs = [];
@@ -208,7 +208,7 @@ describe('roadmap next does not log a repeated look at a running phase', () => {
     const dir = makeProject([{ n: '1', name: 'one' }]);
     dirs.push(dir);
     for (let i = 0; i < 3; i++) assert.strictEqual(gsd(dir, ['roadmap', 'next']).json.phase, '1');
-    const starts = fs.readFileSync(path.join(dir, '.planning', 'EXECUTION_LOG.md'), 'utf8').split('\n').filter((l) => /"type":"phase_start"/.test(l));
+    const starts = events(dir).filter((e) => e.type === 'phase_start');
     assert.strictEqual(starts.length, 1);
   });
 });

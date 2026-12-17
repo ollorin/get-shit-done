@@ -72,7 +72,6 @@ function completePhaseLikeWorkflow(dir, n) {
   return r;
 }
 
-const events = (dir) => fs.readFileSync(path.join(dir, '.planning', 'EXECUTION_LOG.md'), 'utf-8')
-  .split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
+const { appendEvent: append, getHistory: events } = require('../../get-shit-done/bin/execution-log.js');
 
-module.exports = { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow, events, git, phaseDir, TOOLS };
+module.exports = { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow, events, append, git, phaseDir, TOOLS };
