@@ -3179,9 +3179,9 @@ function adoptState(cwd) {
   const none = { out: { rendered: [] } };
   if (!fs.existsSync(path.join(cwd, '.planning', 'STATE.md'))) return none;
   const known = runStore(cwd, (db) => ({ out: stateTemplate(db) !== null }));
-  if (known.exitCode || known.out) return known.exitCode ? known : none;
-  const migrated = migrateState(cwd);
-  return migrated.exitCode ? migrated : runStore(cwd, (db) => ({ out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } }));
+  if (known.exitCode) return known;
+  const migrated = known.out ? known : migrateState(cwd);
+  return migrated.exitCode ? migrated : runStore(cwd, (db, store) => store.tx(db, () => ({ out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } })));
 }
 
 function cmdStateSnapshot(cwd, raw) {

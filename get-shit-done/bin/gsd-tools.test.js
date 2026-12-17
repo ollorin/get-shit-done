@@ -4224,6 +4224,7 @@ describe('atomicWriteFileSync helper (Phase 44-02)', () => {
     // "<file>.tmp-<pid>-<ts>" temp file used by atomicWriteFileSync cannot be
     // created there. Read access (needed earlier in the command) is untouched.
     const planningDir = path.join(tmpDir, '.planning');
+    fs.mkdirSync(path.join(planningDir, 'state')); // the dump directory stays writable; the views are what must fail
     fs.chmodSync(planningDir, 0o555);
 
     try {

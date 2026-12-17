@@ -149,12 +149,12 @@ function planProject({ name, root }, ctx) {
 }
 
 function applyProject({ name, root }, planned, ctx) {
+  const paths = [...new Set([...planned.paths, ...VIEWS, '.planning/state', '.planning/DECISIONS.jsonl'])];
+  const created = untrackedUnder(root, paths);
   const adopted = require('./gsd-tools.js').adoptState(root);
   if (adopted.exitCode) return { error: problem(name, `state migrate refused: ${adopted.out.error}; nothing committed`) };
-  const paths = [...new Set([...planned.paths, ...VIEWS])];
   const configFile = path.join(root, CONFIG);
   const before = fs.readFileSync(configFile);
-  const created = untrackedUnder(root, paths);
   const restore = () => writeAtomic(configFile, before);
   try {
     if (planned.configText !== null) writeAtomic(configFile, planned.configText);

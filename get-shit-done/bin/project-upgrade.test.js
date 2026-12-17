@@ -135,6 +135,9 @@ describe('project upgrade', () => {
     assert.strictEqual(head(b.root), heads[1]);
     assert.strictEqual(git(a.root, 'log', '-1', '--format=%s'), COMMIT_MESSAGE);
     assert.match(git(a.root, 'show', '--name-only', '--format=', 'HEAD'), /\.planning\/ROADMAP\.md/);
+    assert.match(git(a.root, 'show', '--name-only', '--format=', 'HEAD'), /\.planning\/state\/kv\.jsonl/);
+    assert.strictEqual(git(a.root, 'status', '--porcelain'), '');
+    assert.strictEqual(fs.existsSync(path.join(b.root, '.planning/state')), false, 'a refused project gets no dump');
     assert.match(fs.readFileSync(path.join(a.root, '.planning/STATE.md'), 'utf8'), /^<!-- /);
     const after = [head(a.root), snapshot(a.root)];
     assert.strictEqual(run(fx).exitCode, 1);
@@ -299,6 +302,22 @@ describe('project upgrade: review fixes', () => {
     assert.strictEqual(second.exitCode, 0, second.lines.join('\n'));
     assert.match(second.lines.join('\n'), /alpha: committed/);
     assert.strictEqual(fs.readFileSync(path.join(a.root, '.claude/rules/style.md'), 'utf8'), '# Style v2\n');
+  });
+
+  test('a refused commit removes the dump the adopt created, and the next run commits it', () => {
+    const fx = fixture();
+    const [a] = fx.roots;
+    writeAt(a.root, '.planning/STATE.md', '# Project State\n\n## Current Position\n\nPhase: 07 of 07 (Alpha)\nStatus: executing\n');
+    writeAt(a.root, '.planning/ROADMAP.md', '# Roadmap\n\n## v1.0 Fixture\n\n- [ ] Phase 07: Alpha\n\n### Phase 07: Alpha\n\n**Goal:** first\n**Depends on:** None\n');
+    git(a.root, 'add', '-A'); git(a.root, 'commit', '-q', '-m', 'planning');
+    const hook = path.join(a.root, '.git/hooks/pre-commit');
+    fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    assert.strictEqual(run(fx).exitCode, 1);
+    assert.strictEqual(git(a.root, 'status', '--porcelain'), '');
+    assert.deepStrictEqual(fs.readdirSync(path.join(a.root, '.planning/state')), []);
+    fs.rmSync(hook);
+    assert.strictEqual(run(fx).exitCode, 0);
+    assert.match(git(a.root, 'show', '--name-only', '--format=', 'HEAD'), /\.planning\/state\/kv\.jsonl/);
   });
 
   test('a detached HEAD refuses in the plan, before any write', () => {
