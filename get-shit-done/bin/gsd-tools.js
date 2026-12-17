@@ -197,6 +197,7 @@ const { TokenBudgetMonitor } = require('./token-monitor.js');
 const { FailureHandler, executeWithRetry } = require('./failure-handler.js');
 const { CompletionSignal, COMPLETION_STATUS } = require('./completion-signal.js');
 const { TaskChunker, BatchCoordinator, analyzeTask, estimateTaskTokens } = require('./task-chunker.js');
+const { openStore, tx, assertStatus, getPhase, listPhases, getPlan, listPlans, getMilestone, listMilestones, kvGet, kvSet, kvList, appendRunEvent, updatePhaseStatus, updatePlanStatus } = require('../../lib/store/index.js');
 const { estimatePhaseSize, detectOversizedPhases, recommendSplit, validateSplitPreservesDependencies, LIMITS: PHASE_LIMITS } = require('./phase-sizer.js');
 const evalHarness = require('./eval-harness.js');
 const promptBudget = require('./prompt-budget.js');
@@ -1799,63 +1800,85 @@ function cmdStateLoad(cwd, raw) {
 }
 
 function cmdStateGet(cwd, section, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
+  const db = openStore(cwd);
   try {
-    const content = fs.readFileSync(statePath, 'utf-8');
-    
     if (!section) {
-      output({ content }, raw, content);
+      // Return full state snapshot
+      const phases = listPhases(db);
+      const plans = listPlans(db);
+      const milestones = listMilestones(db);
+      const kv = kvList(db);
+      output({ phases, plans, milestones, kv }, raw, JSON.stringify({ phases, plans, milestones, kv }, null, 2));
+      db.close();
       return;
     }
 
-    // Try to find markdown section or field
-    const fieldEscaped = section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    
-    // Check for **field:** value
-    const fieldPattern = new RegExp(`\\*\\*${fieldEscaped}:\\*\\*\\s*(.*)`, 'i');
-    const fieldMatch = content.match(fieldPattern);
-    if (fieldMatch) {
-      output({ [section]: fieldMatch[1].trim() }, raw, fieldMatch[1].trim());
-      return;
-    }
+    const sectionLower = section.toLowerCase();
 
-    // Check for ## Section
-    const sectionPattern = new RegExp(`##\\s*${fieldEscaped}\\s*\n([\\s\\S]*?)(?=\\n##|$)`, 'i');
-    const sectionMatch = content.match(sectionPattern);
-    if (sectionMatch) {
-      output({ [section]: sectionMatch[1].trim() }, raw, sectionMatch[1].trim());
-      return;
+    if (sectionLower === 'phase' || sectionLower === 'phases') {
+      const phases = listPhases(db);
+      output({ phases }, raw, JSON.stringify(phases, null, 2));
+    } else if (sectionLower === 'plan' || sectionLower === 'plans') {
+      const plans = listPlans(db);
+      output({ plans }, raw, JSON.stringify(plans, null, 2));
+    } else if (sectionLower === 'milestone' || sectionLower === 'milestones') {
+      const milestones = listMilestones(db);
+      output({ milestones }, raw, JSON.stringify(milestones, null, 2));
+    } else if (sectionLower.startsWith('phase:')) {
+      const phaseId = section.slice(6);
+      const phase = getPhase(db, phaseId);
+      if (!phase) {
+        output({ error: `Phase not found: ${phaseId}` }, raw, '');
+      } else {
+        output({ phase }, raw, JSON.stringify(phase, null, 2));
+      }
+    } else if (sectionLower.startsWith('plan:')) {
+      const planId = section.slice(5);
+      const plan = getPlan(db, planId);
+      if (!plan) {
+        output({ error: `Plan not found: ${planId}` }, raw, '');
+      } else {
+        output({ plan }, raw, JSON.stringify(plan, null, 2));
+      }
+    } else if (sectionLower.startsWith('kv:')) {
+      const key = section.slice(3);
+      const value = kvGet(db, key);
+      if (value === undefined) {
+        output({ error: `Key not found: ${key}` }, raw, '');
+      } else {
+        output({ key, value }, raw, value);
+      }
+    } else {
+      // Try as kv key
+      const value = kvGet(db, section);
+      if (value !== undefined) {
+        output({ [section]: value }, raw, value);
+      } else {
+        output({ error: `Unknown section: ${section}` }, raw, '');
+      }
     }
-
-    output({ error: `Section or field "${section}" not found` }, raw, '');
-  } catch {
-    error('STATE.md not found');
+    db.close();
+  } catch (e) {
+    db.close();
+    error(`Store error: ${e.message}`);
   }
 }
 
 function cmdStatePatch(cwd, patches, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
+  const db = openStore(cwd);
   try {
-    let content = fs.readFileSync(statePath, 'utf-8');
     const results = { updated: [], failed: [] };
-
-    for (const [field, value] of Object.entries(patches)) {
-      const next = stateSetField(content, field, value);
-      if (next !== null) {
-        content = next;
+    tx(db, () => {
+      for (const [field, value] of Object.entries(patches)) {
+        kvSet(db, field, value);
         results.updated.push(field);
-      } else {
-        results.failed.push(field);
       }
-    }
-
-    if (results.updated.length > 0) {
-      atomicWriteFileSync(statePath, content);
-    }
-
+    });
     output(results, raw, results.updated.length > 0 ? 'true' : 'false');
-  } catch {
-    error('STATE.md not found');
+    db.close();
+  } catch (e) {
+    db.close();
+    error(`Store error: ${e.message}`);
   }
 }
 
@@ -1864,21 +1887,65 @@ function cmdStateUpdate(cwd, field, value) {
     error('field and value required for state update');
   }
 
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
+  const db = openStore(cwd);
   try {
-    const next = stateSetField(fs.readFileSync(statePath, 'utf-8'), field, value);
-    if (next !== null) {
-      atomicWriteFileSync(statePath, next);
-      output({ updated: true });
-    } else {
-      output({ updated: false, reason: `Field "${field}" not found in STATE.md` });
-    }
-  } catch {
-    output({ updated: false, reason: 'STATE.md not found' });
+    kvSet(db, field, value);
+    output({ updated: true });
+    db.close();
+  } catch (e) {
+    db.close();
+    output({ updated: false, reason: e.message });
   }
 }
 
 // ─── State Progression Engine ────────────────────────────────────────────────
+
+function cmdStateAdvancePhase(cwd, phaseId, status, raw) {
+  if (!phaseId || !status) {
+    error('phaseId and status required for state advance-phase');
+  }
+
+  const db = openStore(cwd);
+  try {
+    const phase = getPhase(db, phaseId);
+    if (!phase) {
+      output({ error: `Phase not found: ${phaseId}` }, raw, undefined, 1);
+      db.close();
+      return;
+    }
+
+    // Validate status
+    try {
+      assertStatus('phase', status);
+    } catch (e) {
+      output({ error: e.message }, raw, undefined, 1);
+      db.close();
+      return;
+    }
+
+    const fromStatus = phase.status;
+
+    tx(db, () => {
+      updatePhaseStatus(db, phaseId, status);
+      appendRunEvent(db, {
+        eventType: 'phase_advance',
+        phaseId: phase.id,
+        data: JSON.stringify({ from: fromStatus, to: status })
+      });
+    });
+
+    output({
+      advanced: true,
+      phaseId,
+      from: fromStatus,
+      to: status
+    }, raw, 'true');
+    db.close();
+  } catch (e) {
+    db.close();
+    error(`Store error: ${e.message}`);
+  }
+}
 
 function stateExtractField(content, fieldName) {
   const pattern = new RegExp(`\\*\\*${fieldName}:\\*\\*\\s*(.+)`, 'i');
@@ -1980,87 +2047,74 @@ function unverifiedLast(cwd, raw, currentPlan, totalPlans) {
 }
 
 function cmdStateAdvancePlan(cwd, raw, opts = {}) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw, undefined, 1); return; }
-
-  const split = stateWindow(fs.readFileSync(statePath, 'utf-8'));
-  let content = split.win;
-  const save = () => atomicWriteFileSync(statePath, split.pre + content + split.post);
-  const today = new Date().toISOString().split('T')[0];
-
-  // Try the existing bold-field path FIRST -- if both bold fields parse to
-  // valid numbers, keep the exact existing behavior unchanged (back-compat
-  // with any STATE.md already using bold fields, and with existing tests).
-  const boldCurrentPlan = parseInt(stateExtractField(content, 'Current Plan'), 10);
-  const boldTotalPlans = parseInt(stateExtractField(content, 'Total Plans in Phase'), 10);
-
-  if (!isNaN(boldCurrentPlan) && !isNaN(boldTotalPlans)) {
-    const currentPlan = boldCurrentPlan;
-    const totalPlans = boldTotalPlans;
-    const boldDisk = stateDiskPlanCounts(cwd, content, opts.phase);
-
-    if (boldDisk === null && currentPlan >= totalPlans) { unverifiedLast(cwd, raw, currentPlan, totalPlans); return; }
-    if (boldDisk !== null && boldDisk.summaries >= boldDisk.plans) {
-      content = stateReplaceField(content, 'Status', 'Phase complete — ready for verification') || content;
-      content = stateReplaceField(content, 'Last Activity', today) || content;
-      save();
-      output({ advanced: false, reason: 'last_plan', current_plan: currentPlan, total_plans: totalPlans, status: 'ready_for_verification' }, raw, 'false');
-    } else {
-      const newPlan = currentPlan + 1;
-      content = stateReplaceField(content, 'Current Plan', String(newPlan)) || content;
-      content = stateReplaceField(content, 'Status', 'Ready to execute') || content;
-      content = stateReplaceField(content, 'Last Activity', today) || content;
-      save();
-      output({ advanced: true, previous_plan: currentPlan, current_plan: newPlan, total_plans: totalPlans }, raw, 'true');
-    }
-    return;
-  }
-
-  // Fall back to the real plain-prose "Plan: {N} of {M}{suffix}" line shape.
-  // `phase complete` writes "Plan: Not started" and a plan-phase may leave no Plan line: the disk counts of the
-  // named phase (--phase, else the Phase line) stand in. A line that is neither shape warns on stderr, changes nothing and exits 0.
-  const disk = stateDiskPlanCounts(cwd, content, opts.phase);
-  let parsed = parsePlanProgressLine(content);
-  if (!parsed) {
-    const planLine = (content.match(/^\s*Plan:.*$/im) || [null])[0];
-    const unstarted = planLine === null || /^\s*Plan:\s*(?:not started|none|-|—)?\s*$/i.test(planLine);
-    if (!disk || !unstarted) {
-      // A position line this command cannot read is never rewritten and never an error: a running executor closes its plan either way.
-      const warning = `state advance-plan: cannot parse STATE.md ${planLine === null ? 'no "Plan:" line found' : `line "${planLine.trim()}"`} (expected "Plan: N of M ..."); STATE.md left unchanged`;
-      process.stderr.write(warning + '\n');
-      try { appendEvent(cwd, { type: 'state_advance_unparseable', line: planLine === null ? null : planLine.trim().slice(0, 200) }); } catch { /* the warning already stands */ }
-      output({ advanced: false, reason: 'unparseable_position', warning }, raw, 'false');
+  const db = openStore(cwd);
+  try {
+    // Find current phase (in_progress)
+    const phases = listPhases(db);
+    const currentPhase = phases.find(p => p.status === 'in_progress');
+    if (!currentPhase) {
+      output({ error: 'No phase with status in_progress found' }, raw, undefined, 1);
+      db.close();
       return;
     }
-    const done = disk.summaries;
-    const stub = `Plan: ${done} of ${disk.plans}`;
-    content = planLine === null ? content.replace(/^(\s*Phase:.*)$/im, `$1\n${stub}`) : content.replace(/^\s*Plan:.*$/im, stub);
-    parsed = { currentPlan: done, totalPlans: disk.plans, suffix: '' };
-  } else if (disk) {
-    // The phase directory is the truth: the disk beats a stale Plan line.
-    parsed = { currentPlan: disk.summaries, totalPlans: disk.plans, suffix: parsed.suffix };
-  }
 
-  const { currentPlan, totalPlans, suffix } = parsed;
-  // Only the phase directory closes a phase: every plan there has a SUMMARY. A counter alone never does.
-  const allExecuted = disk !== null && disk.summaries >= disk.plans;
-  if (disk === null && currentPlan >= totalPlans) { unverifiedLast(cwd, raw, currentPlan, totalPlans); return; }
+    // Find current plan in that phase (pending -> in_progress)
+    const plans = listPlans(db, currentPhase.id);
+    const currentPlan = plans.find(p => p.status === 'pending');
+    if (!currentPlan) {
+      output({ error: 'No pending plan found in current phase' }, raw, undefined, 1);
+      db.close();
+      return;
+    }
 
-  if (allExecuted) {
-    content = replacePlanProgressLine(content, totalPlans, totalPlans, 'in current phase complete') || content;
-    content = stateReplaceFieldTolerant(content, 'Status', 'Phase complete — ready for verification') || content;
-    content = stateReplaceFieldTolerant(content, 'Last activity', today) || content;
-    save();
-    output({ advanced: false, reason: 'last_plan', current_plan: totalPlans, total_plans: totalPlans, status: 'ready_for_verification' }, raw, 'false');
-  } else {
-    const newPlan = currentPlan + 1;
-    // The old suffix narrates the plan just finished; with disk counts available restate it from them.
-    const freshSuffix = disk ? `(${disk.summaries} of ${disk.plans} plans executed)` : suffix;
-    content = replacePlanProgressLine(content, newPlan, totalPlans, freshSuffix) || content;
-    content = stateReplaceFieldTolerant(content, 'Status', 'Ready to execute') || content;
-    content = stateReplaceFieldTolerant(content, 'Last activity', today) || content;
-    save();
-    output({ advanced: true, previous_plan: currentPlan, current_plan: newPlan, total_plans: totalPlans }, raw, 'true');
+    // Check if this is the last plan
+    const pendingPlans = plans.filter(p => p.status === 'pending');
+    const isLastPlan = pendingPlans.length === 1;
+
+    const fromStatus = currentPlan.status;
+
+    tx(db, () => {
+      updatePlanStatus(db, currentPlan.id, 'in_progress');
+      appendRunEvent(db, {
+        eventType: 'plan_advance',
+        phaseId: currentPhase.id,
+        planId: currentPlan.id,
+        data: JSON.stringify({ from: fromStatus, to: 'in_progress' })
+      });
+
+      // If this is the last plan, also complete the phase
+      if (isLastPlan) {
+        updatePhaseStatus(db, currentPhase.id, 'completed');
+        appendRunEvent(db, {
+          eventType: 'phase_advance',
+          phaseId: currentPhase.id,
+          data: JSON.stringify({ from: 'in_progress', to: 'completed' })
+        });
+      }
+    });
+
+    if (isLastPlan) {
+      output({
+        advanced: true,
+        planId: currentPlan.id,
+        phaseId: currentPhase.id,
+        from: fromStatus,
+        to: 'in_progress',
+        phaseCompleted: true
+      }, raw, 'true');
+    } else {
+      output({
+        advanced: true,
+        planId: currentPlan.id,
+        phaseId: currentPhase.id,
+        from: fromStatus,
+        to: 'in_progress'
+      }, raw, 'true');
+    }
+    db.close();
+  } catch (e) {
+    db.close();
+    error(`Store error: ${e.message}`);
   }
 }
 
@@ -13651,6 +13705,8 @@ async function main() {
           }
         }
         cmdStatePatch(cwd, patches, raw);
+      } else if (subcommand === 'advance-phase') {
+        cmdStateAdvancePhase(cwd, args[2], args[3], raw);
       } else if (subcommand === 'advance-plan') {
         const phIdx = args.indexOf('--phase');
         cmdStateAdvancePlan(cwd, raw, { phase: phIdx !== -1 ? args[phIdx + 1] : null });
