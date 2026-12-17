@@ -818,7 +818,7 @@ Plans:
 | 65. Worktree Registry & Reaper | v1.16.0 | 0/3 | Not started | - |
 | 66. Parallel Phase Dispatcher | v1.16.0 | 0/3 | Not started | - |
 | 67. Parallel Plan Dispatcher | v1.16.0 | 0/3 | Not started | - |
-| 68. Command Review & Prose Cleanup | v1.16.0 | 0/3 | Not started | - |
+| 68. Command Review & Prose Cleanup | v1.16.0 | 0/2 | Not started | - |
 
 ---
 
@@ -854,9 +854,9 @@ Plans:
 **Plans:** 3/3 plans pending
 
 Plans:
-- [ ] 63-01: Port `gsd-tools state` commands to store (get, set, advance-phase, advance-plan, render)
-- [ ] 63-02: Port `roadmap` and `phase` commands; `roadmap-dispatch next` returns all ready phases up to cap
-- [ ] 63-03: Port decisions, execution-log, leases, waivers, checkpoints; all commands use store IDs; API tests per US-1
+- [ ] 63-01: Command review table (reuse/rewrite/delete verdicts) committed as research; port REUSE/REWRITE `gsd-tools state` commands to store, DELETE ones skipped
+- [ ] 63-02: Port `roadmap` and `phase` commands; `roadmap-dispatch next` returns all ready phases up to cap; delete markdown-patching code paths and JSON files as ported
+- [ ] 63-03: Port decisions, execution-log, leases, waivers, checkpoints; all commands use store IDs; API tests per US-1; delete remaining old code paths
 
 #### Phase 64: Migration & Rendered Views
 
@@ -868,6 +868,7 @@ Plans:
   2. `gsd-tools state render` writes STATE.md, ROADMAP.md, DECISIONS.md from the store marked "generated, do not edit"
   3. A check fails when a committed rendered view differs from what the store renders at that point (stale or hand-edited view)
   4. Deleting the store and re-running migration on committed views restores identical state
+  5. Phase claims and dependencies come from the store, not by parsing ROADMAP.md (ROADMAP.md is a rendered view)
 **Plans:** 3/3 plans pending
 
 Plans:
@@ -885,6 +886,7 @@ Plans:
   2. `gsd-tools worktree reap` removes a registered worktree when its owner is gone and branch has no unmerged work; dirty orphans are reported, not deleted
   3. The runner calls the reaper at start; a rerun after a killed run creates its worktree even when the old branch exists
   4. No new worktree is created while an unreaped orphan exists
+  5. Phase 65 is independent of Phase 66 after 64 — dispatcher runs them in parallel
 **Plans:** 3/3 plans pending
 
 Plans:
@@ -900,13 +902,14 @@ Plans:
 **Success Criteria** (what must be TRUE):
   1. `roadmap-dispatch next` returns all phases whose dependencies are complete, up to `parallel.max_phases`, and reports free slots
   2. Finish-first: a started phase consumes free slots before a new phase starts
-  3. Phases with overlapping declared file claims are not dispatched together
+  3. Phases with overlapping declared file claims are not dispatched together (claims from store, not ROADMAP.md)
   4. Given a synthetic roadmap with two independent phases and one depending on both, the first two run concurrently and the third runs after both
+  5. Phases 65 and 66 are independent after 64 — dispatcher runs them in parallel (first real-life test of the feature)
 **Plans:** 3/3 plans pending
 
 Plans:
 - [ ] 66-01: `roadmap-dispatch next` returns all ready phases up to cap, reports free slots
-- [ ] 66-02: Finish-first scheduling; overlap detection (prefix/directory match); phase claims from ROADMAP.md
+- [ ] 66-02: Finish-first scheduling; overlap detection (prefix/directory match); phase claims from store
 - [ ] 66-03: `execute-roadmap` integration — spawns returned phases in parallel; synthetic roadmap integration test
 
 #### Phase 67: Parallel Plan Dispatcher
@@ -927,20 +930,18 @@ Plans:
 
 #### Phase 68: Command Review & Prose Cleanup
 
-**Goal:** Command verdict table, delete markdown-patching code, remove hand-edit instructions, `decisions amend` for A- rows
+**Goal:** Remove hand-edit instructions, grep test, `decisions amend` for A- rows (review table and code deletion done in 63)
 **Depends on:** Phases 62-67
 **Requirements:** MILE-47 (US-4)
 **Success Criteria** (what must be TRUE):
-  1. A review table is committed listing each state command, its verdict (reuse/rewrite/delete), and reason
-  2. `atomicWriteFileSync` is no longer used for state; separate JSON/JSONL state files are removed
-  3. No workflow or agent prose instructs a hand edit of STATE.md, ROADMAP.md, DECISIONS, or JSON state files; a grep test fails on any new such instruction
-  4. `decisions amend` works for A- rows as well as D- rows through the store
-**Plans:** 3/3 plans pending
+  1. No workflow or agent prose instructs a hand edit of STATE.md, ROADMAP.md, DECISIONS, or JSON state files; a grep test fails on any new such instruction
+  2. `decisions amend` works for A- rows as well as D- rows through the store
+  3. All removed tests deleted/rewritten, not skipped
+**Plans:** 2/2 plans pending
 
 Plans:
-- [ ] 68-01: Command review table committed in research/first phase
-- [ ] 68-02: Remove `atomicWriteFileSync` for state; delete JSON/JSONL state files (no dual-write)
-- [ ] 68-03: Grep test for hand-edit instructions; `decisions amend` extended to A- rows; all removed tests deleted/rewritten
+- [ ] 68-01: Grep test for hand-edit instructions in agents/, commands/, workflows/; `decisions amend` extended to A- rows
+- [ ] 68-02: All removed tests deleted/rewritten; verify no dual-write paths remain; cleanup complete
 
 </details>
 
