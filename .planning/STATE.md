@@ -9,12 +9,12 @@ See: .planning/PROJECT.md (updated 2026-12-17)
 
 ## Current Position
 
-Phase: 63 of 68 (State Command Surface)
-Plan: 63-01 complete
-Status: Executing
-Last activity: 2026-12-17 — Plan 63-01 completed: ported state commands to SQLite store with CRUD helpers, atomic transactions, run events
+Phase: 63 of 65 (Store-backed state with migrate and render)
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-17 — milestone rescoped by owner to 3 remaining phases (63-65); free-model run stopped
 
-Progress: [██░░░░░░░░] ~20% (1 of 5 plans in Phase 63)
+Progress: [███░░░░░░░] 1 of 4 phases complete
 
 ## Performance Metrics
 
