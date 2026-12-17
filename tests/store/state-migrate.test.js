@@ -74,11 +74,14 @@ function migrate(dir) {
   return { status: r.status, json: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr }
 }
 
+// Re-migrating stamps updated_at with the clock, so the comparison leaves the *_at columns out.
+const withoutClock = (row) => Object.fromEntries(Object.entries(row).filter(([k]) => !/_at$/.test(k)))
+
 function dump(dir) {
   const db = store.openStore(dir)
   try {
     return ['phases', 'plans', 'decisions', 'kv', 'state_items']
-      .map((t) => JSON.stringify(db.prepare(`SELECT * FROM ${t} ORDER BY 1`).all()))
+      .map((t) => JSON.stringify(db.prepare(`SELECT * FROM ${t} ORDER BY 1`).all().map(withoutClock)))
       .join('\n')
   } finally {
     db.close()
@@ -97,11 +100,12 @@ test('fresh import reports store counts and phase statuses; a second run leaves 
   assert.deepEqual(first.json.skipped, [])
 
   const db = store.openStore(dir)
-  assert.equal(store.getPhase(db, '07').status, 'completed')
-  assert.equal(store.getPhase(db, '08').status, 'gaps_found')
-  assert.equal(store.getPhase(db, '09').status, 'pending')
-  assert.deepEqual(store.getPhaseDependencies(db, '08'), ['07'])
-  assert.equal(store.getActiveMilestone(db).version, 'v1.0')
+  const phaseRow = (id) => db.prepare('SELECT status, depends_on FROM phases WHERE id = ?').get(id)
+  assert.equal(phaseRow('07').status, 'completed')
+  assert.equal(phaseRow('08').status, 'gaps_found')
+  assert.equal(phaseRow('09').status, 'pending')
+  assert.deepEqual(JSON.parse(phaseRow('08').depends_on), ['07'])
+  assert.equal(db.prepare("SELECT version FROM milestones WHERE status = 'active'").get().version, 'v1.0')
   db.close()
 
   const before = dump(dir)
@@ -148,7 +152,7 @@ test('a STATE.md that is already a generated view is listed as skipped and not i
   assert.equal(result.status, 0)
   assert.deepEqual(result.json.skipped, ['.planning/STATE.md'])
   const db = store.openStore(dir)
-  assert.equal(store.kvGet(db, 'view:STATE.md'), undefined)
+  assert.equal(db.prepare("SELECT value FROM kv WHERE key = 'view:STATE.md'").get(), undefined)
   db.close()
 })
 
@@ -188,7 +192,7 @@ test('a phase status change in the store moves the ROADMAP checkbox and no other
   render(dir)
   assert.ok(readPlanning(dir, 'ROADMAP.md').includes('- [ ] Phase 08: Beta'))
   const db = store.openStore(dir)
-  store.updatePhaseStatus(db, '08', 'completed')
+  db.prepare("UPDATE phases SET status = 'completed' WHERE id = '08'").run()
   db.close()
   assert.equal(render(dir).status, 0)
   const after = readPlanning(dir, 'ROADMAP.md').split('\n')

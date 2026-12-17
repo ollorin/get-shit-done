@@ -19,10 +19,11 @@ function makeRepo(name) {
   return dir
 }
 
+// Schema rows are written as SQL here: the store exports no row helpers (only commands use it).
 function openWithPhase(name) {
   const db = store.openStore(makeRepo(name))
-  store.createMilestone(db, { name: 'm', version: 'v1', status: 'active' })
-  store.createPhase(db, { id: '62', milestoneId: store.getActiveMilestone(db).id, name: 'p', goal: 'g' })
+  db.prepare("INSERT INTO milestones (name, version, status) VALUES ('m', 'v1', 'active')").run()
+  db.prepare("INSERT INTO phases (id, milestone_id, name, goal, status) VALUES ('62', 1, 'p', 'g', 'pending')").run()
   return db
 }
 
@@ -59,9 +60,9 @@ test('openStore sets WAL, foreign keys and user_version; a worktree sees the mai
   assert.equal(a.pragma('journal_mode', { simple: true }), 'wal')
   assert.equal(a.pragma('foreign_keys', { simple: true }), 1)
   assert.equal(a.pragma('user_version', { simple: true }), 2)
-  store.kvSet(a, 'k', 'v')
+  a.prepare("INSERT INTO kv (key, value) VALUES ('k', 'v')").run()
   const b = store.openStore(wt)
-  assert.equal(store.kvGet(b, 'k'), 'v')
+  assert.equal(b.prepare("SELECT value FROM kv WHERE key = 'k'").get().value, 'v')
   a.close()
   b.close()
 })
@@ -74,17 +75,19 @@ test('openStore refuses a store written by a newer schema', () => {
 
 test('tx rolls back on throw, nests, and takes the write lock immediately', () => {
   const db = openWithPhase('tx')
+  const setStatus = (status) => db.prepare('UPDATE phases SET status = ? WHERE id = ?').run(status, '62')
+  const statusOf = () => db.prepare("SELECT status FROM phases WHERE id = '62'").get().status
   assert.throws(() => store.tx(db, () => {
-    store.updatePhaseStatus(db, '62', 'completed')
+    setStatus('completed')
     throw new Error('boom')
   }), /boom/)
-  assert.equal(store.getPhase(db, '62').status, 'pending')
+  assert.equal(statusOf(), 'pending')
 
   store.tx(db, () => {
-    store.tx(db, () => store.updatePhaseStatus(db, '62', 'in_progress'))
-    store.appendRunEvent(db, { eventType: 'e', phaseId: '62' })
+    store.tx(db, () => setStatus('in_progress'))
+    db.prepare("INSERT INTO run_events (event_type, phase_id) VALUES ('e', '62')").run()
   })
-  assert.equal(store.getPhase(db, '62').status, 'in_progress')
+  assert.equal(statusOf(), 'in_progress')
   assert.equal(db.prepare('SELECT COUNT(*) c FROM run_events').get().c, 1)
 
   const other = store.openStore(path.dirname(path.dirname(db.name)))
@@ -95,9 +98,9 @@ test('tx rolls back on throw, nests, and takes the write lock immediately', () =
 
 test('status allow-lists refuse synonyms and match the schema CHECK constraints', () => {
   const db = openWithPhase('status')
-  assert.throws(() => store.updatePhaseStatus(db, '62', 'done'), code('BAD_STATUS'))
-  assert.throws(() => store.assertStatus('nope', 'pending'), code('BAD_STATUS'))
   assert.throws(() => db.prepare("UPDATE phases SET status = 'done'").run(), /CHECK/)
+  assert.throws(() => store.assertStatus('phase', 'done'), code('BAD_STATUS'))
+  assert.throws(() => store.assertStatus('nope', 'pending'), code('BAD_STATUS'))
   for (const [kind, table] of [['phase', 'phases'], ['plan', 'plans'], ['milestone', 'milestones']]) {
     const sql = db.prepare('SELECT sql FROM sqlite_master WHERE name = ?').get(table).sql
     const listed = [...sql.match(/status IN \(([^)]*)\)/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1])
@@ -105,53 +108,35 @@ test('status allow-lists refuse synonyms and match the schema CHECK constraints'
   }
 })
 
-test('phases, plans, milestones: natural keys, dependencies, cascade', () => {
+test('phases and plans: dependencies, natural keys, foreign keys, cascade', () => {
   const db = openWithPhase('crud')
-  store.createPhase(db, { id: '62.1', milestoneId: store.getActiveMilestone(db).id, name: 'd', goal: 'g' })
-  store.setPhaseDependencies(db, '62.1', ['62'])
-  assert.deepEqual(store.getPhaseDependencies(db, '62.1'), ['62'])
-  assert.deepEqual(store.listPhases(db).map((p) => p.id), ['62', '62.1'])
-  assert.throws(() => store.getPhaseByNumber(db, '99'), code('PHASE_NOT_FOUND'))
-  assert.throws(() => store.createPhase(db, { id: '62', milestoneId: 1, name: 'x', goal: 'g' }), /UNIQUE/)
-  assert.throws(() => store.createPhase(db, { id: '70', milestoneId: 999, name: 'x', goal: 'g' }), /FOREIGN KEY/)
+  db.prepare("INSERT INTO phases (id, milestone_id, name, goal, status, depends_on) VALUES ('62.1', 1, 'd', 'g', 'pending', '[\"62\"]')").run()
+  assert.deepEqual(JSON.parse(db.prepare("SELECT depends_on FROM phases WHERE id = '62.1'").get().depends_on), ['62'])
+  assert.throws(() => db.prepare("INSERT INTO phases (id, milestone_id, name, goal, status) VALUES ('62', 1, 'x', 'g', 'pending')").run(), /UNIQUE/)
+  assert.throws(() => db.prepare("INSERT INTO phases (id, milestone_id, name, goal, status) VALUES ('70', 999, 'x', 'g', 'pending')").run(), /FOREIGN KEY/)
 
-  store.createPlan(db, { id: '62-01', phaseId: '62', name: 'n', objective: 'o' })
-  store.updatePlanStatus(db, '62-01', 'completed')
-  assert.equal(store.getPlan(db, '62-01').status, 'completed')
-  assert.deepEqual(store.listPlans(db, '62').map((p) => p.id), ['62-01'])
-  assert.deepEqual(store.listPlans(db, '62.1'), [])
-  store.appendRunEvent(db, { eventType: 'plan_done', phaseId: '62', planId: '62-01' })
-
-  store.deletePhase(db, '62')
-  assert.equal(store.getPlan(db, '62-01'), undefined)
+  db.prepare("INSERT INTO plans (id, phase_id, name, objective, status) VALUES ('62-01', '62', 'n', 'o', 'completed')").run()
+  db.prepare("INSERT INTO run_events (event_type, phase_id, plan_id) VALUES ('plan_done', '62', '62-01')").run()
+  db.prepare("DELETE FROM phases WHERE id = '62'").run()
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM plans WHERE id = '62-01'").get().c, 0)
   assert.equal(db.prepare('SELECT phase_id FROM run_events').get().phase_id, null)
 })
 
 test('only one milestone can be active', () => {
   const db = openWithPhase('active')
-  assert.throws(() => store.createMilestone(db, { name: 'm2', version: 'v2', status: 'active' }), /UNIQUE/)
+  assert.throws(() => db.prepare("INSERT INTO milestones (name, version, status) VALUES ('m2', 'v2', 'active')").run(), /UNIQUE/)
   db.prepare("UPDATE milestones SET status = 'archived'").run()
-  assert.throws(() => store.getActiveMilestone(db), code('NO_ACTIVE_MILESTONE'))
-})
-
-test('kv set, overwrite, get, delete, list', () => {
-  const db = openWithPhase('kv')
-  store.kvSet(db, 'b', '1')
-  store.kvSet(db, 'a', '1')
-  store.kvSet(db, 'a', '2')
-  assert.equal(store.kvGet(db, 'a'), '2')
-  assert.deepEqual(store.kvList(db), [{ key: 'a', value: '2' }, { key: 'b', value: '1' }])
-  store.kvDelete(db, 'a')
-  assert.equal(store.kvGet(db, 'a'), undefined)
+  assert.equal(db.prepare("SELECT COUNT(*) c FROM milestones WHERE status = 'active'").get().c, 0)
 })
 
 test('8 concurrent processes x 50 writes lose no row and hit no SQLITE_BUSY', async () => {
   const repo = makeRepo('concurrent')
   store.openStore(repo).close()
   const worker = `
-    const { openStore, tx, kvSet } = require(process.argv[1])
+    const { openStore, tx } = require(process.argv[1])
     const db = openStore(process.argv[2])
-    for (let i = 0; i < 50; i++) tx(db, () => kvSet(db, process.argv[3] + '-' + i, 'x'))
+    const put = db.prepare('INSERT INTO kv (key, value) VALUES (?, ?)')
+    for (let i = 0; i < 50; i++) tx(db, () => put.run(process.argv[3] + '-' + i, 'x'))
     db.close()`
   const run = (n) => new Promise((resolve) => {
     const child = spawn(process.execPath, ['-e', worker, STORE_MODULE, repo, `w${n}`], { stdio: ['ignore', 'ignore', 'pipe'] })
@@ -162,7 +147,7 @@ test('8 concurrent processes x 50 writes lose no row and hit no SQLITE_BUSY', as
   const results = await Promise.all(Array.from({ length: 8 }, (_, n) => run(n)))
   assert.deepEqual(results.filter((r) => r.c !== 0), [])
   const db = store.openStore(repo)
-  const keys = new Set(store.kvList(db).map((r) => r.key))
+  const keys = new Set(db.prepare('SELECT key FROM kv').all().map((r) => r.key))
   for (let n = 0; n < 8; n++) for (let i = 0; i < 50; i++) assert.ok(keys.has(`w${n}-${i}`), `w${n}-${i}`)
   assert.equal(keys.size, 400)
   db.close()
