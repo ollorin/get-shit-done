@@ -1083,6 +1083,7 @@ Use AskUserQuestion:
 **Commit roadmap (after approval or auto mode):**
 
 ```bash
+node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" state migrate
 node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create roadmap ([N] phases)" --files .planning/ROADMAP.md .planning/STATE.md .planning/REQUIREMENTS.md
 ```
 

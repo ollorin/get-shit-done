@@ -105,31 +105,30 @@ describe('record', () => {
     assert.strictEqual(second.action, 'park');
     assert.ok(second.events.some(e => e.type === 'phase_parked'));
   });
-  test('a bare status word or synonym is read as its status; text over a complete phase never walks the ladder; only "deferred" on an incomplete phase is a usage error', () => {
+  test('a bare status word is read as its status; a synonym or other unknown status is refused; free text over a complete phase never walks the ladder', () => {
     const ladder = () => { throw new Error('ladder must not run'); };
     const done = { complete: true, errors: [] };
     const open = { complete: false, errors: ['x'] };
     assert.strictEqual(rec('completed', done, [], ladder).action, 'complete');
     assert.strictEqual(rec('completed', open).action, 'gap_cycle');
-    for (const w of ['complete', 'done', 'ok', 'retry', 'deferred', 'gaps']) assert.strictEqual(rec(w, done, [], ladder).action, 'complete', w);
-    for (const w of ['complete', 'done', 'ok', 'gaps']) assert.strictEqual(rec(w, open).action, 'gap_cycle', w);
-    const retry = rec('retry', open, [], () => ({ action: 'retry', attempts: 1 }));
-    assert.deepStrictEqual([retry.action, retry.events[0].type], ['retry', 'phase_retry']);
-    const bad = rec('deferred', open, [], ladder);
-    assert.deepStrictEqual([bad.action, bad.events], [undefined, []]);
-    assert.match(bad.usage_error, /completed_with_deferrals/);
+    for (const w of ['complete', 'done', 'ok', 'retry', 'deferred', 'gaps']) {
+      const refused = rec(w, done, [], ladder);
+      assert.deepStrictEqual([refused.action, refused.events], [undefined, []], w);
+      assert.match(refused.usage_error, new RegExp(`unknown status "${w}"; allowed: completed\\|gaps_found\\|completed_with_deferrals\\|blocked\\|human_needed\\|failed`), w);
+    }
+    for (const status of ['ok', 'weird']) assert.match(rec({ status }, done, [], ladder).usage_error, /unknown status/, status);
     assert.strictEqual(rec('agent exploded', done, [], ladder).action, 'complete');
     assert.strictEqual(rec('agent exploded', { complete: false, errors: [] }, [], () => ({ action: 'retry', attempts: 1 })).events[0].type, 'phase_retry');
   });
   test('a completion recorded without a reported `completed` carries gates_pending 5a/5b; a reported one does not', () => {
     const done = { complete: true, errors: [] };
     const ladder = () => { throw new Error('ladder must not run'); };
-    for (const r of ['All done!', { status: 'done' }, { status: 'gaps_found' }, { status: 'weird' }, 'deferred', 'gaps']) {
+    for (const r of ['All done!', { status: 'gaps_found' }]) {
       const out = rec(r, done, [], ladder);
       assert.strictEqual(out.action, 'complete', JSON.stringify(r));
       assert.deepStrictEqual(out.gates_pending, ['5a', '5b'], JSON.stringify(r));
     }
-    for (const r of ['completed', { status: 'completed' }, 'done', 'ok', 'pass', 'succeeded', 'passed', 'finished']) {
+    for (const r of ['completed', { status: 'completed' }]) {
       const out = rec(r, done, [], ladder);
       assert.strictEqual(out.action, 'complete', JSON.stringify(r));
       assert.strictEqual(out.gates_pending, undefined, JSON.stringify(r));
@@ -177,7 +176,7 @@ describe('record', () => {
     assert.strictEqual(called, false);
   });
   test('unparseable non-death text is a failure', () => {
-    assert.strictEqual(rec('gibberish', {}, [], () => ({ action: 'escalate' })).action, 'fail');
+    assert.strictEqual(rec('gibberish text', {}, [], () => ({ action: 'escalate' })).action, 'fail');
   });
 });
 

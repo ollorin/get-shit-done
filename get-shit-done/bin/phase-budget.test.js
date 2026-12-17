@@ -90,10 +90,10 @@ describe('CLI-4: budget', () => {
   });
   test('roadmap record prints a spawns_without_lease notice (not a refusal) when the log shows spawn events and no lease', () => {
     log({ type: 'task_outcome', phase: '1', timestamp: iso(1) }, { type: 'model_selected', phase: '1', timestamp: iso(2) });
-    const r = json(['roadmap', 'record', '--phase', '1', '--result', 'retry']);
+    const r = json(['roadmap', 'record', '--phase', '1', '--result', 'agent crashed']);
     assert.deepStrictEqual(r.notices.map((n) => [n.type, n.spawn_events, n.leases]), [['spawns_without_lease', 2, 0]]);
     leased('a', 0, 5);
-    assert.deepStrictEqual(json(['roadmap', 'record', '--phase', '1', '--result', 'retry']).notices.map((n) => [n.spawn_events, n.leases]), []);
+    assert.deepStrictEqual(json(['roadmap', 'record', '--phase', '1', '--result', 'agent crashed']).notices.map((n) => [n.spawn_events, n.leases]), []);
   });
 });
 

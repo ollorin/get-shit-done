@@ -129,7 +129,7 @@ test('a state update after phase add does not revert the new phase (63-R03)', ()
   assert.match(read(dir, 'STATE.md'), /^Status: X$/m)
 })
 
-const { makeProject, writeEvidence, gsd } = require('../helpers/roadmap-fixture.js')
+const { makeProject, writeEvidence, gsd, completePhaseLikeWorkflow } = require('../helpers/roadmap-fixture.js')
 const statusOf = (dir, id) => query(dir, `SELECT status FROM phases WHERE id = '${id}'`)[0].status
 
 test('phase complete persists in the store and survives a later state update (63-R03)', () => {
@@ -185,4 +185,40 @@ test('milestone complete marks the milestones row completed and the STATE status
   assert.deepEqual(query(dir, `SELECT status FROM milestones WHERE version = 'v1.0'`), [{ status: 'completed' }])
   assert.match(read(dir, 'STATE.md'), /^Status: v1\.0 milestone complete$/m)
   assert.ok(fs.existsSync(path.join(dir, '.planning', 'milestones', 'v1.0-ROADMAP.md')))
+})
+
+test('init execute-phase migrates an unmigrated git project once (63-R05)', () => {
+  const dir = project('init-migrates', { migrate: false })
+  assert.equal(run(dir, 'init', 'execute-phase', '1', '--legacy').json.state_migrated, true)
+  assert.equal(run(dir, 'state', 'update', 'Status', 'after-init').status, 0)
+  const again = run(dir, 'init', 'execute-phase', '1', '--legacy').json
+  assert.equal(again.state_migrated, false)
+  assert.equal(run(dir, 'state', 'get', 'Status').json.Status, 'after-init')
+})
+
+test('init execute-phase reports a migrate refusal with exit 0 and leaves STATE.md alone', () => {
+  const dir = project('init-refuses', { migrate: false })
+  const conflicted = `${stateText()}\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> other\n`
+  fs.writeFileSync(path.join(dir, '.planning', 'STATE.md'), conflicted)
+  const r = run(dir, 'init', 'execute-phase', '1', '--legacy')
+  assert.equal(r.status, 0)
+  assert.equal(r.json.state_migrated, false)
+  assert.match(r.json.state_migrate_error, /merge conflict markers/)
+  assert.equal(read(dir, 'STATE.md'), conflicted)
+})
+
+test('roadmap record refuses a status synonym and writes no event; completed on a complete phase records complete', () => {
+  const dir = makeProject([{ n: '1', name: 'one' }])
+  assert.equal(run(dir, 'state', 'migrate').status, 0)
+  const count = () => query(dir, 'SELECT COUNT(*) AS n FROM run_events WHERE event_type <> \'gate_baseline\'')[0].n
+  const before = count()
+  for (const result of ['done', '{"status":"ok"}']) {
+    const r = run(dir, 'roadmap', 'record', '--phase', '1', '--result', result)
+    assert.equal(r.status, 1, result)
+    assert.match(r.stderr + r.stdout, /unknown status "(done|ok)"; allowed: completed\|gaps_found/)
+  }
+  assert.equal(count(), before)
+  writeEvidence(dir, 1)
+  completePhaseLikeWorkflow(dir, 1)
+  assert.equal(run(dir, 'roadmap', 'record', '--phase', '1', '--result', 'completed').json.action, 'complete')
 })

@@ -212,17 +212,17 @@ describe('dispatch CLI', () => {
     assert.ok(log.some((e) => e.type === 'dispatch_end' && e.stale === true && e.reason === 'session died'));
     assert.strictEqual(log.filter((e) => e.type === 'dispatch_begin').length, 2);
   });
-  test('roadmap record maps a bare status synonym on an incomplete phase to the real result; only "deferred" is rejected, naming the JSON form', () => {
-    const r = run(['roadmap', 'record', '--phase', '1', '--result', 'complete']);
+  test('roadmap record refuses a bare status synonym and "deferred", naming the allowed list; `completed` on an incomplete phase is recorded incomplete', () => {
+    for (const w of ['complete', 'retry', 'deferred']) {
+      const r = run(['roadmap', 'record', '--phase', '1', '--result', w]);
+      assert.notStrictEqual(r.status, 0, w);
+      assert.match(r.stderr, new RegExp(`unknown status "${w}"; allowed: completed\\|gaps_found`), w);
+    }
+    assert.ok(!logEvents(dir).some((e) => e.type === 'phase_incomplete'));
+    const r = run(['roadmap', 'record', '--phase', '1', '--result', 'completed']);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.match(r.stdout, /gap_cycle|incomplete|"action"/);
     assert.ok(logEvents(dir).some((e) => e.type === 'phase_incomplete'));
     assert.ok(!logEvents(dir).some((e) => e.type === 'phase_complete'));
-    const retry = run(['roadmap', 'record', '--phase', '1', '--result', 'retry']);
-    assert.strictEqual(retry.status, 0, retry.stderr);
-    const d = run(['roadmap', 'record', '--phase', '1', '--result', 'deferred']);
-    assert.notStrictEqual(d.status, 0);
-    assert.match(d.stderr, /completed_with_deferrals/);
   });
 });
 
@@ -259,11 +259,10 @@ describe('workflow prose matches the lease rule', () => {
     write('.planning/phases/9-x/9-VERIFICATION.md', 'deferred to future phase\n');
     assert.match(spawnSync('sh', ['-c', cmd], { cwd: dir, encoding: 'utf8' }).stdout, /9-VERIFICATION\.md/, 'VERIFICATION prose still trips');
   });
-  test('execute-roadmap sends a bare synonym of completed through 5a/5b before roadmap record, and says what to do on deferred', () => {
+  test('execute-roadmap sends `completed` through 5a/5b before roadmap record, and says what to do on deferred', () => {
     const t = read('execute-roadmap.md');
     const line = t.split('\n').find((l) => l.startsWith('- `completed`'));
     assert.ok(line, 'completed branch present');
-    for (const w of ['done', 'ok', 'passed', 'complete']) assert.ok(line.includes(`\`${w}\``), w);
     assert.match(line, /run \*\*5a\*\* then \*\*5b\*\* first/);
     assert.match(line, /bare `deferred`[^.]*re-read the coordinator's JSON/);
   });

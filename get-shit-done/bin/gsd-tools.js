@@ -1755,24 +1755,28 @@ const STATE_NOT_MIGRATED = { out: { error: 'store has no project state', hint: '
 const PHASE_COMPLETE = 'Phase complete — ready for verification';
 const refusal = (message) => ({ out: { error: message }, exitCode: 1 });
 
-// Runs fn(db, store) on an open store; fn answers { out, rawValue, exitCode }. A store that cannot open or fails is exit 1.
-function withStore(cwd, raw, fn) {
+// Runs fn(db, store) on an open store and answers { out, rawValue, exitCode } as a value; a store that cannot open or fails is exit 1.
+function runStore(cwd, fn) {
+  const failed = (e) => ({ out: { error: `${e.code || 'STORE_ERROR'}: ${e.message}` }, exitCode: 1 });
   let db;
   let store;
   try {
     store = require('./state-store.js');
     db = store.openStore(cwd);
   } catch (e) {
-    return output({ error: `${e.code || 'STORE_ERROR'}: ${e.message}` }, raw, undefined, 1);
+    return failed(e);
   }
-  let answer;
   try {
-    answer = fn(db, store);
+    return fn(db, store);
   } catch (e) {
-    return output({ error: `${e.code || 'STORE_ERROR'}: ${e.message}` }, raw, undefined, 1);
+    return failed(e);
   } finally {
     db.close();
   }
+}
+
+function withStore(cwd, raw, fn) {
+  const answer = runStore(cwd, fn);
   if (answer.errorText) return error(answer.errorText);
   return output(answer.out, raw, answer.rawValue, answer.exitCode ?? 0);
 }
@@ -2960,6 +2964,12 @@ function upsertPlans(db, plans) {
 }
 
 function cmdStateMigrate(cwd, raw) {
+  const answer = migrateState(cwd);
+  return output(answer.out, raw, undefined, answer.exitCode ?? 0);
+}
+
+// Imports STATE.md, ROADMAP.md, DECISIONS.jsonl and the legacy state files; a refusal is a value, never an exit.
+function migrateState(cwd) {
   const { load: loadDecisions } = require('./decisions.js');
   const planningDir = path.join(cwd, '.planning');
   const readOpt = (name) => {
@@ -2967,9 +2977,9 @@ function cmdStateMigrate(cwd, raw) {
     return fs.existsSync(p) ? fs.readFileSync(p, 'utf-8') : null;
   };
   const unview = (text) => (text !== null && text.startsWith(`${STATE_VIEW_MARKER}\n`) ? text.slice(STATE_VIEW_MARKER.length + 1) : text);
-  const refuse = (file, reason) => output(
-    { error: `${file}: ${reason}`, hint: 'fix the file, then rerun gsd-tools state migrate' }, raw, undefined, 1
-  );
+  const refuse = (file, reason) => ({
+    out: { error: `${file}: ${reason}`, hint: 'fix the file, then rerun gsd-tools state migrate' }, exitCode: 1,
+  });
 
   const stateText = unview(readOpt('STATE.md'));
   const roadmapText = unview(readOpt('ROADMAP.md'));
@@ -3006,7 +3016,7 @@ function cmdStateMigrate(cwd, raw) {
   });
   const activeLast = [...milestones.filter((m) => m.status !== 'active'), ...milestones.filter((m) => m.status === 'active')];
 
-  return withStore(cwd, raw, (db, store) => {
+  return runStore(cwd, (db, store) => {
     store.tx(db, () => {
       const putKv = db.prepare(`INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
       if (state) {
@@ -10816,6 +10826,15 @@ function initFilePaths(cwd, phaseInfo) {
   };
 }
 
+// A project whose store holds no STATE.md view is imported once on init; a refusal is reported, never an exit (63-R05).
+function migrateOnInit(cwd) {
+  const probe = fs.existsSync(path.join(cwd, '.planning', 'STATE.md'))
+    && runStore(cwd, (db) => ({ out: { unmigrated: stateTemplate(db) === null } }));
+  if (!probe || probe.exitCode || !probe.out.unmigrated) return { state_migrated: false };
+  const answer = migrateState(cwd);
+  return answer.exitCode ? { state_migrated: false, state_migrate_error: answer.out.error } : { state_migrated: true };
+}
+
 function cmdInitExecutePhase(cwd, phase, includes, raw, gate) {
   if (!phase) {
     error('phase required for init execute-phase');
@@ -10828,7 +10847,9 @@ function cmdInitExecutePhase(cwd, phase, includes, raw, gate) {
   if (stackLock.stack_rule_missing && stackLock.stack_lock_enforced) error(stackLock.stack_notice);
   if (stackLock.stack_notice) process.stderr.write(`Notice: ${stackLock.stack_notice}\n`);
 
+  const migration = migrateOnInit(cwd);
   const result = {
+    ...migration,
     ...projectContext.contextFields(cwd),
     ...stackLock,
     ...autoModeFields(cwd),

@@ -42,7 +42,7 @@ Applies when `.planning/PROJECT.md` or `.planning/STATE.md` is absent while `.pl
 1. Create `.planning/PROJECT.md` from `@~/.claude/get-shit-done/templates/project.md`, using the brief's Identity and scope, the config's `project` block, and (when present) the PRDs in `.planning/prds/pending/`. Validated requirements are empty (nothing has shipped); Active requirements start as hypotheses, as in new-project step 4 for greenfield.
 2. Create `.planning/STATE.md` from `@~/.claude/get-shit-done/templates/state.md`, with Current Position `Phase: Not started (defining requirements)`.
 3. There is no MILESTONES.md: step 3 suggests `v1.0`, and step 1 skips that read. Step 4 then adds the Current Milestone section to the new PROJECT.md, and step 5 only updates the new STATE.md.
-4. Commit the two files: `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: initialize project for first milestone" --files .planning/PROJECT.md .planning/STATE.md`. Then continue with step 1.
+4. Import the new STATE.md into the store with `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" state migrate`, then commit the two files: `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: initialize project for first milestone" --files .planning/PROJECT.md .planning/STATE.md`. Then continue with step 1.
 
 ## 1. Load Context
 
@@ -532,6 +532,7 @@ elif ! mv .planning/prds/pending/{SELECTED_PRD_SLUG}.md .planning/prds/done/{SEL
   echo "Then re-run the commit step once the file is in place."
   exit 1
 fi
+node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" state migrate
 node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create milestone v[X.Y] roadmap — {SELECTED_PRD_SLUG} PRD promoted" --files .planning/ROADMAP.md .planning/STATE.md .planning/REQUIREMENTS.md .planning/DECISIONS.jsonl .planning/DECISIONS.md .planning/prds/pending/{SELECTED_PRD_SLUG}.md .planning/prds/done/{SELECTED_PRD_SLUG}.md
 ```
 
@@ -543,6 +544,7 @@ PRD promoted: .planning/prds/done/{SELECTED_PRD_SLUG}.md
 
 **If PRD_DRIVEN=false:**
 ```bash
+node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" state migrate
 node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create milestone v[X.Y] roadmap ([N] phases)" --files .planning/ROADMAP.md .planning/STATE.md .planning/REQUIREMENTS.md .planning/DECISIONS.jsonl .planning/DECISIONS.md
 ```
 
