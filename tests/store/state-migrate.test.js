@@ -1,0 +1,163 @@
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const { execFileSync, spawnSync } = require('child_process')
+const { test, before, after } = require('node:test')
+const assert = require('node:assert/strict')
+const store = require('../../lib/store/index.js')
+
+const TOOLS = path.resolve(__dirname, '../../get-shit-done/bin/gsd-tools.js')
+let root
+
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'ignore' })
+
+function makeRepo(name) {
+  const dir = path.join(root, name)
+  fs.mkdirSync(dir)
+  git(dir, 'init', '-q')
+  git(dir, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init')
+  return dir
+}
+
+const STATE_MD = [
+  '# Project State', '',
+  '## Current Position', '',
+  'Phase: 08 of 09 (Beta)', 'Plan: 1 of 2', 'Status: executing', '',
+  '## Session Continuity', '',
+  'Last activity: 2026-12-17', '',
+  '## Decisions', '',
+  '- Use SQLite for state', '- Keep markdown views', '',
+  '## Blockers', '',
+  'None', '',
+  '## Performance Metrics', '',
+  '| Plan | Duration | Tasks | Files |', '|------|----------|-------|-------|',
+  '| 07-01 | 3 min | 2 tasks | 4 files |', '',
+].join('\n')
+
+const ROADMAP_MD = [
+  '# Roadmap', '',
+  '## v1.0 Fixture', '',
+  '- [x] Phase 07: Alpha (shipped)',
+  '- [ ] Phase 08: Beta', '',
+  '### Phase 07: Alpha (shipped)', '',
+  '**Goal:** first', '**Depends on:** None', '',
+  '### Phase 08: Beta', '',
+  '**Goal:** second', '**Depends on:** Phase 07', '',
+  '## v1.1 Second', '',
+  '### Phase 09: Gamma', '',
+  '**Goal:** third', '**Depends on:** Phase 08', '',
+].join('\n')
+
+const DECISION_LINES = [
+  { id: 'D-1', ts: '2026-12-01T00:00:00Z', kind: 'decision', status: 'binding', phases: ['07'], source: 'owner', question: 'Store?', answer: 'SQLite', reversibility: 'cheap' },
+  { id: 'A-2', ts: '2026-12-02T00:00:00Z', kind: 'assumption', status: 'open', phases: ['08'], source: 'plan-check', question: 'Views?', default: 'yes', reversibility: 'cheap' },
+]
+
+function writeFixture(dir) {
+  const planning = path.join(dir, '.planning')
+  const write = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(planning, rel)), { recursive: true })
+    fs.writeFileSync(path.join(planning, rel), text)
+  }
+  write('STATE.md', STATE_MD)
+  write('ROADMAP.md', ROADMAP_MD)
+  write('DECISIONS.jsonl', DECISION_LINES.map((r) => JSON.stringify(r)).join('\n') + '\n')
+  write('phases/07-alpha/07-01-PLAN.md', '---\nwave: 1\ndepends_on: []\nfiles_modified: []\n---\n# plan\n')
+  write('phases/07-alpha/07-01-SUMMARY.md', '# done\n')
+  write('phases/08-beta/08-01-PLAN.md', '---\nwave: 2\ndepends_on: ["08-00"]\nfiles_modified: []\n---\n# plan\n')
+  write('phases/08-beta/08-VERIFICATION.md', '---\nstatus: gaps_found\n---\n# verification\n')
+  return dir
+}
+
+function migrate(dir) {
+  const r = spawnSync(process.execPath, [TOOLS, 'state', 'migrate'], { cwd: dir, encoding: 'utf-8' })
+  return { status: r.status, json: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr }
+}
+
+function dump(dir) {
+  const db = store.openStore(dir)
+  try {
+    return ['phases', 'plans', 'decisions', 'kv', 'state_items']
+      .map((t) => JSON.stringify(db.prepare(`SELECT * FROM ${t} ORDER BY 1`).all()))
+      .join('\n')
+  } finally {
+    db.close()
+  }
+}
+
+before(() => { root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-migrate-'))) })
+after(() => fs.rmSync(root, { recursive: true, force: true }))
+
+test('fresh import reports store counts and phase statuses; a second run leaves every table identical', () => {
+  const dir = writeFixture(makeRepo('fresh'))
+  const first = migrate(dir)
+  assert.equal(first.status, 0, first.stderr)
+  assert.equal(first.json.migrated, true)
+  assert.deepEqual(first.json.counts, { milestones: 2, phases: 3, plans: 2, decisions: 2, fields: 4, items: 3 })
+  assert.deepEqual(first.json.skipped, [])
+
+  const db = store.openStore(dir)
+  assert.equal(store.getPhase(db, '07').status, 'completed')
+  assert.equal(store.getPhase(db, '08').status, 'gaps_found')
+  assert.equal(store.getPhase(db, '09').status, 'pending')
+  assert.deepEqual(store.getPhaseDependencies(db, '08'), ['07'])
+  assert.equal(store.getActiveMilestone(db).version, 'v1.0')
+  db.close()
+
+  const before = dump(dir)
+  const second = migrate(dir)
+  assert.equal(second.status, 0)
+  assert.deepEqual(second.json.counts, first.json.counts)
+  assert.equal(dump(dir), before)
+  assert.ok(before.includes('"view:STATE.md"'), 'the STATE.md template is stored')
+})
+
+test('an unparseable DECISIONS.jsonl line refuses with the file named and writes nothing; the fixed file migrates', () => {
+  const dir = writeFixture(makeRepo('bad-jsonl'))
+  const planning = path.join(dir, '.planning', 'DECISIONS.jsonl')
+  fs.writeFileSync(planning, `${JSON.stringify(DECISION_LINES[0])}\n{not json\n`)
+  const refused = migrate(dir)
+  assert.equal(refused.status, 1)
+  assert.match(refused.json.error, /^\.planning\/DECISIONS\.jsonl: /)
+  const db = store.openStore(dir)
+  assert.equal(db.pragma('user_version', { simple: true }), 2)
+  for (const t of ['milestones', 'phases', 'plans', 'decisions', 'kv', 'state_items']) {
+    assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n, 0, `${t} must stay empty`)
+  }
+  db.close()
+
+  fs.writeFileSync(planning, DECISION_LINES.map((r) => JSON.stringify(r)).join('\n') + '\n')
+  assert.equal(migrate(dir).status, 0)
+})
+
+test('a STATE.md with conflict markers refuses and imports nothing', () => {
+  const dir = writeFixture(makeRepo('conflict'))
+  fs.writeFileSync(path.join(dir, '.planning', 'STATE.md'), `${STATE_MD}\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> branch\n`)
+  const refused = migrate(dir)
+  assert.equal(refused.status, 1)
+  assert.match(refused.json.error, /^\.planning\/STATE\.md: /)
+  const db = store.openStore(dir)
+  assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM kv`).get().n, 0)
+  db.close()
+})
+
+test('a STATE.md that is already a generated view is listed as skipped and not imported', () => {
+  const dir = writeFixture(makeRepo('view'))
+  fs.writeFileSync(path.join(dir, '.planning', 'STATE.md'), `${'<!-- generated by gsd-tools state render from the GSD store; do not edit -->'}\n${STATE_MD}`)
+  const result = migrate(dir)
+  assert.equal(result.status, 0)
+  assert.deepEqual(result.json.skipped, ['.planning/STATE.md'])
+  const db = store.openStore(dir)
+  assert.equal(store.kvGet(db, 'view:STATE.md'), undefined)
+  db.close()
+})
+
+test('outside a git repository the migrate refuses with NOT_A_GIT_REPO', () => {
+  const plain = path.join(root, 'plain')
+  fs.mkdirSync(plain)
+  writeFixture(plain)
+  const result = migrate(plain)
+  assert.equal(result.status, 1)
+  assert.match(result.json.error, /^NOT_A_GIT_REPO: /)
+  assert.equal(fs.existsSync(path.join(plain, '.git')), false)
+})

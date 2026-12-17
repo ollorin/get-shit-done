@@ -58,7 +58,7 @@ test('openStore sets WAL, foreign keys and user_version; a worktree sees the mai
   const a = store.openStore(repo)
   assert.equal(a.pragma('journal_mode', { simple: true }), 'wal')
   assert.equal(a.pragma('foreign_keys', { simple: true }), 1)
-  assert.equal(a.pragma('user_version', { simple: true }), 1)
+  assert.equal(a.pragma('user_version', { simple: true }), 2)
   store.kvSet(a, 'k', 'v')
   const b = store.openStore(wt)
   assert.equal(store.kvGet(b, 'k'), 'v')
