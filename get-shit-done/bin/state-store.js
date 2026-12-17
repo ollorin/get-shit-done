@@ -163,11 +163,29 @@ function dumpText(db, table) {
   return rows.map((r) => `${JSON.stringify(r)}\n`).join('')
 }
 
+const STATE_BACKUP_PATHS = ['.planning/state', '.planning/gsd-state.db', '.planning/.gitattributes', '.planning/.gitignore']
+
+// Lines the backup needs in the nested git files; a project's own lines stay, missing ones are appended.
+const GIT_FILES = {
+  '.gitattributes': ['gsd-state.db binary', 'state/*.jsonl text eol=lf'],
+  '.gitignore': ['!gsd-state.db', '!state/', 'gsd-state.db.*.tmp']
+}
+
+function ensureGitFiles(planning) {
+  Object.entries(GIT_FILES).forEach(([name, lines]) => {
+    const file = path.join(planning, name)
+    const have = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : ''
+    const missing = lines.filter((l) => !have.split('\n').includes(l))
+    if (missing.length > 0) fs.writeFileSync(file, `${have}${have === '' || have.endsWith('\n') ? '' : '\n'}${missing.join('\n')}\n`)
+  })
+}
+
 function writeDump(db) {
   const planning = planningOf.get(db)
   if (!planning || !fs.existsSync(planning)) return
   const dir = path.join(planning, 'state')
   fs.mkdirSync(dir, { recursive: true })
+  ensureGitFiles(planning)
   tableNames(db).forEach((table) => {
     const file = path.join(dir, `${table}.jsonl`)
     const text = dumpText(db, table)
@@ -198,6 +216,18 @@ function restoreDump(db, dir) {
   })
 }
 
+// Consistent copy of the live store (rows still in the WAL included); call outside a transaction. Never read by code.
+function snapshot(db) {
+  const planning = planningOf.get(db)
+  if (!planning || !fs.existsSync(planning)) throw fail('NO_PLANNING', 'no .planning directory')
+  const out = path.join(planning, 'gsd-state.db')
+  const tmp = `${out}.${process.pid}.tmp`
+  fs.rmSync(tmp, { force: true })
+  db.prepare('VACUUM INTO ?').run(tmp)
+  fs.renameSync(tmp, out)
+  return '.planning/gsd-state.db'
+}
+
 function tx(db, fn) {
   const outer = !db.inTransaction
   return db.transaction(() => {
@@ -207,4 +237,4 @@ function tx(db, fn) {
   }).immediate()
 }
 
-module.exports = { VIEW_MARKER, resolveStorePath, openStore, tx, tableNames, dumpText, restoreDump }
+module.exports = { VIEW_MARKER, STATE_BACKUP_PATHS, snapshot, resolveStorePath, openStore, tx, tableNames, dumpText, restoreDump }

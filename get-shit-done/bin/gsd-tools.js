@@ -1760,8 +1760,10 @@ function withStore(cwd, raw, fn) {
 }
 
 // One write: fn(db) and the re-render of the listed views share a transaction. A refusal, or a call that changed no row, renders nothing.
+const SNAPSHOT_AFTER = new Set(['phase complete', 'milestone complete']);
+
 function withStateWrite(cwd, raw, command, fn, views = ['STATE.md']) {
-  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+  return withStore(cwd, raw, (db, store) => withSnapshot(db, store, SNAPSHOT_AFTER.has(command), () => store.tx(db, () => {
     if (views.every((v) => viewTemplate(db, v) === null)) return STATE_NOT_MIGRATED;
     const before = totalChanges(db);
     const answer = fn(db);
@@ -1772,7 +1774,18 @@ function withStateWrite(cwd, raw, command, fn, views = ['STATE.md']) {
       renderViews(db, cwd, views);
     }
     return answer;
-  }));
+  })));
+}
+
+// A snapshot failure after the committed write is exit 1, never swallowed; `state snapshot` is the rerun.
+function withSnapshot(db, store, wanted, write) {
+  const answer = write();
+  if (!wanted || !answer.out || answer.exitCode) return answer;
+  try {
+    return { ...answer, out: { ...answer.out, snapshot: store.snapshot(db) } };
+  } catch (e) {
+    return { out: { error: `SNAPSHOT_FAILED: state committed; snapshot failed: ${e.message}; rerun gsd-tools state snapshot` }, exitCode: 1 };
+  }
 }
 
 const totalChanges = (db) => db.prepare('SELECT total_changes() AS n').get().n;
@@ -2262,7 +2275,10 @@ function cmdCommit(cwd, message, files, raw, amend, trailers = []) {
   }
 
   // Stage files
-  const filesToStage = files && files.length > 0 ? files : ['.planning/'];
+  const named = files && files.length > 0 ? files : ['.planning/'];
+  const withViews = named.some((f) => ['.planning/STATE.md', '.planning/ROADMAP.md', '.planning/DECISIONS.md'].includes(f));
+  const backup = withViews ? require('./state-store.js').STATE_BACKUP_PATHS.filter((p) => fs.existsSync(path.join(cwd, p)) && !named.includes(p)) : [];
+  const filesToStage = [...named, ...backup];
   for (const file of filesToStage) {
     execGit(cwd, ['add', file]);
   }
@@ -13558,6 +13574,8 @@ async function main() {
       const subcommand = args[1];
       if (subcommand === 'migrate') {
         cmdStateMigrate(cwd, raw);
+      } else if (subcommand === 'snapshot') {
+        withStore(cwd, raw, (db, store) => (viewTemplate(db, 'STATE.md') === null ? STATE_NOT_MIGRATED : { out: { snapshot: store.snapshot(db) } }));
       } else if (subcommand === 'render') {
         cmdStateRender(cwd, raw);
       } else if (subcommand === 'update') {

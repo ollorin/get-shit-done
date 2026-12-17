@@ -15,7 +15,7 @@ const { migrateConfig, neededMigrationIds } = require('./profile-migrations.js')
 const { dirtyLines, commitPaths, untrackedUnder, isRepo, onBranch, forkSha } = require('./project-upgrade-git.js');
 const { appendRun, readRuns, RECORD_ID_RE } = require('./project-upgrade-log.js');
 const { parseJsonc } = require('./jsonc.js');
-const { VIEW_MARKER } = require('./state-store.js');
+const { VIEW_MARKER, STATE_BACKUP_PATHS } = require('./state-store.js');
 
 const COMMIT_MESSAGE = 'chore(gsd): upgrade framework files';
 const FORK_ROOT = path.join(__dirname, '..', '..');
@@ -149,7 +149,7 @@ function planProject({ name, root }, ctx) {
 }
 
 function applyProject({ name, root }, planned, ctx) {
-  const paths = [...new Set([...planned.paths, ...VIEWS, '.planning/state', '.planning/DECISIONS.jsonl'])];
+  const paths = [...new Set([...planned.paths, ...VIEWS, ...STATE_BACKUP_PATHS, '.planning/DECISIONS.jsonl'])];
   const created = untrackedUnder(root, paths);
   const adopted = require('./gsd-tools.js').adoptState(root);
   if (adopted.exitCode) return { error: problem(name, `state migrate refused: ${adopted.out.error}; nothing committed`) };

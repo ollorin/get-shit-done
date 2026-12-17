@@ -316,8 +316,11 @@ describe('project upgrade: review fixes', () => {
     assert.strictEqual(git(a.root, 'status', '--porcelain'), '');
     assert.deepStrictEqual(fs.readdirSync(path.join(a.root, '.planning/state')), []);
     fs.rmSync(hook);
+    writeAt(a.root, '.planning/gsd-state.db', 'snapshot-bytes');
     assert.strictEqual(run(fx).exitCode, 0);
-    assert.match(git(a.root, 'show', '--name-only', '--format=', 'HEAD'), /\.planning\/state\/kv\.jsonl/);
+    const committed = git(a.root, 'show', '--name-only', '--format=', 'HEAD');
+    ['.planning/state/kv.jsonl', '.planning/gsd-state.db', '.planning/.gitattributes', '.planning/.gitignore'].forEach((f) => assert.ok(committed.split('\n').includes(f), `${f} committed`));
+    assert.strictEqual(git(a.root, 'status', '--porcelain'), '');
   });
 
   test('a detached HEAD refuses in the plan, before any write', () => {
