@@ -3195,6 +3195,83 @@ function cmdStateMigrate(cwd, raw) {
   return output({ migrated: true, counts, skipped }, raw);
 }
 
+// Pure: template + store rows -> STATE.md body (marker added by the caller). Values are inserted once, never re-scanned.
+function renderStateText(template, fields, items) {
+  const fieldValue = new Map(fields.map((f) => [f.name.toLowerCase(), f.value]));
+  const listLines = (list) => items
+    .filter((it) => it.list === list)
+    .map((it) => (list === 'metrics' ? it.text : `- ${it.text}`));
+  const nonEmpty = { decisions: listLines('decisions').length > 0, blockers: listLines('blockers').length > 0 };
+  let current = null;
+  const lines = template.split('\n').flatMap((line) => {
+    if (/^#{2,3}\s/.test(line)) current = stateListOf(line);
+    if (current && nonEmpty[current] && STATE_NONE_LINES.includes(line.trim())) return [];
+    const list = line.match(/^\{\{list:(\w+)\}\}$/);
+    if (list) return listLines(list[1]);
+    return [line.replace(/\{\{field:([^}]+)\}\}/g, (_m, name) => fieldValue.get(name.toLowerCase()) ?? '')];
+  });
+  const text = lines.join('\n');
+  const metrics = listLines('metrics');
+  if (metrics.length > 0 && !template.includes('{{list:metrics}}')) {
+    return `${text.replace(/\n*$/, '\n')}\n## Performance Metrics\n\n${METRICS_TABLE_HEAD}\n${metrics.join('\n')}\n`;
+  }
+  return text;
+}
+
+// Edge: reads the store, writes each generated view (a view with no template in the store is skipped).
+function renderViews(db, cwd, views) {
+  const { render: renderDecisions, ownerTitle } = require('./decisions.js');
+  const planning = path.join(cwd, '.planning');
+  const written = [];
+  const writeView = (name, body) => {
+    atomicWriteFileSync(path.join(planning, name), `${STATE_VIEW_MARKER}\n${body}`);
+    written.push(`.planning/${name}`);
+  };
+  const stateTemplate = db.prepare(`SELECT value FROM kv WHERE key = 'view:STATE.md'`).get();
+  if (views.includes('STATE.md') && stateTemplate) {
+    const fields = db.prepare(`SELECT key, value FROM kv WHERE key LIKE 'field:%'`).all()
+      .map((r) => ({ name: r.key.slice('field:'.length), value: r.value }));
+    const items = db.prepare(`SELECT list, text FROM state_items ORDER BY id`).all();
+    writeView('STATE.md', renderStateText(stateTemplate.value, fields, items));
+  }
+  const roadmapTemplate = db.prepare(`SELECT value FROM kv WHERE key = 'view:ROADMAP.md'`).get();
+  if (views.includes('ROADMAP.md') && roadmapTemplate) {
+    const statusOf = new Map(db.prepare(`SELECT id, status FROM phases`).all().map((r) => [r.id, r.status]));
+    const box = (line) => {
+      const m = line.match(/^- \[( |x)\] Phase (\d+[a-z]?(?:\.\d+)?):/);
+      const status = m ? statusOf.get(normalizePhaseName(m[2])) : undefined;
+      return status === undefined ? line : `- [${status === 'completed' ? 'x' : ' '}]${line.slice(5)}`;
+    };
+    writeView('ROADMAP.md', roadmapTemplate.value.split('\n').map(box).join('\n'));
+  }
+  if (views.includes('DECISIONS.md')) {
+    const records = db.prepare(`SELECT data FROM decisions`).all()
+      .map((r) => JSON.parse(r.data))
+      .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+    writeView('DECISIONS.md', renderDecisions(records, ownerTitle(cwd)));
+  }
+  return written;
+}
+
+function cmdStateRender(cwd, raw) {
+  const store = require('../../lib/store/index.js');
+  let rendered;
+  try {
+    const db = store.openStore(cwd);
+    try {
+      if (!db.prepare(`SELECT 1 FROM kv WHERE key = 'view:STATE.md'`).get()) {
+        return output({ error: 'store has no project state', hint: 'run gsd-tools state migrate' }, raw, undefined, 1);
+      }
+      rendered = renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']);
+    } finally {
+      db.close();
+    }
+  } catch (e) {
+    return output({ error: `${e.code || 'STORE_ERROR'}: ${e.message}` }, raw, undefined, 1);
+  }
+  return output({ rendered }, raw);
+}
+
 function cmdStateSnapshot(cwd, raw) {
   const statePath = path.join(cwd, '.planning', 'STATE.md');
 
@@ -13908,6 +13985,8 @@ async function main() {
       const subcommand = args[1];
       if (subcommand === 'migrate') {
         cmdStateMigrate(cwd, raw);
+      } else if (subcommand === 'render') {
+        cmdStateRender(cwd, raw);
       } else if (subcommand === 'update') {
         cmdStateUpdate(cwd, args[2], args[3]);
       } else if (subcommand === 'get') {
