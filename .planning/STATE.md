@@ -5,16 +5,16 @@
 See: .planning/PROJECT.md (updated 2026-12-17)
 
 **Core value:** Claude learns to make autonomous decisions based on the user's reasoning patterns, only stopping for actions that are irreversible, external, or cost money — dramatically reducing interaction overhead while preserving safety
-**Current focus:** v1.16.0 SQLite Project State — Phase 62: SQLite Store Foundation (Plan 62-01 complete)
+**Current focus:** v1.16.0 SQLite Project State — Phase 63: State Command Surface (Plan 63-01 complete)
 
 ## Current Position
 
-Phase: 62 of 68 (SQLite Store Foundation)
-Plan: 62-01 complete
+Phase: 63 of 68 (State Command Surface)
+Plan: 63-01 complete
 Status: Executing
-Last activity: 2026-12-17 — Plan 62-01 completed: store foundation with schema, WAL mode, BEGIN IMMEDIATE transactions, status validation
+Last activity: 2026-12-17 — Plan 63-01 completed: ported state commands to SQLite store with CRUD helpers, atomic transactions, run events
 
-Progress: [██░░░░░░░░] ~20% (1 of ~5 plans in Phase 62)
+Progress: [██░░░░░░░░] ~20% (1 of 5 plans in Phase 63)
 
 ## Performance Metrics
 
@@ -62,12 +62,19 @@ Recent decisions affecting current work:
 - [Phase 62-01]: Versioned migrations with schema_version table
 - [Phase 62-01]: Separate tables for each entity type
 - [Phase 62-01]: CHECK constraints + application-level validation for status enums
+- [Phase 63-01]: FK references changed from rowid to TEXT id for proper referential integrity
+- [Phase 63-01]: All state commands ported to use SQLite store (no STATE.md access)
+- [Phase 63-01]: Run events recorded atomically with state changes in same transaction
+- [Phase 63-01]: Markdown-patching helper functions deleted (stateExtractField, stateReplaceField, etc.)
 
 ### Pending Todos
 
 - Reconcile v1.13.0 status: phases 41-43 were defined 2026-03-11 but never formally executed, yet their scope (gsd:prd, new-milestone PRD integration, docs-updater) exists in the codebase. Audit and archive v1.13 properly — do not double-build.
 - Plan 62-02: Entity CRUD operations for all 9 tables
 - Plan 62-03: Concurrency stress tests (8 parallel writers × 50 updates)
+- Plan 63-02: Port roadmap commands (get-phase, analyze, update-plan-progress)
+- Plan 63-03: Port phase commands (add, insert, remove, complete)
+- Plan 63-04: Port roadmap-dispatch command
 
 ### Blockers/Concerns
 
@@ -75,6 +82,7 @@ None.
 
 ### Next Steps
 
+- Execute Plan 63-02: Port roadmap commands to store
 - Execute Plan 62-02: Add entity CRUD operations and prepared statements
 - Execute Plan 62-03: Add concurrency stress tests
 

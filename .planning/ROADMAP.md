@@ -122,7 +122,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 **Risk domains:** storage, state-management
 **Rigour:** standard
 **Plans:** 4 plans
-- [ ] 63-01: Store CRUD helpers + state get/set/advance-phase/advance-plan ported to store
+- [x] 63-01: Store CRUD helpers + state get/set/advance-phase/advance-plan ported to store
 - [ ] 63-02: Phase/roadmap CRUD (add/insert/remove/complete) ported to store
 - [ ] 63-03: roadmap-dispatch next + decisions/execution-log/leases/waivers/checkpoints ported to store
 - [ ] 63-04: state render + API tests for all ported commands + cleanup verification
@@ -196,7 +196,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
 | 62 | v1.16.0 | 1/4 | In progress | 2026-12-17 |
-| 63 | v1.16.0 | 0/4 | Not started | - |
+| 63 | v1.16.0 | 1/4 | In progress | 2026-12-17 |
 | 64 | v1.16.0 | 0/TBD | Not started | - |
 | 65 | v1.16.0 | 0/TBD | Not started | - |
 | 66 | v1.16.0 | 0/TBD | Not started | - |
