@@ -251,15 +251,7 @@ Based on user selection, route to appropriate workflow:
 <step name="update_session">
 Before proceeding to routed workflow, update session continuity:
 
-Update STATE.md:
-
-```markdown
-## Session Continuity
-
-Last session: [now]
-Stopped at: Session resumed, proceeding to [action]
-Resume file: [updated if applicable]
-```
+Record the session with `gsd-tools state record-session --stopped-at "Session resumed, proceeding to [action]"`.
 
 This ensures if session ends unexpectedly, next resume knows the state.
 </step>
@@ -277,7 +269,7 @@ If STATE.md is missing but other artifacts exist:
 4. Count pending todos in .planning/todos/pending/
 5. Check for .continue-here files → Session continuity
 
-Reconstruct and write STATE.md, then proceed normally.
+Reconstruct the state, import it with `gsd-tools state migrate`, then proceed normally.
 
 This handles cases where:
 

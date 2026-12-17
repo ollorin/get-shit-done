@@ -841,7 +841,7 @@ if [ -n "$PLAN_REQS" ] && [ "$PLAN_REQS" != "[]" ] && [ "$PLAN_REQS" != "null" ]
   node ~/.claude/get-shit-done/bin/gsd-tools.js requirements mark-complete "${PLAN_REQS}"
 fi
 
-# Also update ROADMAP.md progress row (status becomes "Executed", not "Complete": the tool marks Complete only after a passed {N}-VERIFICATION.md)
+# Also update the roadmap progress row (status becomes "Executed", not "Complete": the tool marks Complete only after a passed {N}-VERIFICATION.md)
 node ~/.claude/get-shit-done/bin/gsd-tools.js roadmap update-plan-progress "${PHASE_NUMBER}"
 ```
 

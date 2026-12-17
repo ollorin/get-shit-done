@@ -2968,7 +2968,7 @@ function cmdStateMigrate(cwd, raw) {
   return output(answer.out, raw, undefined, answer.exitCode ?? 0);
 }
 
-// Imports STATE.md, ROADMAP.md, DECISIONS.jsonl and the legacy state files; a refusal is a value, never an exit.
+// Imports STATE.md, ROADMAP.md, the decision ledger and the legacy state files; a refusal is a value, never an exit.
 function migrateState(cwd) {
   const decisions = require('./decisions.js');
   const planningDir = path.join(cwd, '.planning');

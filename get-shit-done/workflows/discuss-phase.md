@@ -577,7 +577,7 @@ Confirm: "Committed: docs(${padded_phase}): capture phase context"
 </step>
 
 <step name="update_state">
-Update STATE.md with session info:
+Record the session with `gsd-tools state record-session`:
 
 ```bash
 node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" state record-session \

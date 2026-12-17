@@ -10,7 +10,7 @@ allowed-tools:
 ---
 
 <objective>
-Mark milestone {{version}} complete, archive to milestones/, and update ROADMAP.md and REQUIREMENTS.md.
+Mark milestone {{version}} complete, archive to milestones/, and update the roadmap and REQUIREMENTS.md.
 
 Purpose: Create historical record of shipped version, archive milestone artifacts (roadmap + requirements), and prepare for next milestone.
 Output: Milestone archived (roadmap + requirements), PROJECT.md evolved, git tagged.
@@ -85,7 +85,7 @@ Output: Milestone archived (roadmap + requirements), PROJECT.md evolved, git tag
    - Create `.planning/milestones/v{{version}}-ROADMAP.md`
    - Extract full phase details from ROADMAP.md
    - Fill milestone-archive.md template
-   - Update ROADMAP.md to one-line summary with link
+   - Collapse the milestone in ROADMAP.md to a one-line summary with link (`gsd-tools state migrate` imports it)
 
 5. **Archive requirements:**
 

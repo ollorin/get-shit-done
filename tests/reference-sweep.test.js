@@ -99,3 +99,24 @@ test('every field a workflow\'s "Parse JSON for:" line names exists in the CLI s
   assert.deepStrictEqual(missing, []);
   assert.deepStrictEqual(unknownInitFields('Parse JSON for: `executor_model`, `zzz_no_such_field`.', 'fixture.md', sources), ['zzz_no_such_field  (fixture.md)']);
 });
+
+const STATE_FILE = /STATE\.md|ROADMAP\.md|DECISIONS\.(md|jsonl)|EXECUTION_LOG|CHECKPOINT\.json|TASK-CHECKPOINT|DEFERRED\.json|execution-state\.json|dispatch-leases\.json/;
+const EDIT_WORD = /Edit tool|Write tool|\b(write|writes|edit|edits|update|updates|append|overwrite|patch|rewrite)\b|by hand|manually/i;
+const VIA_COMMAND = /gsd-tools|\/gsd:|`(state|roadmap|phase|milestone|plan|deferred|decisions) [a-z-]+/;
+const PROHIBITION = /\b(never|do not|don't)\b/i;
+
+// A line instructing a hand-edit of a state file that the store now owns.
+const handEdit = (line) => STATE_FILE.test(line) && EDIT_WORD.test(line) && !VIA_COMMAND.test(line) && !PROHIBITION.test(line);
+
+test('no shipped prose instructs a hand-edit of a state file', () => {
+  const hits = DIRS.flatMap(mdFiles).flatMap((file) =>
+    fs.readFileSync(path.join(ROOT, file), 'utf8').split('\n')
+      .flatMap((text, i) => (handEdit(text) ? [`${file}:${i + 1}: ${text.trim()}`] : [])));
+  assert.deepStrictEqual(hits, []);
+});
+
+test('the hand-edit predicate flags an instruction and passes a command and a prohibition', () => {
+  assert.strictEqual(handEdit('Update STATE.md with the Edit tool'), true);
+  assert.strictEqual(handEdit('Run `gsd-tools state patch --Status x`'), false);
+  assert.strictEqual(handEdit('Never edit STATE.md by hand'), false);
+});

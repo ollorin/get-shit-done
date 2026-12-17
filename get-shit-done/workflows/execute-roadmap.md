@@ -324,7 +324,7 @@ node ~/.claude/get-shit-done/bin/gsd-tools.js execution-log event \
 
 Otherwise (interactive) show the interrupted run (last phase started, status, `gsd-tools execution-log history`) and ask `Type "resume", "restart" (discards the run history) or "stop".`
 
-**Resume flow:** nothing is replayed from the log by hand. `roadmap next` skips every phase whose on-disk truth is complete, re-enters each started-but-incomplete phase through its own CHECKPOINT.json `resume_from` (the spawn carries the resume brief), and keeps a phase that was itself parked parked unless `--retry-parked` was passed.
+**Resume flow:** nothing is replayed from the log by hand. `roadmap next` skips every phase whose on-disk truth is complete, re-enters each started-but-incomplete phase through its own checkpoint row `resume_from` (the spawn carries the resume brief), and keeps a phase that was itself parked parked unless `--retry-parked` was passed.
 </step>
 
 <step name="completion">

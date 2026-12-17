@@ -140,3 +140,17 @@ test('8 concurrent processes x 50 writes lose no row and hit no SQLITE_BUSY', as
   assert.equal(keys.size, 400)
   db.close()
 })
+
+test('get-shit-done/bin writes no state view or former state file outside renderViews and the importer', () => {
+  const binDir = path.resolve(__dirname, '../../get-shit-done/bin')
+  const sources = Object.fromEntries(fs.readdirSync(binDir).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js'))
+    .map((f) => [f, fs.readFileSync(path.join(binDir, f), 'utf8')]))
+  const tools = sources['gsd-tools.js']
+  const start = tools.indexOf('function migrateState(')
+  const importer = tools.slice(start, tools.indexOf('\n}\n', start))
+  assert.ok(importer.includes('EXECUTION_LOG.md'), 'control: the importer names the legacy log')
+  const rest = { ...sources, 'gsd-tools.js': tools.replace(importer, '') }
+  const forbidden = /atomicWriteFileSync\((statePath|roadmapPath)|(write|append)\w*\([^)\n]*(EXECUTION_LOG|DEFERRED\.json|execution-state\.json|CHECKPOINT\.json|DECISIONS\.jsonl|dispatch-leases)/i
+  const hits = Object.entries(rest).filter(([, text]) => forbidden.test(text)).map(([f]) => f)
+  assert.deepEqual(hits, [])
+})

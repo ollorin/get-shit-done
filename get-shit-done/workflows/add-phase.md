@@ -58,18 +58,6 @@ The CLI handles:
 Extract from result: `phase_number`, `padded`, `name`, `slug`, `directory`.
 </step>
 
-<step name="update_project_state">
-Update STATE.md to reflect the new phase:
-
-1. Read `.planning/STATE.md`
-2. Under "## Accumulated Context" → "### Roadmap Evolution" add entry:
-   ```
-   - Phase {N} added: {description}
-   ```
-
-If "Roadmap Evolution" section doesn't exist, create it.
-</step>
-
 <step name="completion">
 Present completion summary:
 

@@ -136,7 +136,7 @@ Execute each wave in sequence. Plans of a wave run one after another, except tha
 1. Per executor, `git worktree add -b wt/{phase}-{plan_id} .tmp/wt-{phase}-{plan_id} HEAD` (git refuses two worktrees on one branch). Copy the git-ignored local-stack version pins listed in the project's shared-stack rule from the main checkout into the worktree, never a remote project link. Write each executor's claim rows into `.tmp/phase-file-claims.md` of the MAIN checkout (coordinator only), then `dispatch begin --role executor --plan {plan}`.
 2. Brief each executor: PROJECT_ROOT is its worktree; it records its resume point with `gsd-tools plan checkpoint {plan_id}` (the store is shared by every worktree); commit only on its `wt/` branch with explicit pathspecs; never run the stack reset or a live test bucket (the stack lock stays serialized: run only tests that need no served runtime); write no STATE.md, ROADMAP.md, REQUIREMENTS.md, execution event or DECISIONS ledger entry (the coordinator alone writes them).
 3. When both return, merge the two `wt/` branches into the phase branch one at a time with `git merge --no-ff`; a conflict stops the pair: run `git merge --abort`, remove both worktrees with `git worktree remove --force`, delete both `wt/` branches with `git branch -D`, `dispatch end` both leases, then re-run the two plans serially (leftover `wt/` branches would make a serial re-run's `git worktree add -b` fail). For a resume, read each executor's checkpoint from its own worktree path.
-4. Run the gates once on the merged tree, then write STATE.md and ROADMAP.md once.
+4. Run the gates once on the merged tree, then record the outcomes once (`gsd-tools plan complete`, `roadmap update-plan-progress`).
 5. Remove each worktree with `git worktree remove .tmp/wt-{phase}-{plan_id}` and its branch with `git branch -d wt/{phase}-{plan_id}`, then `dispatch end` both leases.
 
 Initialize context tracking: `COMPLETED_CONTEXT_BLOCK = ""` (updated after each wave completes).
@@ -209,7 +209,7 @@ Initialize context tracking: `COMPLETED_CONTEXT_BLOCK = ""` (updated after each 
      prompt="
        <objective>
        Execute plan {plan_number} of phase {phase_number}-{phase_name}.
-       Commit each task atomically. Create SUMMARY.md. Update STATE.md and ROADMAP.md (single executor only: in two-executor mode the coordinator alone writes STATE.md and ROADMAP.md after both executors return; you write neither).
+       Commit each task atomically. Create SUMMARY.md. Record the outcome with `gsd-tools plan complete` and `roadmap update-plan-progress` (single executor only: in two-executor mode the coordinator alone records them after both executors return; you record neither).
        </objective>
 
        <execution_context>
@@ -253,7 +253,7 @@ Initialize context tracking: `COMPLETED_CONTEXT_BLOCK = ""` (updated after each 
      prompt="
        <objective>
        Execute plan {plan_number} of phase {phase_number}-{phase_name}.
-       Commit each task atomically. Create SUMMARY.md. Update STATE.md and ROADMAP.md (single executor only: in two-executor mode the coordinator alone writes STATE.md and ROADMAP.md after both executors return; you write neither).
+       Commit each task atomically. Create SUMMARY.md. Record the outcome with `gsd-tools plan complete` and `roadmap update-plan-progress` (single executor only: in two-executor mode the coordinator alone records them after both executors return; you record neither).
        </objective>
 
        <execution_context>

@@ -1,6 +1,6 @@
 <purpose>
 
-Start a new milestone cycle for an existing project. Loads project context, gathers milestone goals (from MILESTONE-CONTEXT.md or conversation), updates PROJECT.md and STATE.md, optionally runs parallel research, defines scoped requirements with REQ-IDs, spawns the roadmapper to create phased execution plan, and commits all artifacts. Brownfield equivalent of new-project.
+Start a new milestone cycle for an existing project. Loads project context, gathers milestone goals (from MILESTONE-CONTEXT.md or conversation), updates PROJECT.md and the state, optionally runs parallel research, defines scoped requirements with REQ-IDs, spawns the roadmapper to create phased execution plan, and commits all artifacts. Brownfield equivalent of new-project.
 
 </purpose>
 
@@ -41,7 +41,7 @@ Applies when `.planning/PROJECT.md` or `.planning/STATE.md` is absent while `.pl
 
 1. Create `.planning/PROJECT.md` from `@~/.claude/get-shit-done/templates/project.md`, using the brief's Identity and scope, the config's `project` block, and (when present) the PRDs in `.planning/prds/pending/`. Validated requirements are empty (nothing has shipped); Active requirements start as hypotheses, as in new-project step 4 for greenfield.
 2. Create `.planning/STATE.md` from `@~/.claude/get-shit-done/templates/state.md`, with Current Position `Phase: Not started (defining requirements)`.
-3. There is no MILESTONES.md: step 3 suggests `v1.0`, and step 1 skips that read. Step 4 then adds the Current Milestone section to the new PROJECT.md, and step 5 only updates the new STATE.md.
+3. There is no MILESTONES.md: step 3 suggests `v1.0`, and step 1 skips that read. Step 4 then adds the Current Milestone section to the new PROJECT.md, and step 5 only starts the new state.
 4. Import the new STATE.md into the store with `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" state migrate`, then commit the two files: `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: initialize project for first milestone" --files .planning/PROJECT.md .planning/STATE.md`. Then continue with step 1.
 
 ## 1. Load Context
@@ -150,9 +150,9 @@ Add/update:
 
 Update Active requirements section and "Last updated" footer.
 
-## 5. Update STATE.md
+## 5. Start the state
 
-Re-Read STATE.md fresh before editing — the read in step 1 predates any research spawn and a concurrent session may have advanced it; apply only the Current Position change to the current contents. **See @~/.claude/get-shit-done/references/shared-file-writes.md.**
+Set the Current Position in STATE.md; `gsd-tools state migrate` imports it with the roadmap.
 
 ```markdown
 ## Current Position
@@ -434,7 +434,7 @@ Create roadmap for milestone v[X.Y]:
 3. Map every requirement to exactly one phase
 4. Derive 2-5 success criteria per phase (observable user behaviors)
 5. Validate 100% coverage
-6. Write files immediately (ROADMAP.md, STATE.md, update REQUIREMENTS.md traceability)
+6. Write files immediately (ROADMAP.md, STATE.md, update REQUIREMENTS.md traceability); `gsd-tools state migrate` imports them
 7. Return ROADMAP CREATED with summary and `## Decision Points`
 
 Rigour: Auto (auto_mode, references/auto-mode.md K2): take the proposal of the approved `composition` gate; never widen it. Interactive: ask the owner once whether this milestone, or which phases of it, is a throwaway feasibility spike. The spike phases and roots are passed to the roadmap gate request in step 11, whose approval is the only authority for a spike (`references/rigour.md`); no `D-` or `A-` row authorises one. The roadmapper writes the informational `**Rigour**: spike` and `**Spike roots**: <paths>` lines on each spike phase (its 1-5 spike questions are the success criteria; no line = `standard`) and, in EVERY phase section, `**Risk domains:** <comma list of configured risk-domain names | none>`, and returns rigour, risk domains and budget per phase.
@@ -497,9 +497,9 @@ Agent(prompt="
 
 <instructions>
 The roadmap below has been approved by the user. Write files now:
-1. Write ROADMAP.md with the approved phase structure
+1. Write ROADMAP.md with the approved phase structure (`gsd-tools state migrate` imports it)
 2. Write REQUIREMENTS.md with the generated MILE-XX requirements and traceability
-3. Update STATE.md for new milestone
+3. Write STATE.md for the new milestone (imported by the same `gsd-tools state migrate`)
 4. Return ROADMAP CREATED
 
 Approved roadmap:

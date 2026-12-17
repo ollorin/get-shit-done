@@ -126,7 +126,7 @@ The key is read via `loadConfig()` in `gsd-tools.js` with the same "top-level ke
 | Detected by | Roadmap orchestrator | Phase coordinator (`execute-phase.md`) |
 | Granularity | Lifecycle step (discuss/research/plan/execute/verify) | Task index within a single plan |
 | Self-stop available | No: detected dead after the fact | No: works until done; detected dead after the fact |
-| Resume artifact | Phase `CHECKPOINT.json` | `TASK-CHECKPOINT.json` |
+| Resume artifact | Phase checkpoint (store row) | Plan checkpoint (`plan checkpoint`, store row) |
 | Wait/respawn pattern | Sleep-loop capped at 6h, always local to the roadmap orchestrator | Same sleep-loop pattern, but bubbles up to the coordinator's own caller if the wait is >= 30 minutes (a phase coordinator has less budget to spend sleeping than the top-level roadmap orchestrator) |
 
 Both layers log distinct `execution-log event --type` values so a post-mortem can tell which layer intervened: coordinator-level events are `coordinator_death_detected` / `auto_resume_spawned` / `death_reset_time_implausible` (unchanged, existing); executor-level events are `executor_clean_interruption` / `executor_death_detected` / `usage_pause_triggered`.

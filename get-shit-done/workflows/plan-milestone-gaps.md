@@ -109,9 +109,9 @@ Create these {X} phases? (yes / adjust / defer all optional)
 
 Wait for user confirmation.
 
-## 6. Update ROADMAP.md
+## 6. Add the phases
 
-Add new phases to current milestone:
+Add new phases to the current milestone with `gsd-tools phase add`, or write them to ROADMAP.md and import with `gsd-tools state migrate`:
 
 ```markdown
 ### Phase {N}: {Name}

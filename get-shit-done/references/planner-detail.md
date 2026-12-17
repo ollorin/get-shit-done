@@ -1261,11 +1261,10 @@ Continue to `update_roadmap` step normally.
 </step>
 
 <step name="update_roadmap">
-Update ROADMAP.md to finalize phase placeholders:
+Finalize the phase placeholders in `.planning/ROADMAP.md` (the orchestrator imports it with `gsd-tools state migrate`):
 
-1. Read `.planning/ROADMAP.md`
-2. Find phase entry (`### Phase {N}:`)
-3. Update placeholders:
+1. Find phase entry (`### Phase {N}:`)
+2. Update placeholders:
 
 **Goal** (only if placeholder):
 - `[To be planned]` → derive from CONTEXT.md > RESEARCH.md > phase description
@@ -1281,7 +1280,7 @@ Plans:
 - [ ] {phase}-02-PLAN.md — {brief objective}
 ```
 
-4. Write updated ROADMAP.md
+3. Save ROADMAP.md
 </step>
 
 <step name="git_commit">
