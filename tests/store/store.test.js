@@ -418,12 +418,12 @@ test('appendRunEvent', () => {
   execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
 
   const db = openStore(cwd)
-  // First create a phase to reference
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
   createPhase(db, { id: '63', milestoneId: 1, name: 'Test Phase', goal: 'Test', status: 'pending' })
   const phase = getPhase(db, '63')
 
-  appendRunEvent(db, { eventType: 'phase_advance', phaseId: phase.rowid, data: '{"from": "pending", "to": "in_progress"}' })
-  const events = db.prepare('SELECT * FROM run_events WHERE phase_id = ?').all(phase.rowid)
+  appendRunEvent(db, { eventType: 'phase_advance', phaseId: phase.id, data: '{"from": "pending", "to": "in_progress"}' })
+  const events = db.prepare('SELECT * FROM run_events WHERE phase_id = ?').all(phase.id)
   if (events.length !== 1 || events[0].event_type !== 'phase_advance') {
     throw new Error('appendRunEvent failed')
   }
@@ -440,22 +440,27 @@ test('tx wraps phase update and run_event atomically', () => {
   execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
 
   const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
   createPhase(db, { id: '63', milestoneId: 1, name: 'Test Phase', goal: 'Test', status: 'pending' })
   const phase = getPhase(db, '63')
 
-  // Simulate atomic update
-  tx(db, () => {
-    updatePhaseStatus(db, '63', 'in_progress')
-    appendRunEvent(db, { eventType: 'phase_advance', phaseId: phase.rowid, data: '{"from": "pending", "to": "in_progress"}' })
-    throw new Error('intentional rollback')
-  })
+  // Simulate atomic update - should roll back
+  try {
+    tx(db, () => {
+      updatePhaseStatus(db, '63', 'in_progress')
+      appendRunEvent(db, { eventType: 'phase_advance', phaseId: phase.id, data: '{"from": "pending", "to": "in_progress"}' })
+      throw new Error('intentional rollback')
+    })
+  } catch (e) {
+    if (e.message !== 'intentional rollback') throw e
+  }
 
   // Should be rolled back
   const p = getPhase(db, '63')
   if (p.status !== 'pending') {
     throw new Error('Transaction rollback failed')
   }
-  const events = db.prepare('SELECT * FROM run_events WHERE phase_id = ?').all(phase.rowid)
+  const events = db.prepare('SELECT * FROM run_events WHERE phase_id = ?').all(phase.id)
   if (events.length !== 0) {
     throw new Error('Run event should be rolled back')
   }

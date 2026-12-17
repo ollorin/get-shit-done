@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS decisions (
   question TEXT NOT NULL,
   answer TEXT NOT NULL,
   reversibility TEXT NOT NULL,
-  phase_id INTEGER REFERENCES phases(rowid) ON DELETE CASCADE,
+  phase_id TEXT REFERENCES phases(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_decisions_phase_id ON decisions(phase_id);
@@ -67,8 +67,8 @@ CREATE INDEX IF NOT EXISTS idx_decisions_kind ON decisions(kind);
 CREATE TABLE IF NOT EXISTS run_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   event_type TEXT NOT NULL,
-  phase_id INTEGER REFERENCES phases(rowid) ON DELETE SET NULL,
-  plan_id INTEGER REFERENCES plans(rowid) ON DELETE SET NULL,
+  phase_id TEXT REFERENCES phases(id) ON DELETE SET NULL,
+  plan_id TEXT REFERENCES plans(id) ON DELETE SET NULL,
   data TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -82,8 +82,8 @@ CREATE TABLE IF NOT EXISTS leases (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   agent_id TEXT NOT NULL,
   role TEXT NOT NULL,
-  phase_id INTEGER REFERENCES phases(rowid) ON DELETE CASCADE,
-  plan_id INTEGER REFERENCES plans(rowid) ON DELETE CASCADE,
+  phase_id TEXT REFERENCES phases(id) ON DELETE CASCADE,
+  plan_id TEXT REFERENCES plans(id) ON DELETE CASCADE,
   acquired_at TEXT NOT NULL DEFAULT (datetime('now')),
   expires_at TEXT NOT NULL,
   UNIQUE(phase_id, plan_id, role)
@@ -98,8 +98,8 @@ CREATE TABLE IF NOT EXISTS worktrees (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   path TEXT NOT NULL UNIQUE,
   branch TEXT NOT NULL,
-  phase_id INTEGER REFERENCES phases(rowid) ON DELETE CASCADE,
-  plan_id INTEGER REFERENCES plans(rowid) ON DELETE CASCADE,
+  phase_id TEXT REFERENCES phases(id) ON DELETE CASCADE,
+  plan_id TEXT REFERENCES plans(id) ON DELETE CASCADE,
   owner TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -110,8 +110,8 @@ CREATE INDEX IF NOT EXISTS idx_worktrees_owner ON worktrees(owner);
 -- Checkpoints Table
 CREATE TABLE IF NOT EXISTS checkpoints (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  phase_id INTEGER NOT NULL REFERENCES phases(rowid) ON DELETE CASCADE,
-  plan_id INTEGER REFERENCES plans(rowid) ON DELETE CASCADE,
+  phase_id TEXT NOT NULL REFERENCES phases(id) ON DELETE CASCADE,
+  plan_id TEXT REFERENCES plans(id) ON DELETE CASCADE,
   step TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('pending','running','completed','failed')),
   data TEXT NOT NULL DEFAULT '{}',
@@ -125,7 +125,7 @@ CREATE INDEX IF NOT EXISTS idx_checkpoints_status ON checkpoints(status);
 -- Waivers Table
 CREATE TABLE IF NOT EXISTS waivers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  phase_id INTEGER NOT NULL REFERENCES phases(rowid) ON DELETE CASCADE,
+  phase_id TEXT NOT NULL REFERENCES phases(id) ON DELETE CASCADE,
   step TEXT NOT NULL,
   reason TEXT NOT NULL,
   approver TEXT NOT NULL,
