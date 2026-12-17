@@ -2409,8 +2409,8 @@ function cmdVerifySummary(cwd, summaryPath, checkFileCount, raw) {
     }
   }
 
-  // Check 4: Self-check section
-  const selfCheck = evaluateSummarySelfCheck(content).status;
+  // Check 4: the recorded plan outcome (gsd-tools plan complete)
+  const selfCheck = outcomeOfSummary(cwd, path.basename(fullPath));
 
   if (missing.length > 0) errors.push('Missing files: ' + missing.join(', '));
   if (!commitsExist && hashes.length > 0) errors.push('Referenced commit hashes not found in git history');
@@ -2963,6 +2963,27 @@ function upsertPlans(db, plans) {
   plans.forEach((p) => putPlan.run(p.id, p.phaseId, p.id, p.wave, p.status, p.dependsOn, p.filesModified));
 }
 
+// Legacy VERIFICATION status (and form_debt) and SUMMARY Self-Check text as [kv key, value] rows; imported only where no row exists.
+function legacyOutcomeRows(phasesDir) {
+  const text = (file) => { try { return fs.readFileSync(file, 'utf-8'); } catch { return ''; } };
+  return (fs.existsSync(phasesDir) ? fs.readdirSync(phasesDir) : []).flatMap((d) => {
+    const phase = d.split('-')[0];
+    const verification = text(path.join(phasesDir, d, `${phase}-VERIFICATION.md`));
+    let data = {};
+    try { data = require('gray-matter')(verification).data || {}; } catch { /* no frontmatter: nothing to import */ }
+    const status = String(data.status ?? '').trim();
+    const verdict = VERDICT_STATUSES.includes(status)
+      ? [[verdictKey(phase), { status, commit: '', at: '', ...(Array.isArray(data.form_debt) ? { form_debt: data.form_debt } : {}) }]] : [];
+    const outcomes = fs.readdirSync(path.join(phasesDir, d)).flatMap((f) => {
+      const m = f.match(/^(\d+[a-z]?(?:\.\d+)?)-(\d{2,}[a-z]?)-SUMMARY\.md$/);
+      const found = m ? evaluateSummarySelfCheck(text(path.join(phasesDir, d, f))) : null;
+      return found && found.source === 'self_check' && found.status !== 'not_found'
+        ? [[outcomeKey(planIdOf(m[1], m[2])), { self_check: found.status, commit: '', at: '' }]] : [];
+    });
+    return [...verdict, ...outcomes];
+  });
+}
+
 function cmdStateMigrate(cwd, raw) {
   const answer = migrateState(cwd);
   return output(answer.out, raw, undefined, answer.exitCode ?? 0);
@@ -3002,6 +3023,7 @@ function migrateState(cwd) {
       const waivers = readJsonOpt(path.join(phasesDir, d, 'DEFERRED.json'));
       return Array.isArray(waivers) ? [[waiverKey(d.split('-')[0]), waivers]] : [];
     }),
+    ...legacyOutcomeRows(phasesDir),
     ...[readJsonOpt(path.join(planningDir, 'execution-state.json'))].flatMap((st) => (st && typeof st === 'object' && !Array.isArray(st) ? [['execution-state', st]] : [])),
   ];
   const phases = roadmap ? roadmap.phases.map((p) => ({ ...p, status: phaseStatusOnDisk(cwd, p) })) : [];
@@ -3061,7 +3083,8 @@ function migrateState(cwd) {
       (SELECT COUNT(*) FROM kv WHERE key LIKE 'field:%') AS fields,
       (SELECT COUNT(*) FROM state_items) AS items,
       (SELECT COUNT(*) FROM run_events) AS events,
-      (SELECT COUNT(*) FROM kv WHERE key LIKE 'waivers:%') AS waivers`).get();
+      (SELECT COUNT(*) FROM kv WHERE key LIKE 'waivers:%') AS waivers,
+      (SELECT COUNT(*) FROM kv WHERE key LIKE 'verdict:%' OR key LIKE 'plan-outcome:%') AS outcomes`).get();
     return { out: { migrated: true, counts } };
   });
 }
@@ -6469,6 +6492,23 @@ function readInStore(cwd, fn) {
   try { return fn(db); } finally { db.close(); }
 }
 
+// Phase verdicts and plan outcomes are kv rows: `verdict:<phaseKey>` = { status, commit, at, form_debt? } and
+// `plan-outcome:<planId>` = { self_check, commit, at }. A missing row, or a store that will not open, reads as not recorded.
+const VERDICT_STATUSES = ['passed', 'gaps_found', 'human_needed'];
+const COMMIT_RE = /^[0-9a-f]{7,40}$/;
+const PLAN_ID_RE = /^(\d+[a-z]?(?:\.\d+)?)-(\d{2,}[a-z]?)$/;
+const verdictKey = (phase) => `verdict:${dispatch.phaseKey(phase)}`;
+const planIdOf = (phase, plan) => `${normalizePhaseName(String(phase))}-${String(plan).padStart(2, '0')}`;
+const outcomeKey = (planId) => `plan-outcome:${planId}`;
+function storedRow(cwd, key) {
+  try { return readInStore(cwd, (db) => kvJson(db, key, 'null')); } catch { return null; }
+}
+// 'passed' | 'failed' | 'not_found' for the plan a `NN-MM-SUMMARY.md` file name belongs to.
+function outcomeOfSummary(cwd, summaryFile) {
+  const m = summaryFile.match(/^(\d+[a-z]?(?:\.\d+)?)-(\d{2,}[a-z]?)-SUMMARY\.md$/);
+  return (m && storedRow(cwd, outcomeKey(planIdOf(m[1], m[2])))?.self_check) || 'not_found';
+}
+
 // Best-effort, fire-and-forget Telegram notification fired after a waiver is
 // successfully written by `deferred add`. Never blocks or fails the caller:
 // missing env vars, network errors, and timeouts are all swallowed (logged to
@@ -6596,24 +6636,18 @@ function loadPhaseGateInputs(cwd, phaseArg) {
   return { phaseInfo, phaseDir, dirFiles, touchedFiles, touchedWarnings, filesByPlan, hasUi, malformedPlans, validPlans };
 }
 
-// Parses {N}-VERIFICATION.md. Frontmatter via gray-matter; a file without a
-// frontmatter block falls back to the first `status:` line (legacy format).
-function readPhaseVerification(phaseDir, phaseNumber) {
+// {N}-VERIFICATION.md keeps its prose and frontmatter data; the status is the verdict row `phase verdict` recorded (null when absent).
+function readPhaseVerification(cwd, phaseDir, phaseNumber) {
   const fileName = `${phaseNumber}-VERIFICATION.md`;
+  const verdict = storedRow(cwd, verdictKey(phaseNumber));
+  const status = verdict?.status ?? null;
   const content = safeReadFile(path.join(phaseDir, fileName));
-  if (content === null) return { exists: false, fileName, status: null, data: {} };
-  let data = {};
+  if (content === null) return { exists: false, fileName, status, data: {}, formDebt: verdict?.form_debt ?? [] };
   try {
-    data = require('gray-matter')(content).data || {};
+    return { exists: true, fileName, status, data: require('gray-matter')(content).data || {}, formDebt: verdict?.form_debt ?? [] };
   } catch (e) {
-    return { exists: true, fileName, status: 'unparseable', data: {}, parseError: e.message };
+    return { exists: true, fileName, status: 'unparseable', data: {}, formDebt: [], parseError: e.message };
   }
-  let status = data.status !== undefined ? String(data.status).trim() : null;
-  if (status === null) {
-    const m = content.match(/^status:\s*(\S+)/m);
-    status = m ? m[1].trim() : 'unknown';
-  }
-  return { exists: true, fileName, status, data };
 }
 
 // On-disk evidence a phase must carry before it can be gated or completed:
@@ -6631,18 +6665,14 @@ function collectPhaseEvidenceErrors(cwd, phaseNumber, phaseDir, dirFiles, opts =
   }
   for (const planFile of planFiles) {
     const summaryFile = planFile.replace(/-PLAN\.md$/i, '-SUMMARY.md');
-    const summary = dirFiles.includes(summaryFile) ? safeReadFile(path.join(phaseDir, summaryFile)) : null;
-    if (summary === null) {
+    if (!dirFiles.includes(summaryFile)) {
       errors.push(`Plan ${planFile} has no matching SUMMARY.md`);
       continue;
     }
-    const selfCheck = evaluateSummarySelfCheck(summary);
-    if (selfCheck.source !== 'self_check' || selfCheck.status !== 'passed') {
-      const found = selfCheck.source === 'self_check' ? selfCheck.status : 'missing';
-      // A missing section is form; a recorded FAILED is the executor reporting unfinished work.
-      const selfCheckMsg = `${summaryFile} Self-Check is ${found} — must contain "## Self-Check: PASSED"`;
-      if (found === 'missing') pushForm(summaryFile, 'self_check', selfCheckMsg); else errors.push(selfCheckMsg);
-    }
+    const outcome = outcomeOfSummary(cwd, summaryFile);
+    // A missing outcome row is form; a recorded failure is the executor reporting unfinished work.
+    if (outcome === 'not_found') pushForm(summaryFile, 'self_check', `${summaryFile} plan outcome not recorded: run gsd-tools plan complete`);
+    else if (outcome !== 'passed') errors.push(`${summaryFile} Self-Check is ${outcome} — plan outcome must be passed (gsd-tools plan complete)`);
   }
   const plans = planFiles.map(f => ({ planNum: planOverlap.planNumOf(f) }));
   const { warnings, files: touched } = collectPhaseTouchedFiles(cwd, phaseNumber, plans);
@@ -6659,7 +6689,7 @@ function collectPhaseEvidenceErrors(cwd, phaseNumber, phaseDir, dirFiles, opts =
   // A spike has no separate review file: its {N}-VERIFICATION.md (the merged final review) is the record, checked below.
   const spike = rigour.resolveRigour(cwd, phaseNumber, getMilestoneInfo(cwd).version).rigour === 'spike';
   const ledger = new Map(require('./decisions.js').load(path.join(cwd, '.planning', 'DECISIONS.jsonl')).records.map((r) => [r.id, r.kind]));
-  const verification = readPhaseVerification(phaseDir, phaseNumber);
+  const verification = readPhaseVerification(cwd, phaseDir, phaseNumber);
   if (!spike && !closedEarlier && !opts.preVerifier) errors.push(...reviewGate.reviewErrors(phaseDir, dirFiles, touched, { risk: riskAddons(cwd, phaseNumber, 'standard'), phaseNumber, ledger, phaseSection: (p) => getPhaseInvariantsText(cwd, p), verificationOpen: verification.exists ? Number(verification.data.open_critical_high) : undefined }));
   // The verifier writes the answer table, so the pre-verifier gate cannot demand it; the final gate does.
   if (spike && !closedEarlier) errors.push(...spikeCheck.answerTableErrors(cwd, phaseDir, dirFiles, { requireTable: !opts.preVerifier }));
@@ -6670,6 +6700,8 @@ function collectPhaseEvidenceErrors(cwd, phaseNumber, phaseDir, dirFiles, opts =
     // intentionally no verification-artifact error
   } else if (!verification.exists) {
     errors.push(`${verification.fileName} not found — verifier must run before phase can be marked complete`);
+  } else if (verification.status === null) {
+    errors.push(`${verification.fileName} verdict not recorded: run gsd-tools phase verdict`);
   } else if (verification.status !== 'passed') {
     errors.push(`${verification.fileName} status is ${verification.status} — must be passed before phase complete`);
   }
@@ -9093,7 +9125,7 @@ function cmdRoadmapUpdatePlanProgress(cwd, phaseNum, raw) {
   const isComplete = summaryCount >= planCount;
   // Executed is not verified: "Complete" and the checkbox wait for a passed {N}-VERIFICATION.md (written by the verifier).
   const verified = isComplete && phaseInfo.directory
-    && readPhaseVerification(path.join(cwd, phaseInfo.directory), phaseInfo.phase_number).status === 'passed';
+    && readPhaseVerification(cwd, path.join(cwd, phaseInfo.directory), phaseInfo.phase_number).status === 'passed';
   const status = verified ? 'Complete' : isComplete ? 'Executed' : summaryCount > 0 ? 'In Progress' : 'Planned';
   const today = new Date().toISOString().split('T')[0];
 
@@ -9277,7 +9309,7 @@ function phaseTruth(cwd, phaseNum) {
     return { phase: String(phaseNum), complete: false, errors: [`phase directory unreadable: ${e.message}`] };
   }
   const split = collectPhaseFormErrors(cwd, phaseInfo, phaseDir, dirFiles);
-  const recordedDebt = Array.isArray(split.evidence.verification.data.form_debt) ? split.evidence.verification.data.form_debt : [];
+  const recordedDebt = split.evidence.verification.formDebt;
   const workErrors = [...split.workErrors];
   // The unset checkbox only says `phase complete` has not run: it blocks completion but is not missing work, so a
   // form-only phase can be closed with `phase complete --form-debt` (roadmap record: complete_form_debt).
@@ -9288,13 +9320,52 @@ function phaseTruth(cwd, phaseNum) {
   return { phase: String(phaseNum), complete: errors.length === 0, errors, work_errors: workErrors, form_errors: formErrors, form_debt: recordedDebt };
 }
 
-// Form debt of every ROADMAP phase, read from VERIFICATION frontmatter (written by `phase complete --form-debt`).
+// Form debt of every ROADMAP phase, read from the verdict rows (written by `phase complete --form-debt`).
 function milestoneFormDebt(cwd) {
   const content = safeReadFile(path.join(cwd, '.planning', 'ROADMAP.md'));
   if (content === null) return [];
   return parseRoadmapPhases(content, path.join(cwd, '.planning', 'phases'))
     .map((p) => ({ phase: dispatch.phaseKey(p.number), items: phaseTruth(cwd, dispatch.phaseKey(p.number)).form_debt || [] }))
     .filter((d) => d.items.length > 0);
+}
+
+const flagOf = (args, name) => { const i = args.indexOf(name); return i !== -1 ? args[i + 1] : undefined; };
+
+// phase verdict <N> --status passed|gaps_found|human_needed --commit <sha>: the verdict row, the phase status and the event in one transaction.
+function cmdPhaseVerdict(cwd, args, raw) {
+  const phaseNum = args[0];
+  if (!phaseNum || phaseNum.startsWith('--')) error('phase verdict: phase number required');
+  const status = flagOf(args, '--status');
+  const commit = flagOf(args, '--commit');
+  if (!VERDICT_STATUSES.includes(status)) error(`phase verdict: --status must be one of ${VERDICT_STATUSES.join(', ')}`);
+  if (!COMMIT_RE.test(commit ?? '')) error('phase verdict: --commit must be a commit sha (7 to 40 hex digits)');
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    const row = db.prepare(`SELECT status FROM phases WHERE id = ?`).get(normalizePhaseName(phaseNum));
+    if (row === undefined) return refusal(`phase verdict: phase ${phaseNum} not found`);
+    kvPut(db, verdictKey(phaseNum), { ...kvJson(db, verdictKey(phaseNum), '{}'), status, commit, at: new Date().toISOString() });
+    const phaseStatus = status !== 'passed' ? status : row.status === 'completed' ? 'completed' : 'in_progress';
+    db.prepare(`UPDATE phases SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(phaseStatus, normalizePhaseName(phaseNum));
+    insertEvent(db, { type: 'phase_verdict', phase: dispatch.phaseKey(phaseNum), status, commit });
+    return { out: { phase: phaseNum, status, commit, recorded: true } };
+  }));
+}
+
+// plan complete <planId> --self-check passed|failed --commit <sha>: the plan outcome row, the plan status and the event in one transaction.
+function cmdPlanComplete(cwd, args, raw) {
+  const m = (args[0] ?? '').match(PLAN_ID_RE);
+  if (!m) error('plan complete: plan id required (for example 07-01)');
+  const selfCheck = flagOf(args, '--self-check');
+  const commit = flagOf(args, '--commit');
+  if (!['passed', 'failed'].includes(selfCheck)) error('plan complete: --self-check must be passed or failed');
+  if (!COMMIT_RE.test(commit ?? '')) error('plan complete: --commit must be a commit sha (7 to 40 hex digits)');
+  const planId = planIdOf(m[1], m[2]);
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    if (!knownPlan(cwd, db, m[1], m[2])) return refusal(`plan complete: plan ${args[0]} not found`);
+    kvPut(db, outcomeKey(planId), { self_check: selfCheck, commit, at: new Date().toISOString() });
+    db.prepare(`UPDATE plans SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(selfCheck === 'passed' ? 'completed' : 'in_progress', planId);
+    insertEvent(db, { type: 'plan_complete', phase: dispatch.phaseKey(m[1]), plan: planId, self_check: selfCheck, commit });
+    return { out: { plan: args[0], self_check: selfCheck, commit, recorded: true } };
+  }));
 }
 
 const CHECKPOINT_STEPS = ['discuss', 'research', 'plan', 'execute', 'verify'];
@@ -9405,16 +9476,6 @@ function cmdPhaseComplete(cwd, phaseNum, raw, opts = {}) {
     }
   }
 
-  if (formDebtItems.length > 0) {
-    const vFile = path.join(cwd, phaseInfo.directory, `${phaseInfo.phase_number}-VERIFICATION.md`);
-    const vText = fs.readFileSync(vFile, 'utf-8');
-    const block = `form_debt:\n${formDebtItems.map((i) => `  - ${JSON.stringify(i)}`).join('\n')}\n`;
-    const m = vText.match(/^---\n([\s\S]*?)\n---/);
-    atomicWriteFileSync(vFile, m
-      ? `---\n${m[1].replace(/^form_debt:\n(?:[ \t]+-.*\n?)*/m, '').replace(/\n*$/, '\n')}${block}---${vText.slice(m[0].length)}`
-      : `---\n${block}---\n${vText}`);
-  }
-
   const key = dispatch.phaseKey(phaseNum);
   const b = phaseBudgetStatus(cwd, key, getHistory(cwd));
   const event = { type: 'phase_complete', phase: key, budget_class: b.budget_class, wall_minutes_spent: b.wall_minutes_spent, dispatches_spent: b.dispatches_spent, total_wall_minutes: b.total_wall_minutes, total_dispatches: b.total_dispatches, budget_wall_minutes: b.budget_wall_minutes, pct: b.pct, warn: b.warn, breach: b.breach };
@@ -9451,6 +9512,7 @@ function cmdPhaseComplete(cwd, phaseNum, raw, opts = {}) {
       setRoadmapTemplate(db, roadmapContent);
     }
     db.prepare(`UPDATE phases SET status = 'completed', updated_at = datetime('now') WHERE id = ?`).run(normalizePhaseName(phaseNum));
+    if (formDebtItems.length > 0) kvPut(db, verdictKey(phaseNum), { ...kvJson(db, verdictKey(phaseNum), '{}'), form_debt: formDebtItems });
 
     // Next phase: the smallest number above this one, from the ROADMAP headings merged with the phase directories (the directory spelling wins).
     const candidates = new Map();
@@ -13864,6 +13926,8 @@ async function main() {
         cmdPhaseComplete(cwd, args[2], raw, { formDebt: args.includes('--form-debt') });
       } else if (subcommand === 'checkpoint') {
         cmdPhaseCheckpoint(cwd, args.slice(2), raw);
+      } else if (subcommand === 'verdict') {
+        cmdPhaseVerdict(cwd, args.slice(2), raw);
       } else if (subcommand === 'archive') {
         await cmdPhaseArchive(cwd, args[2], raw);
       } else if (subcommand === 'inject-context') {
@@ -13873,7 +13937,7 @@ async function main() {
       } else if (subcommand === 'size' || subcommand === 'limits' || subcommand === 'check' || subcommand === 'split-recommend') {
         await cmdPhaseSize(cwd, args.slice(1), raw);
       } else {
-        error('Unknown phase subcommand. Available: next-decimal, add, insert, remove, complete, checkpoint, archive, inject-context, cleanup-checkpoints, size, limits, check, split-recommend');
+        error('Unknown phase subcommand. Available: next-decimal, add, insert, remove, complete, checkpoint, verdict, archive, inject-context, cleanup-checkpoints, size, limits, check, split-recommend');
       }
       break;
     }
@@ -14189,7 +14253,8 @@ async function main() {
         output(rc, raw, undefined, rc.clean ? 0 : 1);
         break;
       }
-      if (args[1] !== 'overlap') error('Unknown plan subcommand. Available: overlap <planA> <planB>, rebase-check <plan>');
+      if (args[1] === 'complete') { cmdPlanComplete(cwd, args.slice(2), raw); break; }
+      if (args[1] !== 'overlap') error('Unknown plan subcommand. Available: overlap <planA> <planB>, rebase-check <plan>, complete <planId>');
       const r = planOverlap.cmdOverlap(cwd, args[2], args[3]);
       if (r.error) error(r.error);
       output(r, raw, undefined, r.disjoint ? 0 : 1);
