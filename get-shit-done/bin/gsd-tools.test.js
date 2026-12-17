@@ -3517,6 +3517,7 @@ describe('phase evidence gate — phase complete + verify phase-gate (rule 2)', 
 
   function gate() {
     try {
+      migrateBeforeWriter(tmpDir, 'verify phase-gate');
       const out = execSync(`node "${TOOLS_PATH}" verify phase-gate 7`, { cwd: tmpDir, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
       return { exitCode: 0, parsed: JSON.parse(out) };
     } catch (err) {
@@ -3560,16 +3561,16 @@ describe('phase evidence gate — phase complete + verify phase-gate (rule 2)', 
     assert.ok(r.success, r.error + ' ' + r.output);
   });
 
-  test('negative: SUMMARY without a Self-Check section is refused by both commands', () => {
+  test('negative: plan without a recorded outcome is refused by both commands', () => {
     buildPhase({ summary: '# Summary\n\n## Verification\nall pass\n' });
     const r = complete();
     assert.strictEqual(r.success, false);
-    assert.ok(r.parsed.validation_errors.some(e => e.includes('07-01-SUMMARY.md Self-Check is missing')), JSON.stringify(r.parsed));
+    assert.ok(r.parsed.validation_errors.some(e => e.includes('07-01-SUMMARY.md plan outcome not recorded')), JSON.stringify(r.parsed));
     const g = gate();
     assert.strictEqual(g.exitCode, 1);
     assert.ok(g.parsed.form_errors.some(e => e.check === 'self_check'), JSON.stringify(g.parsed.form_errors));
     assert.ok(!g.parsed.failures.includes('missing_evidence'), 'a missing Self-Check section is form, not missing work (CLI-5)');
-    assert.ok(g.parsed.form_errors.some(e => e.message.includes('Self-Check is missing')), JSON.stringify(g.parsed.form_errors));
+    assert.ok(g.parsed.form_errors.some(e => e.message.includes('plan outcome not recorded')), JSON.stringify(g.parsed.form_errors));
   });
 
   test('negative: Self-Check: FAILED is refused by both commands', () => {
@@ -3629,6 +3630,7 @@ describe('charlotte_qa_ran from VERIFICATION.md frontmatter, required for UI pha
 
   function gate() {
     try {
+      migrateBeforeWriter(tmpDir, 'verify phase-gate');
       const out = execSync(`node "${TOOLS_PATH}" verify phase-gate 8`, { cwd: tmpDir, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
       return { exitCode: 0, parsed: JSON.parse(out) };
     } catch (err) {
@@ -3726,6 +3728,7 @@ describe('review fixes: exact phase match in phase-gate + anchored plan-tag grep
 
   function gate(arg) {
     try {
+      migrateBeforeWriter(tmpDir, 'verify phase-gate');
       return { exitCode: 0, parsed: JSON.parse(execSync(`node "${TOOLS_PATH}" verify phase-gate ${arg}`, { cwd: tmpDir, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] })) };
     } catch (err) {
       return { exitCode: err.status, parsed: JSON.parse(err.stdout.toString()) };
@@ -4518,6 +4521,7 @@ describe('verify phase-gate command (Phase 45-01)', () => {
   // 2 malformed plan/waiver data).
   function runPhaseGate(phaseArg, cwd) {
     try {
+      migrateBeforeWriter(cwd, 'verify phase-gate');
       const result = execSync(`node "${TOOLS_PATH}" verify phase-gate ${phaseArg}`, {
         cwd,
         encoding: 'utf-8',
@@ -4829,6 +4833,7 @@ describe('diff-based HAS_UI detection matrix (Phase 45-02)', () => {
 
   function runPhaseGate(phaseArg, cwd) {
     try {
+      migrateBeforeWriter(cwd, 'verify phase-gate');
       const result = execSync(`node "${TOOLS_PATH}" verify phase-gate ${phaseArg}`, {
         cwd,
         encoding: 'utf-8',
@@ -5353,6 +5358,7 @@ describe('phase-gate full matrix + HAS_UI integration (Phase 45-05 Task 1)', () 
   // uses distinct exit codes: 0 passed, 1 failed checks, 2 malformed data.
   function runPhaseGate(phaseArg, cwd) {
     try {
+      migrateBeforeWriter(cwd, 'verify phase-gate');
       const result = execSync(`node "${TOOLS_PATH}" verify phase-gate ${phaseArg}`, {
         cwd,
         encoding: 'utf-8',
@@ -5823,6 +5829,7 @@ describe('deferred add/list <-> phase-gate composition integration (Phase 45-05 
 
   function runPhaseGate(phaseArg, cwd) {
     try {
+      migrateBeforeWriter(cwd, 'verify phase-gate');
       const result = execSync(`node "${TOOLS_PATH}" verify phase-gate ${phaseArg}`, {
         cwd,
         encoding: 'utf-8',
@@ -5975,6 +5982,7 @@ describe('verify e2e-gaps + gap-aware e2e_plan check (Phase 46-01)', () => {
 
   function runPhaseGate(phaseArg, cwd) {
     try {
+      migrateBeforeWriter(cwd, 'verify phase-gate');
       const result = execSync(`node "${TOOLS_PATH}" verify phase-gate ${phaseArg}`, {
         cwd,
         encoding: 'utf-8',
@@ -7302,6 +7310,7 @@ describe('Phase 46 cross-cutting integration (Phase 46-04 Task 2)', () => {
 
   function runPhaseGate(phaseArg, cwd) {
     try {
+      migrateBeforeWriter(cwd, 'verify phase-gate');
       const result = execSync(`node "${TOOLS_PATH}" verify phase-gate ${phaseArg}`, {
         cwd,
         encoding: 'utf-8',

@@ -271,7 +271,7 @@ Parse `requirements` (each with `req_id`/`status`/`source_plans`/`matched_files`
 - `test_delta.declared_rows_mismatch: true` → `{ gap_id: phase, requirement: phase, type: "declared_rows_mismatch", reason: "declared deleted/merged counts differ from Test Delta rows" }`
 - `test_delta.bucket_time_regressed: true` without a cited justification → `{ gap_id: phase, requirement: phase, type: "bucket_time_regressed", reason: "touched-bucket time rose over 10%" }`
 
-Add one gap entry per item to VERIFICATION.md and set STATUS = gaps_found — NEVER silently pass:
+Add one gap entry per item to VERIFICATION.md and set STATUS = gaps_found (recorded with `gsd-tools phase verdict {N} --status gaps_found --commit <HEAD sha>`) — NEVER silently pass:
 
 ```yaml
 - truth: "Requirement {req_id} has real, non-hollow test coverage"

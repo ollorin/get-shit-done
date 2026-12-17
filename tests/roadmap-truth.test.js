@@ -137,15 +137,15 @@ describe('U5 gate pre-pr set logic', () => {
   });
 });
 
-describe('record and gate pre-pr with form debt (N9: one mechanism, the VERIFICATION frontmatter)', () => {
+describe('record and gate pre-pr with form debt (N9: one mechanism, the verdict row)', () => {
   const tick = (dir) => { const rm = path.join(dir, '.planning', 'ROADMAP.md'); fs.writeFileSync(rm, fs.readFileSync(rm, 'utf8').replace('- [ ] **Phase 1', '- [x] **Phase 1')); };
   const formOnly = (dir) => {
-    const pd = writeEvidence(dir, 1);
+    const pd = writeEvidence(dir, 1, { outcome: false });
     fs.writeFileSync(path.join(pd, '01-01-SUMMARY.md'), '# no self-check\n');
     git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'feat(01-01): x');
     gsd(dir, ['phase', 'checkpoint', '1', '--step', 'verify', '--status', 'passed']);
   };
-  test('form-only gaps neither consume a gap cycle nor park; phase complete --form-debt then record completed; pre-pr prints the debt from disk', () => {
+  test('form-only gaps neither consume a gap cycle nor park; phase complete --form-debt then record completed; pre-pr prints the debt from the store', () => {
     const dir = project(ROAD, {});
     append(dir, { type: 'phase_start', phase: '1' });
     formOnly(dir);
@@ -164,7 +164,7 @@ describe('record and gate pre-pr with form debt (N9: one mechanism, the VERIFICA
     assert.ok(gate.json.form_debt[0].items.length > 0);
     assert.ok(!events(dir).some((e) => e.type === 'phase_form_debt'));
   });
-  test('pre-pr reads debt recorded in VERIFICATION even when the log holds only phase_complete', () => {
+  test('pre-pr reads debt recorded in the verdict row even when the log holds only phase_complete', () => {
     const dir = project(ROAD, {});
     formOnly(dir);
     gsd(dir, ['phase', 'complete', '1', '--form-debt']);

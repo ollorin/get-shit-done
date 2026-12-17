@@ -189,7 +189,6 @@ Create `.planning/phases/{phase_dir}/{phase}-VERIFICATION.md`:
 ---
 phase: XX-name
 verified: YYYY-MM-DDTHH:MM:SSZ
-status: passed | gaps_found | human_needed
 ui_qa_ran: true | false # REQUIRED YAML boolean. true only if a UI QA run for this phase is recorded (Step 8c). verify phase-gate reads this for phases touching UI files.
 re_verification: # Only if previous VERIFICATION.md existed
   previous_status: gaps_found
@@ -279,6 +278,8 @@ _Verified: {timestamp}_
 _Verifier: Claude (gsd-verifier)_
 ```
 
+After writing the file, record the verdict (the phase gate reads this row, never a status line in the file): `node $HOME/.claude/get-shit-done/bin/gsd-tools.js phase verdict {N} --status passed|gaps_found|human_needed --commit <HEAD sha>`.
+
 ## Write Regression Candidates (MILE-32)
 
 If `status: gaps_found`, invoke:
@@ -328,7 +329,7 @@ Automated checks passed. Awaiting human verification.
 ```
 ````
 
-`status` is one of `"passed"` | `"gaps_found"` | `"human_needed"` and MUST equal the VERIFICATION.md frontmatter `status` field exactly — the prose header and the JSON status must always agree.
+`status` is one of `"passed"` | `"gaps_found"` | `"human_needed"` and MUST equal the `--status` you passed to `phase verdict` exactly — the prose header and the JSON status must always agree.
 
 Self-report telemetry (MILE-26): populate these from your own run — an ambiguous must-have derivation counts as an ambiguity; a grep/tool call that failed and was silently skipped during verification counts toward tool_errors_swallowed. Best-effort, never blocks completion.
 

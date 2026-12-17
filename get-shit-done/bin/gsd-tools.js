@@ -2971,7 +2971,7 @@ function legacyOutcomeRows(phasesDir) {
     const verification = text(path.join(phasesDir, d, `${phase}-VERIFICATION.md`));
     let data = {};
     try { data = require('gray-matter')(verification).data || {}; } catch { /* no frontmatter: nothing to import */ }
-    const status = String(data.status ?? '').trim();
+    const status = String(data.status ?? verification.match(/^status:\s*(\S+)/m)?.[1] ?? '').trim();
     const verdict = VERDICT_STATUSES.includes(status)
       ? [[verdictKey(phase), { status, commit: '', at: '', ...(Array.isArray(data.form_debt) ? { form_debt: data.form_debt } : {}) }]] : [];
     const outcomes = fs.readdirSync(path.join(phasesDir, d)).flatMap((f) => {
@@ -9340,10 +9340,10 @@ function cmdPhaseVerdict(cwd, args, raw) {
   if (!VERDICT_STATUSES.includes(status)) error(`phase verdict: --status must be one of ${VERDICT_STATUSES.join(', ')}`);
   if (!COMMIT_RE.test(commit ?? '')) error('phase verdict: --commit must be a commit sha (7 to 40 hex digits)');
   return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    if (!knownPhase(cwd, db, phaseNum)) return refusal(`phase verdict: phase ${phaseNum} not found`);
     const row = db.prepare(`SELECT status FROM phases WHERE id = ?`).get(normalizePhaseName(phaseNum));
-    if (row === undefined) return refusal(`phase verdict: phase ${phaseNum} not found`);
     kvPut(db, verdictKey(phaseNum), { ...kvJson(db, verdictKey(phaseNum), '{}'), status, commit, at: new Date().toISOString() });
-    const phaseStatus = status !== 'passed' ? status : row.status === 'completed' ? 'completed' : 'in_progress';
+    const phaseStatus = status !== 'passed' ? status : row?.status === 'completed' ? 'completed' : 'in_progress';
     db.prepare(`UPDATE phases SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(phaseStatus, normalizePhaseName(phaseNum));
     insertEvent(db, { type: 'phase_verdict', phase: dispatch.phaseKey(phaseNum), status, commit });
     return { out: { phase: phaseNum, status, commit, recorded: true } };

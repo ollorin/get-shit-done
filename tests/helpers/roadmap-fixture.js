@@ -53,15 +53,18 @@ function phaseDir(dir, n) {
   return full;
 }
 
-// Writes the artifacts an executed phase leaves behind. verification: 'passed' | 'gaps_found' | null.
-function writeEvidence(dir, n, { verification = 'passed', summary = true } = {}) {
+// Writes the artifacts an executed phase leaves behind. verification: 'passed' | 'gaps_found' | null; `outcome: false` leaves the plan outcome unrecorded.
+function writeEvidence(dir, n, { verification = 'passed', summary = true, outcome = true } = {}) {
   const padded = String(n).padStart(2, '0');
   const pd = phaseDir(dir, n);
   fs.writeFileSync(path.join(pd, `${padded}-01-PLAN.md`), `---\nphase: ${padded}\n---\n# Plan\n`);
-  if (summary) fs.writeFileSync(path.join(pd, `${padded}-01-SUMMARY.md`), SUMMARY_OK);
+  if (summary) fs.writeFileSync(path.join(pd, `${padded}-01-SUMMARY.md`), outcome ? SUMMARY_OK : '# Summary\n');
   if (verification) fs.writeFileSync(path.join(pd, `${padded}-VERIFICATION.md`), `---\nstatus: ${verification}\n---\n# Verification\n`);
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '--allow-empty', '-m', `feat(${padded}-01): work`);
+  const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: dir, encoding: 'utf-8' }).trim();
+  if (summary && outcome) gsd(dir, ['plan', 'complete', `${padded}-01`, '--self-check', 'passed', '--commit', sha]);
+  if (verification) gsd(dir, ['phase', 'verdict', String(n), '--status', verification, '--commit', sha]);
   return pd;
 }
 
