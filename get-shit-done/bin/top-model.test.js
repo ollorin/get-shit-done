@@ -17,6 +17,7 @@ beforeEach(() => {
   fs.mkdirSync(path.join(dir, '.planning', 'phases', '01-a'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.planning', 'ROADMAP.md'), '# Roadmap\n\n### Phase 1: A\n**Goal**: g\n');
   fs.writeFileSync(path.join(dir, '.planning', 'STATE.md'), '# State\n');
+  spawnSync('git', ['init', '-q'], { cwd: dir });
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 

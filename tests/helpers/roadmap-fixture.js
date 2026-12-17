@@ -72,6 +72,12 @@ function completePhaseLikeWorkflow(dir, n) {
   return r;
 }
 
+// One lease call in its own store transaction, as `dispatch` runs it.
+const leaseTx = (fn) => (a) => {
+  const store = require('../../get-shit-done/bin/state-store.js');
+  const db = store.openStore(a.cwd || a.dir);
+  try { return store.tx(db, () => fn({ db, ...a })); } finally { db.close(); }
+};
 const { appendEvent: append, getHistory: events } = require('../../get-shit-done/bin/execution-log.js');
 
-module.exports = { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow, events, append, git, phaseDir, TOOLS };
+module.exports = { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow, events, append, leaseTx, git, phaseDir, TOOLS };

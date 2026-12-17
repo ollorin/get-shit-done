@@ -86,22 +86,20 @@
  *   verify migration-timestamps         Scan migrations/ for duplicate timestamps; auto-resolve by rename
  *   verify phase-gate <phase> [--pre-verifier]  (--pre-verifier: skip verification+ui_qa artifacts the verifier writes)
  *   verify phase-gate <phase>          Deterministic 5-artifact phase gate (test/ui_qa/docs/
- *                                       e2e_plan/verification); honors DEFERRED.json waivers; exits
- *                                       1 on failed checks, 2 on malformed plan/waiver data
- *   deferred add <phase> --step X       Append a waiver entry to DEFERRED.json (the ONLY sanctioned
- *     --reason Y --approver Z            way to satisfy a phase-gate check without the real artifact);
- *     [--plan M]                         fires a best-effort Telegram notification; exits 2 if the
- *                                       existing DEFERRED.json is malformed (refuses to overwrite)
- *   deferred list <phase>              List waiver entries for a phase; exits 2 (not empty array) if
- *                                       DEFERRED.json is malformed
- *   execution-state record-failure     Increment the retry counter for a phase (+ optional plan) in
- *     --phase N [--plan M]               .planning/execution-state.json; returns {action: retry|debug|
- *     --error "msg" --step "..."         escalate} based on attempts vs config-driven max_attempts
- *     --files "a,b,c"                    (default 4); exits 2 if execution-state.json is malformed
+ *                                       e2e_plan/verification); honors the phase's waivers; exits
+ *                                       1 on failed checks, 2 on malformed plan data
+ *   deferred add <phase> --step X       Append a waiver (a store row) and its `waiver_added` event (the ONLY
+ *     --reason Y --approver Z            sanctioned way to satisfy a phase-gate check without the real
+ *     [--plan M]                         artifact); fires a best-effort Telegram notification
+ *   deferred list <phase>              List waiver entries for a phase
+ *   execution-state record-failure     Increment the retry counter for a phase (+ optional plan) in the store;
+ *     --phase N [--plan M]               returns {action: retry|debug|escalate} based on attempts vs
+ *     --error "msg" --step "..."         config-driven max_attempts (default 4)
+ *     --files "a,b,c"
  *   execution-state record-success     Clear the retry counter for a phase (+ optional plan); no-op
- *     --phase N [--plan M]               (not an error) if no entry existed; exits 2 if malformed
+ *     --phase N [--plan M]               (not an error) if no entry existed
  *   execution-state get                Read-only lookup; returns {attempts: 0, key} if no entry exists
- *     --phase N [--plan M]               (a valid default, not an error); exits 2 if malformed
+ *     --phase N [--plan M]
  *
  * Template Fill:
  *   template fill summary --phase N    Create pre-filled SUMMARY.md
@@ -3000,6 +2998,15 @@ function cmdStateMigrate(cwd, raw) {
 
   const legacyEvents = (readOpt('EXECUTION_LOG.md') ?? '').split('\n').filter((l) => l.trim().startsWith('{'))
     .flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }).filter((e) => e.type);
+  const readJsonOpt = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf-8')); } catch { return null; } };
+  const phasesDir = path.join(planningDir, 'phases');
+  const legacyKv = [
+    ...(fs.existsSync(phasesDir) ? fs.readdirSync(phasesDir) : []).flatMap((d) => {
+      const waivers = readJsonOpt(path.join(phasesDir, d, 'DEFERRED.json'));
+      return Array.isArray(waivers) ? [[waiverKey(d.split('-')[0]), waivers]] : [];
+    }),
+    ...[readJsonOpt(path.join(planningDir, 'execution-state.json'))].flatMap((st) => (st && typeof st === 'object' && !Array.isArray(st) ? [['execution-state', st]] : [])),
+  ];
   const phases = roadmap ? roadmap.phases.map((p) => ({ ...p, status: phaseStatusOnDisk(cwd, p) })) : [];
   const plans = phases.flatMap((p) => planRowsOnDisk(cwd, p));
   const firstOpen = phases.find((p) => p.status !== 'completed');
@@ -3040,6 +3047,8 @@ function cmdStateMigrate(cwd, raw) {
           depends_on = excluded.depends_on, files_modified = excluded.files_modified, updated_at = datetime('now')`);
         plans.forEach((p) => putPlan.run(p.id, p.phaseId, p.id, p.wave, p.status, p.dependsOn, p.filesModified));
       }
+      const putIfAbsent = db.prepare(`INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`);
+      legacyKv.forEach(([key, value]) => putIfAbsent.run(key, JSON.stringify(value)));
       const firstImport = legacyEvents.length > 0
         && db.prepare(`INSERT INTO kv (key, value) VALUES ('import:EXECUTION_LOG.md', '1') ON CONFLICT(key) DO NOTHING`).run().changes === 1;
       if (firstImport) legacyEvents.forEach((e) => insertEvent(db, e));
@@ -3058,7 +3067,8 @@ function cmdStateMigrate(cwd, raw) {
       (SELECT COUNT(*) FROM decisions) AS decisions,
       (SELECT COUNT(*) FROM kv WHERE key LIKE 'field:%') AS fields,
       (SELECT COUNT(*) FROM state_items) AS items,
-      (SELECT COUNT(*) FROM run_events) AS events`).get();
+      (SELECT COUNT(*) FROM run_events) AS events,
+      (SELECT COUNT(*) FROM kv WHERE key LIKE 'waivers:%') AS waivers`).get();
     return { out: { migrated: true, counts } };
   });
 }
@@ -6384,7 +6394,7 @@ function cmdVerifyPhaseCompleteness(cwd, phase, raw) {
 // computes which of 5 expected artifacts (test, ui_qa, docs, e2e_plan,
 // verification) a phase's plans were expected to produce, cross-references
 // against what actually landed (via collectPhaseTouchedFiles -- git-diff
-// based, never frontmatter-based), and honors DEFERRED.json waivers. Exits
+// based, never frontmatter-based), and honors the phase's waivers. Exits
 // non-zero (1 = failed checks, 2 = malformed plan/waiver data) so callers can
 // gate on this deterministically instead of trusting self-reported prose.
 
@@ -6453,34 +6463,17 @@ function readE2EGenerationFailure(phaseDir) {
   return parsed.value;
 }
 
-// Shared malformed-JSON-safe reader for a phase's DEFERRED.json waiver file.
-// Single source of truth for: cmdVerifyPhaseGate's waiver lookup, `deferred
-// add`, and `deferred list` (Phase 45-03). An absent file is NOT an error --
-// it means zero waivers. A malformed file (invalid JSON, not an array, or any
-// entry missing step/reason/approver/phase) is ALWAYS surfaced as a typed
-// `malformed_waiver` error -- never silently treated as "no waivers", per
-// 45-01's US-3 acceptance criteria.
-function readDeferredWaivers(cwd, phaseDirRelative) {
-  const deferredPath = path.join(cwd, phaseDirRelative, 'DEFERRED.json');
-  if (!fs.existsSync(deferredPath)) {
-    return { ok: true, waivers: [] };
-  }
-  const content = safeReadFile(deferredPath);
-  if (content === null) {
-    return { ok: false, error: { error: true, type: 'malformed_waiver', context: 'DEFERRED.json', message: 'Could not read DEFERRED.json' } };
-  }
-  const parsed = safeJsonParse(content, 'DEFERRED.json');
-  if (!parsed.ok) {
-    return { ok: false, error: { error: true, type: 'malformed_waiver', context: 'DEFERRED.json', message: parsed.error.message } };
-  }
-  if (!Array.isArray(parsed.value)) {
-    return { ok: false, error: { error: true, type: 'malformed_waiver', context: 'DEFERRED.json', message: 'DEFERRED.json must be an array of waiver entries' } };
-  }
-  const invalidEntry = parsed.value.find(e => !e || typeof e !== 'object' || !e.step || !e.reason || !e.approver || !e.phase);
-  if (invalidEntry !== undefined) {
-    return { ok: false, error: { error: true, type: 'malformed_waiver', context: 'DEFERRED.json', message: 'One or more DEFERRED.json entries missing required fields (step, reason, approver, phase)' } };
-  }
-  return { ok: true, waivers: parsed.value };
+// Waivers and the retry counters are kv rows holding the JSON the old files held: `waivers:<phaseKey>` (array) and
+// `execution-state` (object keyed by phase or phase-plan).
+const kvJson = (db, key, fallback) => JSON.parse(db.prepare('SELECT value FROM kv WHERE key = ?').get(key)?.value ?? fallback);
+const kvPut = (db, key, value) => db.prepare(`INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(key, JSON.stringify(value));
+const waiverKey = (phase) => `waivers:${dispatch.phaseKey(phase)}`;
+const readWaivers = (db, phase) => kvJson(db, waiverKey(phase), '[]');
+
+// One read on a short-lived store connection; a store fault propagates as an error carrying its code.
+function readInStore(cwd, fn) {
+  const db = require('./state-store.js').openStore(cwd);
+  try { return fn(db); } finally { db.close(); }
 }
 
 // Best-effort, fire-and-forget Telegram notification fired after a waiver is
@@ -6517,7 +6510,7 @@ function notifyTelegramWaiver(entry) {
   }
 }
 
-// Returns the first waiver entry (from DEFERRED.json) matching this check's
+// Returns the first waiver entry (from the store) matching this check's
 // `step`, the current phase number, and either no plan-scoping or a matching
 // plan. Phase-wide waivers (no `plan` field) match any plan.
 function findPhaseGateWaiver(waivers, step, phaseNumber, planNum) {
@@ -6539,11 +6532,11 @@ function evaluatePhaseGateCheck(type, required, computeSatisfied, waivers, phase
   if (satisfied) {
     return { type, required: true, satisfied: true, waived: false, failure_type: null, detail: 'satisfied' };
   }
-  // A DEFERRED.json entry written before the check was renamed uses the old step name; both names waive it.
+  // A waiver written before the check was renamed uses the old step name; both names waive it.
   const steps = type === 'ui_qa' ? ['ui_qa', 'charlotte_qa'] : [type];
   const waiver = steps.map(step => findPhaseGateWaiver(waivers, step, phaseNumber, null)).find(Boolean);
   if (waiver) {
-    return { type, required: true, satisfied: true, waived: true, failure_type: null, detail: 'waived: DEFERRED.json entry found' };
+    return { type, required: true, satisfied: true, waived: true, failure_type: null, detail: 'waived: waiver entry found' };
   }
   return { type, required: true, satisfied: false, waived: false, failure_type: failureTypeOverride || `missing_${type}`, detail: `${type} check failed` };
 }
@@ -6735,17 +6728,7 @@ function cmdVerifyPhaseGate(cwd, phaseArg, raw, opts = {}) {
   // ui_qa_ran is written by the verifier (Step 8c), so the pre-verifier gate cannot require it either.
   const uiQaCheckRequired = uiQaRequired && !preVerifier;
 
-  // Waiver lookup -- shared with `deferred add`/`deferred list` (45-03) via
-  // readDeferredWaivers(), so all three code paths agree on what counts as a
-  // malformed DEFERRED.json.
-  let waivers = [];
-  let malformedWaiver = null;
-  const deferredResult = readDeferredWaivers(cwd, phaseInfo.directory);
-  if (!deferredResult.ok) {
-    malformedWaiver = { type: 'malformed_waiver', message: deferredResult.error.message };
-  } else {
-    waivers = deferredResult.waivers;
-  }
+  const waivers = readInStore(cwd, (db) => readWaivers(db, phaseInfo.phase_number));
 
   // Docs signal: path-based patterns against touched files, OR keyword
   // patterns against the phase's own *-SUMMARY.md text.
@@ -6811,7 +6794,7 @@ function cmdVerifyPhaseGate(cwd, phaseArg, raw, opts = {}) {
   // The pre-rename code of missing_ui_qa is emitted alongside it for one release so consumers matching either keep working.
   const failures = checks.filter(c => c.failure_type).flatMap(c => (c.failure_type === 'missing_ui_qa' ? ['missing_ui_qa', 'missing_charlotte_qa'] : [c.failure_type]));
   if (evidence.workErrors.length > 0) failures.push('missing_evidence');
-  const passed = failures.length === 0 && form.errors.length === 0 && malformedPlans.length === 0 && !malformedWaiver;
+  const passed = failures.length === 0 && form.errors.length === 0 && malformedPlans.length === 0;
 
   const result = {
     phase: phaseInfo.phase_number,
@@ -6830,14 +6813,11 @@ function cmdVerifyPhaseGate(cwd, phaseArg, raw, opts = {}) {
     work_errors: evidence.workErrors,
     form_errors: form.errors,
   };
-  if (malformedWaiver) result.malformed_waiver = malformedWaiver;
   if (touchedWarnings.length > 0) result.touched_file_warnings = touchedWarnings;
 
   process.stdout.write(JSON.stringify(result, null, 2));
 
-  if (malformedWaiver) {
-    process.exit(2);
-  } else if (malformedPlans.length > 0) {
+  if (malformedPlans.length > 0) {
     process.exit(2);
   } else if (!passed) {
     process.exit(1);
@@ -7609,13 +7589,6 @@ function cmdDeferredAdd(cwd, phaseArg, options, raw) {
     return;
   }
 
-  const existing = readDeferredWaivers(cwd, phaseInfo.directory);
-  if (!existing.ok) {
-    process.stdout.write(JSON.stringify({ ...existing.error, message: `${existing.error.message} — fix DEFERRED.json before adding a new entry` }, null, 2));
-    process.exit(2);
-    return;
-  }
-
   const newEntry = {
     step,
     reason,
@@ -7625,13 +7598,14 @@ function cmdDeferredAdd(cwd, phaseArg, options, raw) {
     plan: plan || null,
   };
 
-  const deferredPath = path.join(cwd, phaseInfo.directory, 'DEFERRED.json');
-  atomicWriteFileSync(deferredPath, JSON.stringify([...existing.waivers, newEntry], null, 2));
-
-  // Fire-and-forget -- must not delay or affect this command's exit.
-  notifyTelegramWaiver(newEntry);
-
-  output({ written: true, entry: newEntry }, raw);
+  withStore(cwd, raw, (db, store) => {
+    store.tx(db, () => {
+      kvPut(db, waiverKey(phaseInfo.phase_number), [...readWaivers(db, phaseInfo.phase_number), newEntry]);
+      insertEvent(db, { type: 'waiver_added', phase: phaseInfo.phase_number, step });
+    });
+    notifyTelegramWaiver(newEntry);
+    return { out: { written: true, entry: newEntry } };
+  });
 }
 
 function cmdDeferredList(cwd, phaseArg, raw) {
@@ -7642,31 +7616,17 @@ function cmdDeferredList(cwd, phaseArg, raw) {
     return;
   }
 
-  const result = readDeferredWaivers(cwd, phaseInfo.directory);
-  if (!result.ok) {
-    process.stdout.write(JSON.stringify(result.error, null, 2));
-    process.exit(2);
-    return;
-  }
-
-  output({ phase: phaseInfo.phase_number, waivers: result.waivers, count: result.waivers.length }, raw);
+  const waivers = readInStore(cwd, (db) => readWaivers(db, phaseInfo.phase_number));
+  output({ phase: phaseInfo.phase_number, waivers, count: waivers.length }, raw);
 }
 
 // ─── Execution State Protocol (MILE-13, Phase 48-03) ─────────────────────────
-// `.planning/execution-state.json` is a per-phase/per-plan retry counter that
+// The `execution-state` kv row is a per-phase/per-plan retry counter that
 // drives autonomous execution's self-healing failure path: `record-failure`
 // increments the counter and returns an `action` of retry (1st failure),
 // debug (2nd failure, below the configurable `max_attempts` ceiling: the one
 // rescue), or escalate (every later failure -- never spawn another debug attempt).
-// `record-success` clears the counter. `get` is a read-only lookup. All three
-// share the same malformed-JSON-safe contract as `deferred add`/`deferred
-// list` (readDeferredWaivers): an absent file means no history (not an
-// error); a malformed file is ALWAYS a loud, typed, non-zero-exit error --
-// never silently reset to `{}`.
-
-function getExecutionStatePath(cwd) {
-  return path.join(cwd, '.planning', 'execution-state.json');
-}
+// `record-success` clears the counter. `get` is a read-only lookup. An absent row means no history.
 
 // Phase-level and plan-level entries for the SAME phase number are
 // independent keys (e.g. "5" vs "5-01") -- recording a failure at one
@@ -7675,37 +7635,14 @@ function computeStateKey(phase, plan) {
   return plan ? `${phase}-${plan}` : `${phase}`;
 }
 
-function readExecutionState(cwd) {
-  const statePath = getExecutionStatePath(cwd);
-  if (!fs.existsSync(statePath)) {
-    return { ok: true, state: {} };
-  }
-  const content = safeReadFile(statePath);
-  if (content === null) {
-    return { ok: false, error: { error: true, type: 'corrupted_execution_state', message: 'Could not read execution-state.json' } };
-  }
-  const parsed = safeJsonParse(content, 'execution-state.json');
-  if (!parsed.ok) {
-    return { ok: false, error: { error: true, type: 'corrupted_execution_state', message: parsed.error.message } };
-  }
-  if (typeof parsed.value !== 'object' || parsed.value === null || Array.isArray(parsed.value)) {
-    return { ok: false, error: { error: true, type: 'corrupted_execution_state', message: 'execution-state.json must be a JSON object keyed by phase/plan' } };
-  }
-  return { ok: true, state: parsed.value };
-}
+const readExecutionState = (db) => kvJson(db, 'execution-state', '{}');
+const writeExecutionState = (db, state) => kvPut(db, 'execution-state', state);
 
-function writeExecutionState(cwd, state) {
-  atomicWriteFileSync(getExecutionStatePath(cwd), JSON.stringify(state, null, 2));
-}
-
-// Pure-ish core of `record-failure`: returns {ok:false,error} on a corrupt state file.
-function applyExecutionStateFailure(cwd, options) {
+// Core of `record-failure`; the caller holds the store transaction.
+function applyExecutionStateFailure(db, cwd, options) {
   const { phase, plan, errorMsg, step, files } = options;
-  const existing = readExecutionState(cwd);
-  if (!existing.ok) return existing;
-
   const key = computeStateKey(phase, plan);
-  const state = existing.state;
+  const state = readExecutionState(db);
   const entry = state[key] || { attempts: 0, history: [] };
   entry.attempts = (entry.attempts || 0) + 1;
   entry.last_error = errorMsg || null;
@@ -7717,90 +7654,54 @@ function applyExecutionStateFailure(cwd, options) {
   if (entry.history.length > 10) {
     entry.history = entry.history.slice(entry.history.length - 10);
   }
-  state[key] = entry;
 
   const maxAttempts = loadConfig(cwd).max_attempts;
   // The rescue debugger runs once per plan: only the 2nd failure returns `debug`; every later one escalates.
   const action = entry.attempts === 1 ? 'retry' : (entry.attempts === 2 && entry.attempts < maxAttempts ? 'debug' : 'escalate');
 
-  writeExecutionState(cwd, state);
+  writeExecutionState(db, { ...state, [key]: entry });
   return {
-    ok: true,
-    result: {
-      key,
-      attempts: entry.attempts,
-      action,
-      max_attempts: maxAttempts,
-      error: entry.last_error,
-      last_step: entry.last_step,
-      files_modified: entry.files_modified,
-    },
+    key,
+    attempts: entry.attempts,
+    action,
+    max_attempts: maxAttempts,
+    error: entry.last_error,
+    last_step: entry.last_step,
+    files_modified: entry.files_modified,
   };
 }
 
 function cmdExecutionStateRecordFailure(cwd, options, raw) {
   if (!options.phase) { error('execution-state record-failure requires --phase'); }
-  const applied = applyExecutionStateFailure(cwd, options);
-  if (!applied.ok) {
-    process.stdout.write(JSON.stringify({ ...applied.error, message: `${applied.error.message} — fix execution-state.json before recording another failure` }, null, 2));
-    process.exit(2);
-    return;
-  }
-  output(applied.result, raw);
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    const result = applyExecutionStateFailure(db, cwd, options);
+    insertEvent(db, { type: 'retry_counter', phase: options.phase, plan: options.plan || null, action: result.action });
+    return { out: result };
+  }));
 }
 
-function applyExecutionStateSuccess(cwd, options) {
-  const existing = readExecutionState(cwd);
-  if (!existing.ok) return existing;
+// Clears a counter and reports whether one existed.
+function clearExecutionState(db, options) {
   const key = computeStateKey(options.phase, options.plan);
-  if (Object.prototype.hasOwnProperty.call(existing.state, key)) {
-    delete existing.state[key];
-    writeExecutionState(cwd, existing.state);
-  }
-  return { ok: true };
+  const { [key]: removed, ...rest } = readExecutionState(db);
+  if (removed !== undefined) writeExecutionState(db, rest);
+  return { cleared: removed !== undefined, key };
 }
 
 function cmdExecutionStateRecordSuccess(cwd, options, raw) {
-  const { phase, plan } = options;
-  if (!phase) { error('execution-state record-success requires --phase'); }
-
-  const existing = readExecutionState(cwd);
-  if (!existing.ok) {
-    process.stdout.write(JSON.stringify({ ...existing.error, message: `${existing.error.message} — fix execution-state.json before recording success` }, null, 2));
-    process.exit(2);
-    return;
-  }
-
-  const key = computeStateKey(phase, plan);
-  const state = existing.state;
-  const cleared = Object.prototype.hasOwnProperty.call(state, key);
-  if (cleared) {
-    delete state[key];
-    writeExecutionState(cwd, state);
-  }
-
-  output({ cleared, key }, raw);
+  if (!options.phase) { error('execution-state record-success requires --phase'); }
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    const out = clearExecutionState(db, options);
+    if (out.cleared) insertEvent(db, { type: 'retry_counter', phase: options.phase, plan: options.plan || null, action: 'cleared' });
+    return { out };
+  }));
 }
 
 function cmdExecutionStateGet(cwd, options, raw) {
-  const { phase, plan } = options;
-  if (!phase) { error('execution-state get requires --phase'); }
-
-  const existing = readExecutionState(cwd);
-  if (!existing.ok) {
-    process.stdout.write(JSON.stringify(existing.error, null, 2));
-    process.exit(2);
-    return;
-  }
-
-  const key = computeStateKey(phase, plan);
-  const entry = existing.state[key];
-  if (!entry) {
-    output({ attempts: 0, key }, raw);
-    return;
-  }
-
-  output({ ...entry, key }, raw);
+  if (!options.phase) { error('execution-state get requires --phase'); }
+  const key = computeStateKey(options.phase, options.plan);
+  const entry = readInStore(cwd, readExecutionState)[key];
+  return output(entry ? { ...entry, key } : { attempts: 0, key }, raw);
 }
 
 function cmdVerifyReferences(cwd, filePath, raw) {
@@ -12113,31 +12014,35 @@ function cmdRoadmapRecord(cwd, args, raw) {
   const events = getHistory(cwd);
   const k = dispatch.phaseKey(phase);
   const truth = phaseTruth(cwd, k);
-  const out = dispatch.record({
-    phase: k,
-    result: resultArg,
-    truth,
-    events,
-    spike: rigour.resolveRigour(cwd, k, getMilestoneInfo(cwd).version).rigour === 'spike',
-    ladder: (ph, errorMsg, step) => {
-      const applied = applyExecutionStateFailure(cwd, { phase: ph, errorMsg, step });
-      return applied.ok ? { action: applied.result.action, attempts: applied.result.attempts } : { action: 'escalate' };
-    },
+  const spike = rigour.resolveRigour(cwd, k, getMilestoneInfo(cwd).version).rigour === 'spike';
+  const spend = phaseBudgetStatus(cwd, k, events);
+  const completion = (e) => ({ ...e, budget_class: spend.budget_class, wall_minutes_spent: spend.wall_minutes_spent, dispatches_spent: spend.dispatches_spent, total_wall_minutes: spend.total_wall_minutes, total_dispatches: spend.total_dispatches, budget_wall_minutes: spend.budget_wall_minutes, pct: spend.pct, warn: spend.warn, breach: spend.breach });
+  // `phase complete` may already have written this completion (with its final spend) and nothing has reopened the phase since.
+  const lastOfPhase = events.filter((x) => dispatch.phaseKey(x.phase) === k).at(-1);
+  // The counter, its ladder decision and every event of the record commit together.
+  return withStore(cwd, raw, (db, store) => {
+    const recorded = store.tx(db, () => {
+      const out = dispatch.record({
+        phase: k,
+        result: resultArg,
+        truth,
+        events,
+        spike,
+        ladder: (ph, errorMsg, step) => {
+          const applied = applyExecutionStateFailure(db, cwd, { phase: ph, errorMsg, step });
+          return { action: applied.action, attempts: applied.attempts };
+        },
+      });
+      if (out.usage_error) return { errorText: out.usage_error };
+      if (out.action === 'complete') clearExecutionState(db, { phase: k });
+      out.events
+        .filter((e) => e.type !== 'phase_complete' || !(lastOfPhase && lastOfPhase.type === 'phase_complete'))
+        .forEach((e) => insertEvent(db, e.type === 'phase_complete' ? completion(e) : e));
+      return { out };
+    });
+    if (recorded.errorText) return recorded;
+    return { out: { ...recorded.out, windows: dispatchLease.windows(cwd, events, k), notices: dispatchLease.unleasedSpawns(cwd, events, k), truth: { complete: truth.complete, errors: truth.errors, work_errors: truth.work_errors, form_errors: truth.form_errors } } };
   });
-  if (out.usage_error) error(out.usage_error);
-  if (out.action === 'complete') {
-    applyExecutionStateSuccess(cwd, { phase: k });
-  }
-  for (const e of out.events) {
-    if (e.type !== 'phase_complete') { appendEvent(cwd, e); continue; }
-    // `phase complete` already wrote this completion (with its final spend) and nothing has reopened the phase since.
-    const mine = events.filter((x) => dispatch.phaseKey(x.phase) === k);
-    if (mine.length > 0 && mine[mine.length - 1].type === 'phase_complete') continue;
-    // The completion resets the budget window: record the final spend in the event so `budget status` can still show it.
-    const b = phaseBudgetStatus(cwd, k, events);
-    appendEvent(cwd, { ...e, budget_class: b.budget_class, wall_minutes_spent: b.wall_minutes_spent, dispatches_spent: b.dispatches_spent, total_wall_minutes: b.total_wall_minutes, total_dispatches: b.total_dispatches, budget_wall_minutes: b.budget_wall_minutes, pct: b.pct, warn: b.warn, breach: b.breach });
-  }
-  output({ ...out, windows: dispatchLease.windows(cwd, events, k), notices: dispatchLease.unleasedSpawns(cwd, events, k), truth: { complete: truth.complete, errors: truth.errors, work_errors: truth.work_errors, form_errors: truth.form_errors } }, raw);
 }
 
 // ─── Session Analysis Commands ────────────────────────────────────────────────

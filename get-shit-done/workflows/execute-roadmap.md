@@ -3,7 +3,7 @@ Execute an entire ROADMAP.md with a lean orchestrator that spawns one phase coor
 </purpose>
 
 <core_principle>
-Disk is truth, the execution log is the audit trail, one writer each. The orchestrator parses nothing it can ask the tool for, tracks no DAG itself and logs no completion by hand. Each phase gets a fresh coordinator context; no state leaks between phases except `.planning/EXECUTION_LOG.md`.
+Disk is truth, the execution log is the audit trail, one writer each. The orchestrator parses nothing it can ask the tool for, tracks no DAG itself and logs no completion by hand. Each phase gets a fresh coordinator context; no state leaks between phases except the execution events in the store.
 </core_principle>
 
 <required_reading>
@@ -13,7 +13,7 @@ Read STATE.md before any operation to load project context.
 </required_reading>
 
 <autonomous_resumption>
-A long roadmap can outlive one session. A process supervisor outside this process (see `docs/host-setup.md` in the GSD fork) can relaunch `claude -p "/gsd:execute-roadmap --auto"` after a session or quota death; each relaunch has no memory and only what is on disk (`.planning/EXECUTION_LOG.md`, ROADMAP.md, STATE.md, each phase's CHECKPOINT.json). That is a different mechanism from step 4a below, which recovers a spawned sub-agent dying while this orchestrator survives (`references/resilience.md`). Nothing inside this workflow can detect the orchestrator process itself dying.
+A long roadmap can outlive one session. A process supervisor outside this process (see `docs/host-setup.md` in the GSD fork) can relaunch `claude -p "/gsd:execute-roadmap --auto"` after a session or quota death; each relaunch has no memory and only what is on disk (the execution events, ROADMAP.md, STATE.md, each phase's CHECKPOINT.json). That is a different mechanism from step 4a below, which recovers a spawned sub-agent dying while this orchestrator survives (`references/resilience.md`). Nothing inside this workflow can detect the orchestrator process itself dying.
 
 **A project without a brief or stack profile:** an unattended run exports `GSD_LEGACY=1` before the first command; the flag alone does not reach spawned agents, so every spawn prompt also carries `legacy: {legacy}` from init.
 
@@ -315,14 +315,14 @@ Report the failure in the chat: phase, error, last step and, if escalated, the d
 <step name="resume_capability">
 If `resume_state` is set (a previous run was interrupted): `{completed_phases, started_incomplete, parked}`, computed from the log intersected with on-disk truth.
 
-Auto (auto_mode, references/auto-mode.md K2): resume. Never restart; restart overwrites EXECUTION_LOG.md and discards completed-phase history. Log it:
+Auto (auto_mode, references/auto-mode.md K2): resume. Never restart; restart discards completed-phase history. Log it:
 ```bash
 node ~/.claude/get-shit-done/bin/gsd-tools.js execution-log event \
   --type autonomous_resume_auto_selected \
   --data '{"phase": "{resume_state.phase}", "phase_name": "{resume_state.phase_name}", "status": "{resume_state.status}", "reason": "auto_mode: resumed, never restarted"}'
 ```
 
-Otherwise (interactive) show the interrupted run (last phase started, status, `.planning/EXECUTION_LOG.md`) and ask `Type "resume", "restart" (overwrites the log) or "stop".`
+Otherwise (interactive) show the interrupted run (last phase started, status, `gsd-tools execution-log history`) and ask `Type "resume", "restart" (discards the run history) or "stop".`
 
 **Resume flow:** nothing is replayed from the log by hand. `roadmap next` skips every phase whose on-disk truth is complete, re-enters each started-but-incomplete phase through its own CHECKPOINT.json `resume_from` (the spawn carries the resume brief), and keeps a phase that was itself parked parked unless `--retry-parked` was passed.
 </step>
@@ -338,7 +338,7 @@ Parse the JSON. If `action_required` is true: run EVERY check listed in `checks`
 ```bash
 node ~/.claude/get-shit-done/bin/gsd-tools.js gate pre-pr --mark-passed
 ```
-`EXECUTION_LOG.md`, `.planning/eval-queue/` and the phase `CHECKPOINT.json` / `TASK-CHECKPOINT-{plan_id}.json` are run state: `git-status-clean` ignores them and nothing commits them for the gate. Any check failing: stop, fix the failure, re-run from the beginning. There is no bypass; `--mark-passed` writes the marker to EXECUTION_LOG.md that the `pr` action requires, and `gate pre-pr` run again afterwards prints `"passed": true`.
+`.planning/eval-queue/` and the phase `CHECKPOINT.json` / `TASK-CHECKPOINT-{plan_id}.json` are run state: `git-status-clean` ignores them and nothing commits them for the gate. Any check failing: stop, fix the failure, re-run from the beginning. There is no bypass; `--mark-passed` records the marker event that the `pr` action requires, and `gate pre-pr` run again afterwards prints `"passed": true`.
 
 **E2E regression gate:** runs only when `stack.capabilities.ui_qa` and at least one `stack.services[].launch` command exist. Start the services, run the UI QA regression command; every regression-tagged test must pass; on failure spawn a debug agent, fix, re-run only the failed tests by name plus those covering the fix (`test_cost_rule` item 4; at most 3 attempts), and a red gate parks the run with the failure in the report. Demos follow `@~/.claude/get-shit-done/workflows/demo.md` section 2 for each phase of this run whose `*-DEMO.md` says `demo_recorded: false` (skip when `demo.mode` is `off`); a demo that cannot be recorded is reported, not blocking.
 
@@ -401,7 +401,7 @@ A run that ends parked is the intended unattended outcome and must be loud here.
 
 5. **Disarm watchdogs:** `CronDelete` the jobs armed in `arm_watchdogs` (keep them until release finishes if the milestone close runs in this session). Skip when they were never armed.
 
-6. **Clean up:** remove ephemeral checkpoint files; keep EXECUTION_LOG.md.
+6. **Clean up:** remove ephemeral checkpoint files; keep the execution events.
 </step>
 
 </process>

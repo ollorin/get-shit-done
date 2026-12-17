@@ -96,7 +96,7 @@ test('fresh import reports store counts and phase statuses; a second run leaves 
   const first = migrate(dir)
   assert.equal(first.status, 0, first.stderr)
   assert.equal(first.json.migrated, true)
-  assert.deepEqual(first.json.counts, { milestones: 2, phases: 3, plans: 2, decisions: 2, fields: 4, items: 3, events: 0 })
+  assert.deepEqual(first.json.counts, { milestones: 2, phases: 3, plans: 2, decisions: 2, fields: 4, items: 3, events: 0, waivers: 0 })
 
   const db = store.openStore(dir)
   const phaseRow = (id) => db.prepare('SELECT status, depends_on FROM phases WHERE id = ?').get(id)
@@ -156,7 +156,7 @@ test('rendered views rebuild a deleted store: migrate imports the view and state
   fs.rmSync(store.resolveStorePath(dir), { force: true })
   const rebuilt = migrate(dir)
   assert.equal(rebuilt.status, 0, rebuilt.stderr)
-  assert.deepEqual(rebuilt.json.counts, { milestones: 2, phases: 3, plans: 2, decisions: 2, fields: 4, items: 3, events: 0 })
+  assert.deepEqual(rebuilt.json.counts, { milestones: 2, phases: 3, plans: 2, decisions: 2, fields: 4, items: 3, events: 0, waivers: 0 })
   assert.equal(getState(dir).stdout, before.stdout)
 })
 

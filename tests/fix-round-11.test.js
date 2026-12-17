@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow, events } = require('./helpers/roadmap-fixture.js');
+const { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow, events, leaseTx } = require('./helpers/roadmap-fixture.js');
 const tools = require('../get-shit-done/bin/gsd-tools.js');
 const box = require('../get-shit-done/bin/roadmap-box.js');
 const dispatch = require('../get-shit-done/bin/roadmap-dispatch.js');
@@ -30,7 +30,9 @@ describe('R5-2 / R5-3: dispatches are counted, never limited', () => {
     const cwd = project();
     const L = require('../get-shit-done/bin/dispatch-lease.js');
     const t0 = Date.parse('2026-01-01T00:00:00Z');
-    for (let n = 0; n < 500; n += 1) { L.begin({ cwd, phase: '1', role: 'reviewer', id: `a${n}`, events: [], now: t0 }); L.end({ cwd, id: `a${n}`, events: [], now: t0 + 10 }); }
+    const begin = leaseTx(L.begin);
+    const end = leaseTx(L.end);
+    for (let n = 0; n < 500; n += 1) { begin({ cwd, phase: '1', role: 'reviewer', id: `a${n}`, events: [], now: t0 }); end({ cwd, id: `a${n}`, events: [], now: t0 + 10 }); }
     const s = budget.status({ cwd, phase: '1', cls: 'spike', events: [] });
     assert.deepStrictEqual([s.dispatches_spent, s.total_dispatches, s.warn, s.breach, s.budget_dispatches], [500, 500, false, false, undefined]);
   });

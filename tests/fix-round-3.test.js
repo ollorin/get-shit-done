@@ -195,7 +195,6 @@ describe('item 8: run-state files do not fail git-status-clean', () => {
   };
   test("the run's own CHECKPOINT files are ignored; any other change still fails", () => {
     const dir = project();
-    git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'log');
     assert.strictEqual(statusClean(dir), true);
     write(dir, '.planning/phases/01-p1/CHECKPOINT.json', '{}');
     write(dir, '.planning/phases/01-p1/TASK-CHECKPOINT.json', '{}');

@@ -13,7 +13,7 @@ const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), {
 const plan = (rel, { n = 1, files = [], deps = [] }) => write(rel, `---\nphase: 1\nplan: ${n}\ndepends_on: [${deps.join(', ')}]\nfiles_modified: [${files.join(', ')}]\n---\nbody\n`);
 const run = (args) => spawnSync('node', [TOOL, ...args], { cwd: dir, encoding: 'utf8' });
 
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-overlap-')); });
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-overlap-')); spawnSync('git', ['init', '-q'], { cwd: dir }); });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('plan overlap', () => {

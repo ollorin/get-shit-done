@@ -488,7 +488,7 @@ EOF
 git add -- "$F" && git commit -m "docs(phase-{X}): record plan-check round {n}" -- "$F"
 ```
 
-The round commit also stages `.planning/EXECUTION_LOG.md` and `.planning/DECISIONS.jsonl` when `gsd-tools dispatch` or `decisions.js add` changed them, so the tree is clean at hand-off. The lease file lives in the git common dir, not the tree, and is never staged.
+The round commit also stages `.planning/DECISIONS.jsonl` when `decisions.js add` changed it, so the tree is clean at hand-off. Leases and execution events live in the store (git common dir), not the tree, and are never staged.
 
 In round 1 with the adversarial pass, and again in the delta round that updates them, name each `{PHASE_DIR}/{lens}-VERDICT.md` as a literal path after `"$F"` in both the `git add` and the `git commit` (the delta rounds read the verdicts from the commit).
 

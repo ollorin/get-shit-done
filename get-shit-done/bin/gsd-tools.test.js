@@ -48,6 +48,16 @@ function seedEvents(dir, ...events) {
   events.forEach((e) => appendEvent(dir, e));
 }
 
+// Waivers are the kv row `waivers:<phase>`; tests read and seed it through the store.
+function waiversOf(dir, phase) {
+  const db = require('./state-store.js').openStore(dir);
+  try { const r = db.prepare('SELECT value FROM kv WHERE key = ?').get(`waivers:${phase}`); return r ? JSON.parse(r.value) : []; } finally { db.close(); }
+}
+function seedWaivers(dir, phase, entries) {
+  const db = require('./state-store.js').openStore(dir);
+  try { db.prepare(`INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(`waivers:${phase}`, JSON.stringify(entries)); } finally { db.close(); }
+}
+
 // Initializes a git repo in dir and commits everything with `message` (tag it
 // {phase}-{plan} so the phase evidence gate's git log --grep finds it).
 function gitCommitAll(dir, message) {
@@ -4755,12 +4765,9 @@ describe('verify phase-gate command (Phase 45-01)', () => {
       `---\nphase: "45"\nplan: "01"\ntype: execute\nfiles_modified: []\n---\n<tasks>\n<task type="auto">\n<name>Task 1</name>\n<action>do stuff</action>\n</task>\n</tasks>\n`
     );
     // No 45-VERIFICATION.md written -- would normally fail missing_verification.
-    fs.writeFileSync(
-      path.join(phaseDir, 'DEFERRED.json'),
-      JSON.stringify([{ step: 'verification', reason: 'mid-execution dry run', approver: 'ollorin', phase: '45' }])
-    );
+    seedWaivers(tmpDir, '45', [{ step: 'verification', reason: 'mid-execution dry run', approver: 'ollorin', phase: '45' }]);
     fs.writeFileSync(path.join(phaseDir, '45-01-SUMMARY.md'), SELF_CHECK_PASSED_SUMMARY);
-    commitAll('feat(45-01): plain task, verification deferred via DEFERRED.json');
+    commitAll('feat(45-01): plain task, verification deferred via a waiver');
 
     const result = runPhaseGate('45', tmpDir);
     assert.strictEqual(result.exitCode, 1, 'a waiver must not stand in for on-disk verification evidence');
@@ -4772,28 +4779,6 @@ describe('verify phase-gate command (Phase 45-01)', () => {
     const verificationCheck = parsed.checks.find(c => c.type === 'verification');
     assert.strictEqual(verificationCheck.satisfied, true);
     assert.strictEqual(verificationCheck.waived, true);
-  });
-
-  test('malformed DEFERRED.json (not an array) fails the whole gate loudly with exit 2', () => {
-    const phaseDir = phaseDirPath('45-badwaiver');
-    fs.mkdirSync(phaseDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(phaseDir, '45-01-PLAN.md'),
-      `---\nphase: "45"\nplan: "01"\ntype: execute\nfiles_modified: []\n---\n<tasks>\n<task type="auto">\n<name>Task 1</name>\n<action>do stuff</action>\n</task>\n</tasks>\n`
-    );
-    fs.writeFileSync(
-      path.join(phaseDir, '45-VERIFICATION.md'),
-      `---\nphase: "45"\nstatus: passed\n---\n# Verification\n`
-    );
-    fs.writeFileSync(path.join(phaseDir, 'DEFERRED.json'), JSON.stringify({ step: 'verification' }));
-    commitAll('feat(45-01): plain task with malformed DEFERRED.json');
-
-    const result = runPhaseGate('45', tmpDir);
-    assert.strictEqual(result.success, false);
-    assert.strictEqual(result.exitCode, 2, 'malformed waiver data should exit 2, not be silently treated as "no waivers"');
-    const parsed = JSON.parse(result.output);
-    assert.strictEqual(parsed.passed, false);
-    assert.ok(parsed.malformed_waiver, 'result should surface a malformed_waiver entry');
   });
 
   test('regression: verify plan-structure still passes on an existing valid plan fixture (proves constant hoisting did not change behavior)', () => {
@@ -5147,7 +5132,7 @@ describe('deferred add/list commands (Phase 45-03)', () => {
     assert.strictEqual(parsed.entry.phase, '45');
     assert.strictEqual(parsed.entry.plan, null);
 
-    const onDisk = JSON.parse(fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8'));
+    const onDisk = waiversOf(tmpDir, '45');
     assert.ok(Array.isArray(onDisk));
     assert.strictEqual(onDisk.length, 1);
     assert.deepStrictEqual(Object.keys(onDisk[0]).sort(), ['approver', 'phase', 'plan', 'reason', 'step', 'timestamp'].sort());
@@ -5161,8 +5146,8 @@ describe('deferred add/list commands (Phase 45-03)', () => {
     const second = runDeferred(`add 45-deferredadd2 --step docs --reason "second" --approver ollorin --plan 02 --raw`, tmpDir);
     assert.ok(second.success, `second deferred add should exit 0: ${second.error}`);
 
-    const onDisk = JSON.parse(fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8'));
-    assert.strictEqual(onDisk.length, 2, 'DEFERRED.json should accumulate entries, not be overwritten');
+    const onDisk = waiversOf(tmpDir, '45');
+    assert.strictEqual(onDisk.length, 2, 'the waivers should accumulate entries, not be overwritten');
     assert.strictEqual(onDisk[0].step, 'verification');
     assert.strictEqual(onDisk[1].step, 'docs');
     assert.strictEqual(onDisk[1].plan, '02');
@@ -5179,39 +5164,6 @@ describe('deferred add/list commands (Phase 45-03)', () => {
     assert.strictEqual(parsed.count, 0);
   });
 
-  test('deferred list on a phase with a malformed/truncated DEFERRED.json returns a typed malformed_waiver error with non-zero exit -- NOT {waivers: []}', () => {
-    const phaseDir = phaseDirPath('45-deferredlistbad');
-    fs.mkdirSync(phaseDir, { recursive: true });
-    fs.writeFileSync(path.join(phaseDir, 'DEFERRED.json'), '{"step": "verification"'); // truncated JSON
-
-    const result = runDeferred(`list 45-deferredlistbad --raw`, tmpDir);
-    assert.strictEqual(result.success, false, 'malformed DEFERRED.json should exit non-zero');
-    assert.strictEqual(result.exitCode, 2);
-    const parsed = JSON.parse(result.output);
-    assert.strictEqual(parsed.error, true);
-    assert.strictEqual(parsed.type, 'malformed_waiver');
-    assert.notDeepStrictEqual(parsed, { waivers: [] }, 'a corrupt file must never look like zero waivers');
-  });
-
-  test('deferred add on a phase with an existing malformed DEFERRED.json refuses to append/overwrite -- errors loudly instead of silently replacing it', () => {
-    const phaseDir = phaseDirPath('45-deferredaddbad');
-    fs.mkdirSync(phaseDir, { recursive: true });
-    const originalBadContent = '{"not": "an array"}';
-    fs.writeFileSync(path.join(phaseDir, 'DEFERRED.json'), originalBadContent);
-
-    const result = runDeferred(`add 45-deferredaddbad --step verification --reason x --approver y --raw`, tmpDir);
-    assert.strictEqual(result.success, false, 'deferred add must refuse to write over a malformed DEFERRED.json');
-    assert.strictEqual(result.exitCode, 2);
-    const parsed = JSON.parse(result.output);
-    assert.strictEqual(parsed.error, true);
-    assert.strictEqual(parsed.type, 'malformed_waiver');
-
-    // The corrupt file must be left untouched -- not silently replaced with a
-    // fresh single-entry array.
-    const onDiskContent = fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8');
-    assert.strictEqual(onDiskContent, originalBadContent);
-  });
-
   test('with TELEGRAM_BOT_TOKEN/TELEGRAM_OWNER_ID unset, deferred add still succeeds and returns promptly (well under the 3s notification timeout)', () => {
     const phaseDir = phaseDirPath('45-deferredaddnotelegram');
     fs.mkdirSync(phaseDir, { recursive: true });
@@ -5220,7 +5172,7 @@ describe('deferred add/list commands (Phase 45-03)', () => {
     assert.ok(result.success, `deferred add should succeed with Telegram unconfigured: ${result.error}`);
     assert.ok(result.durationMs < 2000, `deferred add should return promptly (no hang waiting on a network call), took ${result.durationMs}ms`);
 
-    const onDisk = JSON.parse(fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8'));
+    const onDisk = waiversOf(tmpDir, '45');
     assert.strictEqual(onDisk.length, 1);
   });
 
@@ -5230,7 +5182,7 @@ describe('deferred add/list commands (Phase 45-03)', () => {
 
     const result = runDeferred(`add 45-deferredaddmissingflags --step verification --reason x`, tmpDir);
     assert.strictEqual(result.success, false, 'deferred add must reject a call missing --approver');
-    assert.strictEqual(fs.existsSync(path.join(phaseDir, 'DEFERRED.json')), false, 'no file should be written when required flags are missing');
+    assert.deepStrictEqual(waiversOf(tmpDir, '45'), [], 'no waiver should be written when required flags are missing');
   });
 
   test('deferred add rejects an unknown --step and names the valid steps; deferred list accepts --phase', () => {
@@ -5295,7 +5247,7 @@ describe('timeout-fallback waiver wiring (Phase 47-03)', () => {
     }
   }
 
-  test('the exact coordinator CLI shape (no --plan) writes a DEFERRED.json entry with approver: timeout-fallback, step: discuss, plan: null -- all 6 schema fields present', () => {
+  test('the exact coordinator CLI shape (no --plan) writes a waiver with approver: timeout-fallback, step: discuss, plan: null -- all 6 schema fields present', () => {
     const phaseDir = phaseDirPath('47-timeoutfallback1');
     fs.mkdirSync(phaseDir, { recursive: true });
 
@@ -5313,7 +5265,7 @@ describe('timeout-fallback waiver wiring (Phase 47-03)', () => {
     assert.ok(typeof parsed.entry.timestamp === 'string' && parsed.entry.timestamp.length > 0);
     assert.strictEqual(parsed.entry.phase, '47');
 
-    const onDisk = JSON.parse(fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8'));
+    const onDisk = waiversOf(tmpDir, '47');
     assert.ok(Array.isArray(onDisk));
     assert.strictEqual(onDisk.length, 1);
     assert.deepStrictEqual(Object.keys(onDisk[0]).sort(), ['approver', 'phase', 'plan', 'reason', 'step', 'timestamp'].sort());
@@ -5353,8 +5305,8 @@ describe('timeout-fallback waiver wiring (Phase 47-03)', () => {
     );
     assert.ok(second.success, `second deferred add should exit 0: ${second.error}`);
 
-    const onDisk = JSON.parse(fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8'));
-    assert.strictEqual(onDisk.length, 2, 'DEFERRED.json should accumulate multiple timeout-fallback waivers, not clobber -- confirms multiple escalation timeouts in one phase run each get their own waiver');
+    const onDisk = waiversOf(tmpDir, '47');
+    assert.strictEqual(onDisk.length, 2, 'the waivers should accumulate multiple timeout-fallback waivers, not clobber -- confirms multiple escalation timeouts in one phase run each get their own waiver');
     assert.strictEqual(onDisk[0].reason, 'Telegram escalation timed out/unavailable for: gray area A');
     assert.strictEqual(onDisk[1].reason, 'Telegram escalation timed out/unavailable for: gray area B');
     assert.strictEqual(onDisk[0].approver, 'timeout-fallback');
@@ -5445,7 +5397,7 @@ describe('phase-gate full matrix + HAS_UI integration (Phase 45-05 Task 1)', () 
     e2eTestPlan = undefined,  // undefined = omit file, string = write ('' -> default content)
     verification = undefined, // undefined = omit file, string = write ('' -> default content)
     summary = SELF_CHECK_PASSED_SUMMARY, // null = omit file, string = write as 45-{planNum}-SUMMARY.md content
-    deferred = undefined,     // undefined = omit file, string = write raw (possibly malformed), array = JSON.stringify
+    deferred = undefined,     // undefined = no waivers, array = the phase's waiver entries
   } = {}) {
     const phaseDir = phaseDirPath(phaseDirName);
     fs.mkdirSync(phaseDir, { recursive: true });
@@ -5483,8 +5435,7 @@ describe('phase-gate full matrix + HAS_UI integration (Phase 45-05 Task 1)', () 
       fs.writeFileSync(path.join(phaseDir, `45-${planNum}-SUMMARY.md`), summary);
     }
     if (deferred !== undefined) {
-      const content = typeof deferred === 'string' ? deferred : JSON.stringify(deferred);
-      fs.writeFileSync(path.join(phaseDir, 'DEFERRED.json'), content);
+      seedWaivers(tmpDir, '45', deferred);
     }
 
     return phaseDir;
@@ -5646,47 +5597,6 @@ describe('phase-gate full matrix + HAS_UI integration (Phase 45-05 Task 1)', () 
     const verificationCheck = parsed.checks.find(c => c.type === 'verification');
     assert.strictEqual(verificationCheck.satisfied, false);
     assert.strictEqual(verificationCheck.waived, false);
-  });
-
-  test('malformed DEFERRED.json fails LOUD with a typed malformed_waiver error -- explicitly distinct from the "no waivers" empty-array case', () => {
-    // Fixture A: no DEFERRED.json at all (absent file == "no waivers").
-    buildFixture('45-int-nowaiver', {
-      extraFiles: { 'impl.js': 'module.exports = {};\n' },
-      verification: '',
-    });
-    const noWaiverResult = runPhaseGate('45', tmpDir);
-    const noWaiverParsed = JSON.parse(noWaiverResult.output);
-    assert.strictEqual(noWaiverResult.exitCode, 0);
-    assert.strictEqual(noWaiverParsed.passed, true);
-    assert.strictEqual(noWaiverParsed.malformed_waiver, undefined, 'absent DEFERRED.json must never surface a malformed_waiver key');
-
-    // Fixture B: same phase number, malformed DEFERRED.json (not an array).
-    // Uses a separate tmpDir so the two fixtures do not collide on one phase.
-    const tmpDir2 = createTempProject();
-    execSync('git init', { cwd: tmpDir2, stdio: 'pipe' });
-    execSync('git config user.email "gsd-test@example.com"', { cwd: tmpDir2, stdio: 'pipe' });
-    execSync('git config user.name "GSD Test"', { cwd: tmpDir2, stdio: 'pipe' });
-    try {
-      const phaseDir2 = path.join(tmpDir2, '.planning', 'phases', '45-int-badwaiver');
-      fs.mkdirSync(phaseDir2, { recursive: true });
-      fs.writeFileSync(
-        path.join(phaseDir2, '45-01-PLAN.md'),
-        `---\nphase: "45"\nplan: "01"\ntype: execute\nfiles_modified: []\n---\n<tasks>\n<task type="auto">\n<name>Task 1</name>\n<action>do stuff</action>\n</task>\n</tasks>\n`
-      );
-      execSync('git add -A', { cwd: tmpDir2, stdio: 'pipe' });
-      execSync('git commit -q --allow-empty -m "feat(45-01): fixture"', { cwd: tmpDir2, stdio: 'pipe' });
-      fs.writeFileSync(path.join(phaseDir2, '45-VERIFICATION.md'), `---\nphase: "45"\nstatus: passed\n---\n# Verification\n`);
-      fs.writeFileSync(path.join(phaseDir2, 'DEFERRED.json'), JSON.stringify({ step: 'verification' }));
-
-      const badWaiverResult = runPhaseGate('45', tmpDir2);
-      assert.strictEqual(badWaiverResult.exitCode, 2, 'malformed waiver data must exit 2, not be silently treated as "no waivers"');
-      const badWaiverParsed = JSON.parse(badWaiverResult.output);
-      assert.strictEqual(badWaiverParsed.passed, false);
-      assert.ok(badWaiverParsed.malformed_waiver, 'a malformed DEFERRED.json must surface a distinct malformed_waiver entry');
-      assert.notDeepStrictEqual(badWaiverParsed.malformed_waiver, noWaiverParsed.malformed_waiver, 'malformed-waiver shape must differ from the no-waivers case (undefined)');
-    } finally {
-      cleanup(tmpDir2);
-    }
   });
 
   test('malformed plan frontmatter (missing plan field) -> typed malformed_frontmatter entry, passed false, no crash -- output is still parseable JSON', () => {
@@ -5991,7 +5901,7 @@ describe('deferred add/list <-> phase-gate composition integration (Phase 45-05 
     assert.strictEqual(parsed.waivers[0].step, 'verification');
     assert.strictEqual(parsed.waivers[1].step, 'docs');
 
-    const onDisk = JSON.parse(fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8'));
+    const onDisk = waiversOf(tmpDir, '45');
     assert.strictEqual(onDisk.length, 2);
   });
 
@@ -6028,32 +5938,6 @@ describe('deferred add/list <-> phase-gate composition integration (Phase 45-05 
     assert.strictEqual(verificationCheck.waived, false);
   });
 
-  test('full round trip with a malformed DEFERRED.json: deferred list, deferred add, AND verify phase-gate all fail loud -- none silently treats it as empty', () => {
-    const phaseDir = buildMissingVerificationFixture('45-int-roundtripbad');
-    const originalBadContent = '{"not": "an array"}';
-    fs.writeFileSync(path.join(phaseDir, 'DEFERRED.json'), originalBadContent);
-
-    const listResult = runDeferred(`list 45-int-roundtripbad --raw`, tmpDir);
-    assert.strictEqual(listResult.exitCode, 2, 'deferred list must fail loud on a malformed file');
-    const listParsed = JSON.parse(listResult.output);
-    assert.strictEqual(listParsed.type, 'malformed_waiver');
-
-    const addResult = runDeferred(
-      `add 45-int-roundtripbad --step verification --reason x --approver y --raw`,
-      tmpDir
-    );
-    assert.strictEqual(addResult.exitCode, 2, 'deferred add must refuse to append to a malformed file');
-    const addParsed = JSON.parse(addResult.output);
-    assert.strictEqual(addParsed.type, 'malformed_waiver');
-
-    const gateResult = runPhaseGate('45', tmpDir);
-    assert.strictEqual(gateResult.exitCode, 2, 'verify phase-gate must fail loud on a malformed file');
-    const gateParsed = JSON.parse(gateResult.output);
-    assert.ok(gateParsed.malformed_waiver, 'phase-gate must surface a malformed_waiver entry');
-
-    const onDiskContent = fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8');
-    assert.strictEqual(onDiskContent, originalBadContent);
-  });
 });
 
 describe('verify e2e-gaps + gap-aware e2e_plan check (Phase 46-01)', () => {
@@ -7952,35 +7836,6 @@ describe('execution-state CLI (Phase 48-03)', () => {
     assert.ok(result.success, `record-failure failed: ${result.error}`);
     const parsed = JSON.parse(result.output);
     assert.deepStrictEqual(parsed.files_modified, ['src/a.js', 'src/b.js', 'src/c.js']);
-  });
-
-  test('a malformed execution-state.json fails loudly (non-zero exit, typed error) on get and record-failure -- never silently treated as {}', () => {
-    fs.writeFileSync(path.join(tmpDir, '.planning', 'execution-state.json'), '{ this is not valid JSON');
-
-    const getResult = runGsdTools('execution-state get --phase 30 --raw', tmpDir);
-    assert.strictEqual(getResult.success, false, 'get against malformed execution-state.json must exit non-zero');
-    const getParsed = JSON.parse(getResult.output);
-    assert.strictEqual(getParsed.error, true);
-    assert.strictEqual(getParsed.type, 'corrupted_execution_state');
-
-    const failResult = runGsdTools(
-      'execution-state record-failure --phase 30 --error "e" --step "s" --files "f.js" --raw',
-      tmpDir
-    );
-    assert.strictEqual(failResult.success, false, 'record-failure against malformed execution-state.json must exit non-zero');
-    const failParsed = JSON.parse(failResult.output);
-    assert.strictEqual(failParsed.error, true);
-    assert.strictEqual(failParsed.type, 'corrupted_execution_state');
-  });
-
-  test('no stray .tmp-* files remain in .planning/ after record-failure/record-success operations', () => {
-    runGsdTools('execution-state record-failure --phase 40 --plan 07 --error "e" --step "s" --files "f.js" --raw', tmpDir);
-    runGsdTools('execution-state record-success --phase 40 --plan 07 --raw', tmpDir);
-    runGsdTools('execution-state get --phase 40 --plan 07 --raw', tmpDir);
-
-    const planningFiles = fs.readdirSync(path.join(tmpDir, '.planning'));
-    const strayTempFiles = planningFiles.filter((f) => f.includes('.tmp-'));
-    assert.deepStrictEqual(strayTempFiles, [], 'no .tmp-* files should remain after atomic writes complete');
   });
 });
 

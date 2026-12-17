@@ -129,3 +129,63 @@ test('end --stale closes the lease with stale true and logs one dispatch_end sta
   assert.deepEqual(ends.map((e) => [e.id, e.stale]), [['a', true], ['z', false]])
   assert.equal(leases(dir).find((l) => l.id === 'a').closed, 'stale')
 })
+
+const waivers = (dir, phase) => {
+  const db = require('../../get-shit-done/bin/state-store.js').openStore(dir)
+  try { const r = db.prepare('SELECT value FROM kv WHERE key = ?').get(`waivers:${phase}`); return r ? JSON.parse(r.value) : [] } finally { db.close() }
+}
+const phaseRepo = (name) => {
+  const dir = makeRepo(name)
+  fs.mkdirSync(path.join(dir, '.planning', 'phases', '07-seven'), { recursive: true })
+  return dir
+}
+const addWaiver = (dir, step) => ['deferred', 'add', '7', '--step', step, '--reason', 'r', '--approver', 'a']
+
+test('2 concurrent deferred add: both waivers listed, 2 waiver_added events; one add lists 1', async () => {
+  const dir = phaseRepo('waiver-race')
+  const [a, b] = await Promise.all([runAsync(dir, ...addWaiver(dir, 'docs')), runAsync(dir, ...addWaiver(dir, 'test'))])
+  assert.deepEqual([a.status, b.status], [0, 0])
+  assert.deepEqual(run(dir, 'deferred', 'list', '7').json.waivers.map((w) => w.step).sort(), ['docs', 'test'])
+  assert.equal(getHistory(dir).filter((e) => e.type === 'waiver_added').length, 2)
+  const one = phaseRepo('waiver-one')
+  run(one, ...addWaiver(one, 'docs'))
+  assert.equal(run(one, 'deferred', 'list', '7').json.count, 1)
+})
+
+test('2 concurrent execution-state record-failure: attempts 2; one call: attempts 1', async () => {
+  const dir = makeRepo('counter-race')
+  const fail = ['execution-state', 'record-failure', '--phase', '7', '--error', 'e']
+  const results = await Promise.all([runAsync(dir, ...fail), runAsync(dir, ...fail)])
+  assert.deepEqual(results.map((r) => r.status), [0, 0])
+  assert.equal(run(dir, 'execution-state', 'get', '--phase', '7').json.attempts, 2)
+  const one = makeRepo('counter-one')
+  run(one, ...fail)
+  assert.equal(run(one, 'execution-state', 'get', '--phase', '7').json.attempts, 1)
+})
+
+test('roadmap record --result failed writes its counter and phase_retry together; a usage error writes neither', () => {
+  const dir = phaseRepo('record-atomic')
+  fs.writeFileSync(path.join(dir, '.planning', 'ROADMAP.md'), '# Roadmap\n\n- [ ] **Phase 7: seven** - seven\n\n### Phase 7: seven\n**Goal:** g\n**Depends on:** None\n')
+  const usage = run(dir, 'roadmap', 'record', '--phase', '7', '--result', 'deferred')
+  assert.equal(usage.status, 1)
+  assert.equal(run(dir, 'execution-state', 'get', '--phase', '7').json.attempts, 0)
+  assert.equal(getHistory(dir).filter((e) => e.type === 'phase_retry').length, 0)
+  const failed = run(dir, 'roadmap', 'record', '--phase', '7', '--result', '{"status":"failed","error":"boom"}')
+  assert.equal(failed.status, 0, failed.stderr)
+  assert.equal(run(dir, 'execution-state', 'get', '--phase', '7').json.attempts, 1)
+  assert.equal(getHistory(dir).filter((e) => e.type === 'phase_retry').length, 1)
+})
+
+test('migrate imports DEFERRED.json and execution-state.json once; a later deferred add survives a second migrate', () => {
+  const dir = phaseRepo('legacy')
+  fs.writeFileSync(path.join(dir, '.planning', 'phases', '07-seven', 'DEFERRED.json'), JSON.stringify([{ step: 'docs', reason: 'r', approver: 'a', phase: '07', plan: null }]))
+  fs.writeFileSync(path.join(dir, '.planning', 'execution-state.json'), JSON.stringify({ 7: { attempts: 3 } }))
+  const first = run(dir, 'state', 'migrate')
+  assert.equal(first.status, 0, first.stderr)
+  assert.equal(first.json.counts.waivers, 1)
+  assert.equal(run(dir, 'execution-state', 'get', '--phase', '7').json.attempts, 3)
+  run(dir, ...addWaiver(dir, 'test'))
+  run(dir, 'state', 'migrate')
+  assert.deepEqual(waivers(dir, '7').map((w) => w.step), ['docs', 'test'])
+  assert.equal(run(makeRepo('legacy-none'), 'state', 'migrate').json.counts.waivers, 0)
+})
