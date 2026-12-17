@@ -40,7 +40,7 @@ describe('CLI-4: budget', () => {
   const iso = (m) => new Date(T0 + m * 60000).toISOString();
   const { openStore, tx } = require('./state-store.js');
   const inTx = (fn, a) => { const db = openStore(dir); try { return tx(db, () => fn({ db, ...a })); } finally { db.close(); } };
-  const clearLeases = () => { const db = openStore(dir); try { db.prepare(`DELETE FROM kv WHERE key = 'leases'`).run(); } finally { db.close(); } };
+  const clearLeases = () => { const db = openStore(dir); try { tx(db, () => db.prepare(`DELETE FROM kv WHERE key = 'leases'`).run()); } finally { db.close(); } };
   const leased = (id, from, to, phase = '1', role = 'reviewer') => { inTx(L.begin, { cwd: dir, phase, role, id, events: [], now: T0 + from * 60000 }); if (to !== null) inTx(L.end, { id, events: [], now: T0 + to * 60000 }); };
   const status = (events = [], phase = '1', cls = 'standard') => b.status({ cwd: dir, phase, cls, events });
   test('budget status at 79 / 80 / 100 percent of the wall minutes; dispatch counts never move pct, warn or breach', () => {

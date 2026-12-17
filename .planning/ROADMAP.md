@@ -114,7 +114,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 3. `state load|get|patch|update|advance-plan|record-metric|update-progress|add-decision|add-blocker|resolve-blocker|record-session` keep their arguments and JSON output shape and work through the store; a write to an unknown phase or plan fails with a non-zero exit.
 4. The rework of the free-model ports (commits d05abe11, 63dc3b30, de49ceed) keeps only what meets these criteria; dead markdown helpers are deleted; `npm test` is green.
 5. Migration runs on a copy of a large real `.planning` tree (casino-mall) and the rendered views keep its phases, statuses and decisions.
-**Plans:** TBD
+**Plans:** 3/2 plans complete
 
 #### Phase 64: Port remaining state writers and clean prose
 **Goal:** `roadmap *`, `phase add|insert|remove|complete`, `roadmap-dispatch record`, decisions, execution log, checkpoints, leases, waivers and retry counters use the store; markdown patching, `atomicWriteFileSync` for state and the separate JSON/JSONL state files are gone; no prose tells an agent to hand-edit state.
@@ -130,7 +130,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 5. Owner decision 2026-12-17: token usage and the routing ledger are not moved but deleted: `token-usage-ledger.js`, the `token-usage record` and `savings report` CLI, their workflow call sites, the dead routing-ledger tests and `.planning/routing-ledger.json`. Model escalation (`routing classify-failure`, `routing escalation-decision`) stays; its `task_outcome` events go to `run_events`.
 6. Owner decision 2026-12-17 (session evidence, .tmp/state-files-incidents.md): phase and plan outcome status moves to the store. The verifier records the phase verdict (passed / gaps_found / human_needed, with the verified commit) and the executor records plan completion (self-check result, commit) through a gsd-tools command; `roadmap record` and the phase gate read the store; VERIFICATION.md and SUMMARY.md keep their prose but no longer carry a status field that anything reads. CHECKPOINT/TASK-CHECKPOINT resume points and leases are store rows written in the same transaction as the event they record. OWNER-GATES.json, phase-file-claims.md and config.json stay files (no evidence of write conflicts).
 7. Net line count of `get-shit-done/bin` state code is lower than on `main`; `npm test` is green.
-**Plans:** TBD
+**Plans:** 5/5 plans complete
 
 #### Phase 65: Parallel dispatch and worktree reaper
 **Goal:** The roadmap dispatcher returns every ready phase up to a cap, finish-first; the phase dispatcher returns every ready file-disjoint plan up to a cap; worktrees are registered in the store and orphans are reaped.
@@ -141,7 +141,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 2. Ready plans of a phase are returned up to `parallel.max_plans` (default 2) when file-disjoint and dependency-free; the planner assigns such plans one wave; the existing overlap and lease checks stay the gate.
 3. GSD-created worktrees are registered (path, branch, phase/plan, owner pid, lease); `gsd-tools worktree reap` removes clean orphans, reports dirty ones; the runner reaps at start and a rerun works when the old branch exists.
 4. A synthetic roadmap with two independent phases and one dependent phase dispatches the first two together and the third after both; `npm test` is green.
-**Plans:** TBD
+**Plans:** 2/2 plans complete
 
 #### Phase 66: Store backup in git
 **Goal:** The whole store is backed up in git (owner request 2026-12-17, option "both"): a sorted text dump that merges and fully restores the store, plus a consistent binary snapshot.
@@ -159,9 +159,9 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
-| 63 | v1.16.0 | 0/TBD | Not started | - |
-| 64 | v1.16.0 | 0/TBD | Not started | - |
-| 65 | v1.16.0 | 0/TBD | Not started | - |
+| 63 | v1.16.0 | 3/2 | Complete (3/2 plans) | - |
+| 64 | v1.16.0 | 5/5 | Complete (5/5 plans) | - |
+| 65 | v1.16.0 | 2/2 | Complete (2/2 plans) | - |
 | 66. Store backup in git | v1.16.0 | 2/2 | Complete  (completed 2026-12-17) | - |
 
 ## Decision Points
