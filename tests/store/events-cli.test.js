@@ -95,3 +95,37 @@ test('migrate imports EXECUTION_LOG.md once and never over newer rows', () => {
   const empty = makeRepo('import-none')
   assert.equal(run(empty, 'state', 'migrate').json.counts.events, 0)
 })
+
+const leases = (dir) => require('../../get-shit-done/bin/dispatch-lease.js').load(dir)
+const begin = (dir, id, phase = '7') => ['dispatch', 'begin', '--phase', phase, '--role', 'executor', '--id', id]
+
+test('2 concurrent executor begins in one phase: exactly one wins and one lease is open', async () => {
+  const dir = makeRepo('lease-race')
+  const [a, b] = await Promise.all([runAsync(dir, ...begin(dir, 'a')), runAsync(dir, ...begin(dir, 'b'))])
+  assert.deepEqual([a.status, b.status].sort(), [0, 1])
+  assert.equal(leases(dir).filter((l) => !l.end).length, 1)
+})
+
+test('a refused begin adds no dispatch_begin event and no lease; an accepted one adds one of each; another phase is accepted', () => {
+  const dir = makeRepo('lease-atomic')
+  assert.equal(run(dir, ...begin(dir, 'a')).status, 0)
+  const wt = path.join(root, 'lease-atomic-wt')
+  git(dir, 'worktree', 'add', '-q', wt)
+  const refused = run(wt, ...begin(wt, 'b'))
+  assert.equal(refused.status, 1)
+  assert.match(refused.stderr, /already has an open executor lease/)
+  assert.equal(leases(dir).length, 1)
+  assert.deepEqual(getHistory(dir).filter((e) => e.type === 'dispatch_begin').map((e) => e.id), ['a'])
+  assert.equal(run(wt, ...begin(wt, 'c', '8')).status, 0)
+})
+
+test('end --stale closes the lease with stale true and logs one dispatch_end stale true; a plain end logs stale false', () => {
+  const dir = makeRepo('lease-stale')
+  run(dir, ...begin(dir, 'a'))
+  run(dir, ...begin(dir, 'z', '9'))
+  assert.equal(run(dir, 'dispatch', 'end', '--stale', 'a', '--reason', 'dead').status, 0)
+  assert.equal(run(dir, 'dispatch', 'end', '--id', 'z').status, 0)
+  const ends = getHistory(dir).filter((e) => e.type === 'dispatch_end')
+  assert.deepEqual(ends.map((e) => [e.id, e.stale]), [['a', true], ['z', false]])
+  assert.equal(leases(dir).find((l) => l.id === 'a').closed, 'stale')
+})

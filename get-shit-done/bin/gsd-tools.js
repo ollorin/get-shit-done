@@ -191,7 +191,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { EVENT_TYPES, appendEvent, insertEvent, getHistory, getCurrentPhase, getExecutionStats } = require('./execution-log.js');
+const { EVENT_TYPES, appendEvent, insertEvent, readEvents, getHistory, getCurrentPhase, getExecutionStats } = require('./execution-log.js');
 const { parseRoadmap, buildDAG, getExecutionOrder, detectParallelOpportunities } = require('./roadmap-parser.js');
 const { TokenBudgetMonitor } = require('./token-monitor.js');
 const { FailureHandler, executeWithRetry } = require('./failure-handler.js');
@@ -1775,6 +1775,7 @@ function withStore(cwd, raw, fn) {
   } finally {
     db.close();
   }
+  if (answer.errorText) return error(answer.errorText);
   return output(answer.out, raw, answer.rawValue, answer.exitCode ?? 0);
 }
 
@@ -11974,40 +11975,37 @@ function cmdPhaseBudget(cwd, args, raw) {
 function cmdDispatch(cwd, args, raw) {
   const sub = args[0];
   const flag = (name) => { const i = args.indexOf(name); return i !== -1 ? args[i + 1] : undefined; };
-  const events = getHistory(cwd);
+  if (!['begin', 'end', 'reap-dead'].includes(sub)) error('Unknown dispatch subcommand. Available: begin, end, reap-dead');
+  const stale = flag('--stale');
+  const k = dispatch.phaseKey(flag('--phase'));
   if (sub === 'begin') {
     const info = reviewGate.REVIEW_ROLES.has(flag('--role')) ? findPhaseInternal(cwd, flag('--phase')) : null;
     const gateErr = info && info.found ? reviewGate.gatesAfterFixError(execGit, cwd, path.join(cwd, info.directory), info.phase_number) : null;
     if (gateErr) error(`dispatch begin refused: ${gateErr}`);
-    const r = dispatchLease.begin({ cwd, phase: flag('--phase'), role: flag('--role'), id: flag('--id'), events, ttlMin: phaseBudget.ttlMinutes(cwd), ownerPid: flag('--owner-pid') ? Number(flag('--owner-pid')) : undefined, reason: flag('--reason'), plan: flag('--plan') });
-    for (const e of r.auto_closed || []) appendEvent(cwd, e);
-    if (r.quarantined) appendEvent(cwd, { type: 'dispatch_leases_corrupt', phase: dispatch.phaseKey(flag('--phase')), moved_to: r.quarantined });
-    if (r.error) error(r.error);
-    appendEvent(cwd, { type: 'dispatch_begin', phase: r.lease.phase, role: r.lease.role, id: r.lease.id, ...(r.lease.begin_reason ? { reason: r.lease.begin_reason } : {}) });
-    output({ ...r, logged: true }, raw);
-    return;
   }
-  if (sub === 'end') {
-    const stale = flag('--stale');
-    const r = dispatchLease.end({ cwd, id: stale || flag('--id'), stale: stale !== undefined, reason: flag('--reason'), events });
-    // `end` takes no --phase: the id's own `dispatch_begin` event names it.
-    const began = [...events].reverse().find((e) => e && e.type === 'dispatch_begin' && e.id === (stale || flag('--id')));
-    if (r.quarantined) appendEvent(cwd, { type: 'dispatch_leases_corrupt', phase: dispatch.phaseKey(flag('--phase') || (began && began.phase)), moved_to: r.quarantined });
-    if (r.error) error(r.error);
-    appendEvent(cwd, dispatchLease.closeEvent(r.lease));
-    output({ ...r, logged: true }, raw);
-    return;
-  }
-  if (sub === 'reap-dead') {
-    const k = dispatch.phaseKey(flag('--phase'));
-    const lastCommitMs = Math.max(0, ...reviewGate.phaseCommits(execGit, cwd, k).map((c) => c.ts * 1000));
-    const r = dispatchLease.reapDead({ cwd, phase: k, events, lastCommitMs });
-    if (r.error) error(r.error);
-    for (const c of r.closed) appendEvent(cwd, dispatchLease.closeEvent(c));
-    output({ phase: k, leases: r.leases }, raw);
-    return;
-  }
-  error('Unknown dispatch subcommand. Available: begin, end, reap-dead');
+  const lastCommitMs = sub === 'reap-dead' ? Math.max(0, ...reviewGate.phaseCommits(execGit, cwd, k).map((c) => c.ts * 1000)) : 0;
+  // Leases and their events commit together; a refusal still keeps the automatic closes it performed.
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    const events = readEvents(db);
+    const log = (list) => list.forEach((e) => insertEvent(db, e));
+    if (sub === 'begin') {
+      const r = dispatchLease.begin({ db, cwd, phase: flag('--phase'), role: flag('--role'), id: flag('--id'), events, ttlMin: phaseBudget.ttlMinutes(cwd), ownerPid: flag('--owner-pid') ? Number(flag('--owner-pid')) : undefined, reason: flag('--reason'), plan: flag('--plan') });
+      log(r.auto_closed || []);
+      if (r.error) return { errorText: r.error };
+      log([{ type: 'dispatch_begin', phase: r.lease.phase, role: r.lease.role, id: r.lease.id, ...(r.lease.begin_reason ? { reason: r.lease.begin_reason } : {}) }]);
+      return { out: { ...r, logged: true } };
+    }
+    if (sub === 'end') {
+      const r = dispatchLease.end({ db, id: stale || flag('--id'), stale: stale !== undefined, reason: flag('--reason'), events });
+      if (r.error) return { errorText: r.error };
+      log([dispatchLease.closeEvent(r.lease)]);
+      return { out: { ...r, logged: true } };
+    }
+    const r = dispatchLease.reapDead({ db, phase: k, events, lastCommitMs });
+    if (r.error) return { errorText: r.error };
+    log(r.closed.map(dispatchLease.closeEvent));
+    return { out: { phase: k, leases: r.leases } };
+  }));
 }
 
 function phaseBudgetStatus(cwd, phase, events) {

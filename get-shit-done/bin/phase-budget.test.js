@@ -38,18 +38,21 @@ describe('CLI-4: budget', () => {
   const L = require('./dispatch-lease.js');
   const T0 = Date.parse('2026-01-01T00:00:00Z');
   const iso = (m) => new Date(T0 + m * 60000).toISOString();
-  const leased = (id, from, to, phase = '1', role = 'reviewer') => { L.begin({ cwd: dir, phase, role, id, events: [], now: T0 + from * 60000 }); if (to !== null) L.end({ cwd: dir, id, events: [], now: T0 + to * 60000 }); };
+  const { openStore, tx } = require('./state-store.js');
+  const inTx = (fn, a) => { const db = openStore(dir); try { return tx(db, () => fn({ db, ...a })); } finally { db.close(); } };
+  const clearLeases = () => { const db = openStore(dir); try { db.prepare(`DELETE FROM kv WHERE key = 'leases'`).run(); } finally { db.close(); } };
+  const leased = (id, from, to, phase = '1', role = 'reviewer') => { inTx(L.begin, { cwd: dir, phase, role, id, events: [], now: T0 + from * 60000 }); if (to !== null) inTx(L.end, { id, events: [], now: T0 + to * 60000 }); };
   const status = (events = [], phase = '1', cls = 'standard') => b.status({ cwd: dir, phase, cls, events });
   test('budget status at 79 / 80 / 100 percent of the wall minutes; dispatch counts never move pct, warn or breach', () => {
     leased('a', 0, 71.1);
     assert.deepStrictEqual([status().pct, status().warn, status().breach, status().budget_class], [79, false, false, 'standard']);
-    fs.rmSync(L.leasePath(dir));
+    clearLeases();
     leased('a', 0, 72);
     assert.deepStrictEqual([status().pct, status().warn, status().breach], [80, true, false]);
-    fs.rmSync(L.leasePath(dir));
+    clearLeases();
     leased('a', 0, 90);
     assert.deepStrictEqual([status().pct, status().warn, status().breach], [100, true, true]);
-    fs.rmSync(L.leasePath(dir));
+    clearLeases();
     for (let n = 0; n < 50; n += 1) leased(`m${n}`, 0, 1);
     const many = status();
     assert.deepStrictEqual([many.dispatches_spent, many.warn, many.breach, many.budget_dispatches], [50, false, false, undefined]);
