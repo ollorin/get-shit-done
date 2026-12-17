@@ -173,7 +173,7 @@ test('dump: every table has a file, rows sorted by primary key, byte-identical w
   const text = fs.readFileSync(path.join(stateFiles(a), 'kv.jsonl'), 'utf-8')
   assert.equal(text, fs.readFileSync(path.join(stateFiles(b), 'kv.jsonl'), 'utf-8'))
   assert.deepEqual(text.trimEnd().split('\n').map((l) => JSON.parse(l).key), ['k1', 'k2'])
-  assert.deepEqual(fs.readdirSync(stateFiles(a)).sort(), store.tableNames(dbA).map((t) => `${t}.jsonl`).sort())
+  assert.deepEqual(fs.readdirSync(stateFiles(a)).sort(), store.dumpTables(dbA).map((t) => `${t}.jsonl`).sort())
   dbA.close()
   dbB.close()
 })

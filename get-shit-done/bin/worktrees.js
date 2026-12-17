@@ -12,11 +12,15 @@ const isOrphan = (r) => r.owner_pid !== null && ownerGone({ pid: r.owner_pid, st
 const rowsOf = (db) => db.prepare('SELECT * FROM worktrees ORDER BY created_at, path').all();
 const info = (r) => ({ path: r.path, branch: r.branch, phase: r.phase_id, plan: r.plan_id });
 
+// Written by every store write from the shared store, so they never make a lane dirty.
+const STORE_GENERATED = ['.planning/state', '.planning/gsd-state.db', '.planning/STATE.md', '.planning/ROADMAP.md', '.planning/DECISIONS.md'];
+const notGenerated = ['.', ...STORE_GENERATED.map((p) => `:(exclude)${p}`)];
+
 // dirty (or unreadable) beats unmerged; a missing directory holds no uncommitted work; an unresolvable base is unmerged.
 function unsafeReason({ db, git, cwd }, row) {
   if (rowsOf(db).some((r) => r.path.startsWith(row.path + path.sep))) return 'contains_worktree';
   if (fs.existsSync(row.path)) {
-    const s = git(['status', '--porcelain'], row.path);
+    const s = git(['status', '--porcelain', '--', ...notGenerated], row.path);
     if (s.status !== 0 || s.stdout.trim() !== '') return 'dirty';
   }
   return git(['merge-base', '--is-ancestor', row.branch, row.base], cwd).status === 0 ? null : 'unmerged';

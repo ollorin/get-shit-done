@@ -163,6 +163,9 @@ function dumpText(db, table) {
   return rows.map((r) => `${JSON.stringify(r)}\n`).join('')
 }
 
+// The worktree registry holds this clone's paths and pids; it is neither dumped nor restored.
+const dumpTables = (db) => tableNames(db).filter((t) => t !== 'worktrees')
+
 const STATE_BACKUP_PATHS = ['.planning/state', '.planning/gsd-state.db', '.planning/.gitattributes', '.planning/.gitignore']
 
 // Lines the backup needs in the nested git files; a project's own lines stay, missing ones are appended.
@@ -186,7 +189,7 @@ function writeDump(db) {
   const dir = path.join(planning, 'state')
   fs.mkdirSync(dir, { recursive: true })
   ensureGitFiles(planning)
-  tableNames(db).forEach((table) => {
+  dumpTables(db).forEach((table) => {
     const file = path.join(dir, `${table}.jsonl`)
     const text = dumpText(db, table)
     if (fs.existsSync(file) && fs.readFileSync(file, 'utf-8') === text) return
@@ -199,7 +202,7 @@ function writeDump(db) {
 // Inserts every dump file in the caller's transaction; an unknown table, column or corrupt line refuses the whole restore.
 function restoreDump(db, dir) {
   db.pragma('defer_foreign_keys = ON')
-  const known = new Set(tableNames(db))
+  const known = new Set(dumpTables(db))
   fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).forEach((file) => {
     const table = file.slice(0, -'.jsonl'.length)
     if (!known.has(table)) throw fail('DUMP_UNKNOWN_TABLE', file)
@@ -238,4 +241,4 @@ function tx(db, fn) {
   }).immediate()
 }
 
-module.exports = { VIEW_MARKER, STATE_BACKUP_PATHS, snapshot, resolveStorePath, openStore, tx, tableNames, dumpText, restoreDump }
+module.exports = { VIEW_MARKER, STATE_BACKUP_PATHS, snapshot, resolveStorePath, openStore, tx, tableNames, dumpTables, dumpText, restoreDump }

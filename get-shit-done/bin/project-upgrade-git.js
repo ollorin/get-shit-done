@@ -26,8 +26,16 @@ function dirtyLines(root, paths) {
 }
 
 // Paths git can take: not ignored, and either on disk or still tracked (a deleted file).
-const committable = (root, paths) => paths.filter((p) => !git(root, ['check-ignore', '-q', '--', p]).ok
+const committable = (root, paths) => paths.filter((p) => !git(root, ['check-ignore', '--no-index', '-q', '--', p]).ok
   && (fs.existsSync(path.join(root, p)) || git(root, ['ls-files', '--', p]).out.length > 0));
+
+const BACKUP_FIX = 'ignore .planning/* instead of .planning/ and add !.planning/state/ and !.planning/gsd-state.db, or set commit_docs: true';
+
+// The one-line warning when the store backup cannot reach git (commit_docs false, or its paths ignored); null when it can.
+function backupUntracked(root, backupPaths, commitDocs) {
+  const paths = commitDocs === false ? backupPaths : backupPaths.filter((p) => git(root, ['check-ignore', '--no-index', '-q', '--', p]).ok);
+  return paths.length === 0 ? null : { backup_untracked: paths, fix: BACKUP_FIX };
+}
 
 // Untracked, not-ignored files under the paths: the pre-image of what the upgrade may create. Take it before any write.
 const untrackedUnder = (root, paths) => (paths.length === 0 || !isRepo(root) ? []
@@ -72,4 +80,4 @@ function forkSha(dir) {
   return top.ok && sha.ok && fs.realpathSync(top.out) === fs.realpathSync(dir) ? sha.out : 'unknown';
 }
 
-module.exports = { dirtyLines, commitPaths, untrackedUnder, isRepo, onBranch, forkSha, git };
+module.exports = { backupUntracked, dirtyLines, commitPaths, untrackedUnder, isRepo, onBranch, forkSha, git };

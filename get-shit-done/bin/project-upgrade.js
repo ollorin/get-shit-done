@@ -12,7 +12,7 @@ const { withSyncDefaults } = require('./project-registry.js');
 const { registryDirFor, readRegistry } = require('./project-registry-store.js');
 const { presetGateScripts } = require('./profile-doctor-checks.js');
 const { migrateConfig, neededMigrationIds } = require('./profile-migrations.js');
-const { dirtyLines, commitPaths, untrackedUnder, isRepo, onBranch, forkSha } = require('./project-upgrade-git.js');
+const { backupUntracked, dirtyLines, commitPaths, untrackedUnder, isRepo, onBranch, forkSha } = require('./project-upgrade-git.js');
 const { appendRun, readRuns, RECORD_ID_RE } = require('./project-upgrade-log.js');
 const { parseJsonc } = require('./jsonc.js');
 const { VIEW_MARKER, STATE_BACKUP_PATHS } = require('./state-store.js');
@@ -148,6 +148,10 @@ function planProject({ name, root }, ctx) {
   return { problems: [], plan, paths, engineRuns, migrations: migrations.list, configText: configChanged ? asText(nextConfig) : null, localText: localChanged ? asText(nextLocal) : null };
 }
 
+const commitDocsOf = (root) => {
+  try { return JSON.parse(fs.readFileSync(path.join(root, CONFIG), 'utf8')).commit_docs; } catch { return undefined; }
+};
+
 function applyProject({ name, root }, planned, ctx) {
   const paths = [...new Set([...planned.paths, ...VIEWS, ...STATE_BACKUP_PATHS, '.planning/DECISIONS.jsonl'])];
   const created = untrackedUnder(root, paths);
@@ -172,7 +176,8 @@ function applyProject({ name, root }, planned, ctx) {
     return { error: problem(name, `write failed: ${e.message}`) };
   }
   const commit = commitPaths(root, paths, ctx.message, created);
-  return commit.error === undefined ? { commit } : { error: problem(name, commit.error) };
+  const gap = backupUntracked(root, STATE_BACKUP_PATHS, commitDocsOf(root));
+  return commit.error === undefined ? { commit, gap } : { error: problem(name, commit.error) };
 }
 
 const refusal = (lines) => ({ exitCode: 1, lines, commits: [] });
@@ -226,6 +231,7 @@ function upgradeAll(opts = {}) {
   const checks = doctor === undefined ? [] : read.projects.map((p) => ({ project: p, ...doctor(p.root) }));
   const lines = [
     ...results.map((r) => (r.error ? `FAILED ${r.error}` : `${r.project.name}: ${r.commit.committed ? `committed ${r.commit.sha}` : r.commit.note}`)),
+    ...results.filter((r) => r.gap).map((r) => `${r.project.name}: backup_untracked ${r.gap.backup_untracked.join(', ')}: ${r.gap.fix}`),
     ...checks.flatMap(doctorLines),
   ];
   const ok = results.every((r) => !r.error) && checks.every((c) => c.exitCode === 0);

@@ -94,6 +94,14 @@ test('reap keeps dirty and unmerged orphans untouched', async () => {
   assert.ok(fs.existsSync(wtPath('1-01')) && branchExists('1-01') && rows().length === 1);
 });
 
+test('reap removes an orphan lane whose only changes are store-generated files', async () => {
+  await addOrphan('1-01');
+  ['.planning/state/kv.jsonl', '.planning/gsd-state.db', '.planning/STATE.md'].forEach((f) => { fs.mkdirSync(path.dirname(path.join(wtPath('1-01'), f)), { recursive: true }); fs.writeFileSync(path.join(wtPath('1-01'), f), 'x'); });
+  const r = gsd('worktree', 'reap');
+  assert.deepStrictEqual(r.json.kept, []);
+  assert.ok(!fs.existsSync(wtPath('1-01')) && !branchExists('1-01') && rows().length === 0);
+});
+
 test('reap and remove keep an orphan lane that holds a nested plan worktree with uncommitted work', async () => {
   write('.gitignore', '.tmp/\n');
   git('add', '.gitignore');

@@ -282,6 +282,20 @@ describe('project upgrade', () => {
   });
 });
 
+describe('project upgrade: backup', () => {
+  test('a root .gitignore with .planning/ is reported as backup_untracked with the fix', () => {
+    const fx = fixture();
+    const [a, b] = fx.roots;
+    writeAt(a.root, '.gitignore', '.planning/\n');
+    const r = run(fx);
+    assert.strictEqual(r.exitCode, 0, r.lines.join('\n'));
+    const gap = r.lines.filter((l) => l.includes('backup_untracked'));
+    assert.strictEqual(gap.length, 1, r.lines.join('\n'));
+    assert.ok(gap[0].startsWith(`${a.name}: `) && gap[0].includes('.planning/state') && gap[0].includes('!.planning/state/'));
+    assert.ok(!r.lines.some((l) => l.startsWith(`${b.name}: backup_untracked`)));
+  });
+});
+
 describe('project upgrade: review fixes', () => {
   test('a failing pre-commit hook restores every touched file, prints the hook output, exits non-zero, and the next run redoes the upgrade', () => {
     const fx = fixture();

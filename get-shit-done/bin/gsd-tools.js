@@ -502,6 +502,9 @@ function loadConfig(cwd) {
   }
 }
 
+// { backup_untracked, fix } when the store backup cannot reach git from this commit, else {}.
+const backupGap = (cwd, commitDocs) => require('./project-upgrade-git.js').backupUntracked(cwd, require('./state-store.js').STATE_BACKUP_PATHS, commitDocs) ?? {};
+
 function isGitIgnored(cwd, targetPath) {
   try {
     // git check-ignore exits non-zero when the path is NOT ignored — execFileSync
@@ -2262,14 +2265,14 @@ function cmdCommit(cwd, message, files, raw, amend, trailers = []) {
 
   // Check commit_docs config
   if (!config.commit_docs) {
-    const result = { committed: false, hash: null, reason: 'skipped_commit_docs_false', ...resolved };
+    const result = { committed: false, hash: null, reason: 'skipped_commit_docs_false', ...resolved, ...backupGap(cwd, false) };
     output(result, raw, 'skipped');
     return;
   }
 
   // Check if .planning is gitignored
   if (isGitIgnored(cwd, '.planning')) {
-    const result = { committed: false, hash: null, reason: 'skipped_gitignored', ...resolved };
+    const result = { committed: false, hash: null, reason: 'skipped_gitignored', ...resolved, ...backupGap(cwd, true) };
     output(result, raw, 'skipped');
     return;
   }
@@ -3106,11 +3109,11 @@ const countsOf = (db) => db.prepare(`SELECT
   (SELECT COUNT(*) FROM kv WHERE key LIKE 'waivers:%') AS waivers,
   (SELECT COUNT(*) FROM kv WHERE key LIKE 'verdict:%' OR key LIKE 'plan-outcome:%') AS outcomes`).get();
 
-// An empty store takes the dump as it is (dead owners cleared so nothing restored blocks a new dispatch or worktree);
+// An empty store takes the dump as it is (open leases closed so nothing restored blocks a new dispatch);
 // a store with rows and no STATE view refuses when the dump holds one (a project's backup, not a dispatch-only dump); otherwise `{ proceed: true }` and the markdown import runs.
 function restoreFromDump(cwd, dumpDir) {
   return runStore(cwd, (db, store) => {
-    const empty = store.tableNames(db).every((t) => db.prepare(`SELECT 1 FROM "${t}" LIMIT 1`).get() === undefined);
+    const empty = store.dumpTables(db).every((t) => db.prepare(`SELECT 1 FROM "${t}" LIMIT 1`).get() === undefined);
     if (!empty) {
       const kvDump = path.join(dumpDir, 'kv.jsonl');
       const dumpHasView = fs.existsSync(kvDump) && fs.readFileSync(kvDump, 'utf-8').includes('"key":"view:STATE.md"');
@@ -3120,7 +3123,6 @@ function restoreFromDump(cwd, dumpDir) {
     }
     return store.tx(db, () => {
       store.restoreDump(db, dumpDir);
-      db.prepare('UPDATE worktrees SET owner_pid = NULL, owner_start = NULL').run();
       dispatchLease.closeOpen(db, 'store restored from dump', Date.now());
       return stateTemplate(db) === null ? { proceed: true } : { out: { migrated: true, restored: true, counts: countsOf(db) } };
     });
