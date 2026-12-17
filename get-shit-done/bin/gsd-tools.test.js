@@ -1059,6 +1059,15 @@ describe('state-snapshot command', () => {
     const output = JSON.parse(result.output);
     assert.strictEqual(output.paused_at, 'Phase 3, Plan 1, Task 2 - mid-implementation', 'paused_at extracted');
   });
+
+  test('reads the store, not the STATE.md file', () => {
+    const file = path.join(tmpDir, '.planning', 'STATE.md');
+    fs.writeFileSync(file, '# Project State\n\n**Current Phase:** 03\n\n## Notes\n\nnone\n');
+    assert.ok(runGsdTools('state-snapshot', tmpDir).success);
+    fs.writeFileSync(file, '# Project State\n\n**Current Phase:** 99\n');
+    const output = JSON.parse(execSync(`node "${TOOLS_PATH}" state-snapshot`, { cwd: tmpDir, encoding: 'utf-8' }));
+    assert.strictEqual(output.current_phase, '03', 'the stored value, not the edited file');
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1883,6 +1892,22 @@ describe('phase complete command', () => {
     assert.match(JSON.parse(result.output).error, /^SNAPSHOT_FAILED: state committed; snapshot failed: .*rerun gsd-tools state snapshot$/);
     const roadmap = fs.readFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), 'utf-8');
     assert.match(roadmap, /\[x\] Phase 1/);
+  });
+
+  test('a position held by an already completed phase moves on when another phase completes', () => {
+    setupCompletablePhase();
+    fs.writeFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), '# Roadmap\n\n- [x] Phase 1: Foundation\n- [ ] Phase 2: API\n- [ ] Phase 3: UI\n\n### Phase 1: Foundation\n**Goal:** Setup\n\n### Phase 2: API\n**Goal:** Build\n\n### Phase 3: UI\n**Goal:** Screens\n');
+    const p2 = path.join(tmpDir, '.planning', 'phases', '02-api');
+    fs.writeFileSync(path.join(p2, '02-01-PLAN.md'), '# Plan');
+    fs.writeFileSync(path.join(p2, '02-01-SUMMARY.md'), SELF_CHECK_PASSED_SUMMARY);
+    fs.writeFileSync(path.join(p2, '02-VERIFICATION.md'), 'status: passed\n# Verification\n');
+    fs.writeFileSync(path.join(p2, 'CHECKPOINT.json'), JSON.stringify({ last_step: 'verify', step_status: 'complete' }));
+    gitCommitAll(tmpDir, 'feat(02-01): api');
+    const result = runGsdTools('phase complete 2', tmpDir);
+    assert.ok(result.success, `Command failed: ${result.error}`);
+    assert.strictEqual(JSON.parse(result.output).next_phase, '3');
+    const state = fs.readFileSync(path.join(tmpDir, '.planning', 'STATE.md'), 'utf-8');
+    assert.ok(state.includes('**Current Phase:** 3'), 'the stale position moved off completed phase 1');
   });
 
   test('detects last phase in milestone', () => {

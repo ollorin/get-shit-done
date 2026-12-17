@@ -27,7 +27,7 @@
  *   config-ensure-section              Initialize .planning/config.json
  *   history-digest                     Aggregate all SUMMARY.md data
  *   summary-extract <path> [--fields]  Extract structured data from SUMMARY.md
- *   state-snapshot                     Structured parse of STATE.md
+ *   state-snapshot                     Structured parse of the stored STATE view
  *   phase-plan-index <phase>           Index plans with waves and status
  *   websearch <query>                  Search web via Brave API (if configured)
  *     [--limit N] [--freshness day|week|month]
@@ -2974,7 +2974,8 @@ function upsertPlans(db, plans) {
 // Legacy VERIFICATION status (and form_debt), SUMMARY Self-Check text and checkpoint files as [kv key, value] rows; imported only where no row exists.
 function legacyOutcomeRows(phasesDir) {
   const text = (file) => { try { return fs.readFileSync(file, 'utf-8'); } catch { return ''; } };
-  return (fs.existsSync(phasesDir) ? fs.readdirSync(phasesDir) : []).flatMap((d) => {
+  const phaseDirs = fs.existsSync(phasesDir) ? fs.readdirSync(phasesDir).filter((d) => fs.statSync(path.join(phasesDir, d)).isDirectory()) : [];
+  return phaseDirs.flatMap((d) => {
     const phase = d.split('-')[0];
     const verification = text(path.join(phasesDir, d, `${phase}-VERIFICATION.md`));
     let data = {};
@@ -3125,7 +3126,7 @@ function restoreFromDump(cwd, dumpDir) {
       store.restoreDump(db, dumpDir);
       dispatchLease.closeOpen(db, 'store restored from dump', Date.now());
       return stateTemplate(db) === null ? { proceed: true } : { out: { migrated: true, restored: true, counts: countsOf(db) } };
-    });
+    }, { restoring: true });
   });
 }
 
@@ -3199,18 +3200,17 @@ function adoptState(cwd) {
   const known = runStore(cwd, (db) => ({ out: stateTemplate(db) !== null }));
   if (known.exitCode) return known;
   const migrated = known.out ? known : migrateState(cwd);
-  return migrated.exitCode ? migrated : runStore(cwd, (db, store) => store.tx(db, () => ({ out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } })));
+  return migrated.exitCode ? migrated : runStore(cwd, (db, store) => withSnapshot(db, store, true, () => store.tx(db, () => ({ out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } }))));
 }
 
 function cmdStateSnapshot(cwd, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
+  return withStore(cwd, raw, (db) => {
+    const content = stateFileText(db);
+    return content === null ? { out: { error: 'STATE.md not found' } } : { out: snapshotOfState(content) };
+  });
+}
 
-  if (!fs.existsSync(statePath)) {
-    output({ error: 'STATE.md not found' }, raw);
-    return;
-  }
-
-  const content = fs.readFileSync(statePath, 'utf-8');
+function snapshotOfState(content) {
 
   // Helper to extract **Field:** value patterns
   const extractField = (fieldName) => {
@@ -3300,7 +3300,7 @@ function cmdStateSnapshot(cwd, raw) {
     session,
   };
 
-  output(result, raw);
+  return result;
 }
 
 function cmdGatePrePr(cwd, args, raw) {
@@ -9540,9 +9540,10 @@ function cmdPhaseComplete(cwd, phaseNum, raw, opts = {}) {
     const isLastPhase = next === undefined;
 
     const phaseTotal = (fieldRead(db, 'Phase')?.match(/^\s*\d+[a-z]?(?:\.\d+)?\s+of\s+(\d+)/i) || [])[1] || totalPhases;
-    // Parallel lanes: a position held by another phase stays.
+    // Parallel lanes: a position held by another unfinished phase stays; one held by a completed phase moves.
     const positionPhase = (fieldRead(db, 'Current Phase') ?? fieldRead(db, 'Phase') ?? '').match(/^\s*(\d+[a-z]?(?:\.\d+)?)/)?.[1];
-    const movePosition = !positionPhase || normalizePhaseName(positionPhase) === normalizePhaseName(String(phaseNum));
+    const holderDone = positionPhase && db.prepare(`SELECT status FROM phases WHERE id = ?`).get(normalizePhaseName(positionPhase))?.status === 'completed';
+    const movePosition = !positionPhase || holderDone || normalizePhaseName(positionPhase) === normalizePhaseName(String(phaseNum));
     if (movePosition) {
       const label = nextPhaseName ? ` (${nextPhaseName.replace(/-/g, ' ')})` : '';
       fieldWrite(db, 'Current Phase', String(nextPhaseNum || phaseNum));

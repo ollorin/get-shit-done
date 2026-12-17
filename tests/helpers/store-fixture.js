@@ -4,7 +4,7 @@ const path = require('path')
 const { execFileSync } = require('child_process')
 
 const TOOLS = path.resolve(__dirname, '../../get-shit-done/bin/gsd-tools.js')
-const WRITER = /^(phase (add|insert|remove|complete)|roadmap (update-plan-progress|next|record)|milestone complete|verify (phase-gate|summary)|gate pre-pr|phase verdict|plan complete)\b/
+const WRITER = /^(phase (add|insert|remove|complete)|roadmap (update-plan-progress|next|record)|milestone complete|verify (phase-gate|summary)|gate pre-pr|phase verdict|plan complete|state-snapshot)\b/
 
 // Imports the fixture's STATE.md and ROADMAP.md into the store (git-init first when the directory is no repository).
 function migrateFixture(dir) {

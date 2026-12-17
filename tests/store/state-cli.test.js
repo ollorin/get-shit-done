@@ -352,7 +352,7 @@ test('dump: concurrent writers leave state_items.jsonl equal to the store, and s
   const store = require('../../get-shit-done/bin/state-store.js')
   const db = store.openStore(dir)
   const items = fs.readFileSync(path.join(dir, '.planning', 'state', 'state_items.jsonl'), 'utf-8')
-  assert.equal(items, store.dumpText(db, 'state_items'))
+  assert.equal(items, db.prepare('SELECT * FROM state_items ORDER BY id').all().map((r) => `${JSON.stringify(r)}\n`).join(''))
   assert.equal(items.trimEnd().split('\n').length, 4)
   db.close()
   const kv = path.join(dir, '.planning', 'state', 'kv.jsonl')

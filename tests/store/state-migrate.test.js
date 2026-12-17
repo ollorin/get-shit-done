@@ -242,7 +242,7 @@ const dumpFiles = (dir) => Object.fromEntries(fs.readdirSync(stateDir(dir)).map(
 const deleteStore = (dir) => ['', '-wal', '-shm'].forEach((s) => fs.rmSync(store.resolveStorePath(dir) + s, { force: true }))
 const rowCounts = (dir) => {
   const db = store.openStore(dir)
-  try { return store.tableNames(db).map((t) => db.prepare(`SELECT COUNT(*) AS n FROM "${t}"`).get().n) } finally { db.close() }
+  try { return db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name).map((t) => db.prepare(`SELECT COUNT(*) AS n FROM "${t}"`).get().n) } finally { db.close() }
 }
 
 // A migrated fixture with a ledger row, waiver, closed lease, run event and an ownerless worktree row.
@@ -336,7 +336,7 @@ test('a store with rows but no STATE view refuses to merge with a migrated proje
   const saved = dumpFiles(dir)
   deleteStore(dir)
   const db = store.openStore(dir)
-  store.tx(db, () => db.prepare("INSERT INTO run_events (event_type, data) VALUES ('probe', '{}')").run())
+  db.prepare("INSERT INTO run_events (event_type, data) VALUES ('probe', '{}')").run()
   db.close()
   Object.entries(saved).forEach(([f, text]) => fs.writeFileSync(path.join(stateDir(dir), f), text))
   const refused = migrate(dir)
@@ -377,4 +377,25 @@ test('gsd-tools commit reports backup_untracked with the fix when .planning is i
   const off = JSON.parse(spawnSync(process.execPath, [TOOLS, 'commit', 'x', '--files', '.planning/STATE.md'], { cwd: free, encoding: 'utf-8' }).stdout)
   assert.equal(off.reason, 'skipped_commit_docs_false')
   assert.deepEqual(off.backup_untracked, ['.planning/state', '.planning/gsd-state.db', '.planning/.gitattributes', '.planning/.gitignore'])
+})
+
+test('a plain file in .planning/phases does not stop the migrate (ENOTDIR)', () => {
+  const dir = writeFixture(makeRepo('plain-file'))
+  fs.writeFileSync(path.join(dir, '.planning', 'phases', 'integ-57-FINAL-REVIEW.md'), '# review\n')
+  const r = migrate(dir)
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.json.migrated, true)
+})
+
+test('a write on a deleted store refuses and leaves the committed dump rows; migrate then restores them', () => {
+  const dir = richProject('empty-write')
+  const before = dumpFiles(dir)
+  deleteStore(dir)
+  const write = gsd(dir, 'dispatch', 'begin', '--phase', '7', '--role', 'executor', '--id', 'e9')
+  assert.equal(write.status, 1)
+  assert.match(write.stdout, /STORE_EMPTY/)
+  assert.deepEqual(dumpFiles(dir), before)
+  const restored = migrate(dir)
+  assert.equal(restored.json.restored, true)
+  assert.deepEqual(dumpFiles(dir), before)
 })

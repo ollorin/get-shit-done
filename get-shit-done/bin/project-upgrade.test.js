@@ -337,6 +337,18 @@ describe('project upgrade: review fixes', () => {
     assert.strictEqual(git(a.root, 'status', '--porcelain'), '');
   });
 
+  test('adopting a project takes the snapshot and commits it', () => {
+    const fx = fixture();
+    const [a] = fx.roots;
+    writeAt(a.root, '.planning/STATE.md', '# Project State\n\n## Current Position\n\nPhase: 07 of 07 (Alpha)\nStatus: executing\n');
+    writeAt(a.root, '.planning/ROADMAP.md', '# Roadmap\n\n## v1.0 Fixture\n\n- [ ] Phase 07: Alpha\n\n### Phase 07: Alpha\n\n**Goal:** first\n**Depends on:** None\n');
+    git(a.root, 'add', '-A'); git(a.root, 'commit', '-q', '-m', 'planning');
+    assert.strictEqual(run(fx).exitCode, 0);
+    const committed = git(a.root, 'show', '--name-only', '--format=', 'HEAD').split('\n');
+    assert.ok(committed.includes('.planning/gsd-state.db'));
+    assert.ok(fs.readFileSync(path.join(a.root, '.planning/gsd-state.db')).subarray(0, 15).toString() === 'SQLite format 3');
+  });
+
   test('a detached HEAD refuses in the plan, before any write', () => {
     const fx = fixture();
     git(fx.roots[1].root, 'checkout', '-q', '--detach');

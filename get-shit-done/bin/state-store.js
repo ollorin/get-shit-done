@@ -232,13 +232,22 @@ function snapshot(db) {
   return '.planning/gsd-state.db'
 }
 
-function tx(db, fn) {
+// An empty store over a dump that holds rows refuses a write, so the dump is not overwritten before `state migrate` restores it.
+function refuseEmptyOverDump(db) {
+  const dir = path.join(planningOf.get(db) ?? '', 'state')
+  const dumpHasRows = fs.existsSync(dir) && fs.readdirSync(dir).some((f) => f.endsWith('.jsonl') && fs.statSync(path.join(dir, f)).size > 0)
+  const empty = () => dumpTables(db).every((t) => db.prepare(`SELECT 1 FROM "${t}" LIMIT 1`).get() === undefined)
+  if (dumpHasRows && empty()) throw fail('STORE_EMPTY', '.planning/state holds a dump but the store is empty; run gsd-tools state migrate')
+}
+
+function tx(db, fn, { restoring = false } = {}) {
   const outer = !db.inTransaction
   return db.transaction(() => {
+    if (outer && !restoring) refuseEmptyOverDump(db)
     const result = fn()
     if (outer) writeDump(db)
     return result
   }).immediate()
 }
 
-module.exports = { VIEW_MARKER, STATE_BACKUP_PATHS, snapshot, resolveStorePath, openStore, tx, tableNames, dumpTables, dumpText, restoreDump }
+module.exports = { VIEW_MARKER, STATE_BACKUP_PATHS, snapshot, resolveStorePath, openStore, tx, dumpTables, restoreDump }
