@@ -4,7 +4,7 @@ const path = require('path')
 const { execFileSync, spawnSync } = require('child_process')
 const { test, before, after } = require('node:test')
 const assert = require('node:assert/strict')
-const store = require('../../lib/store/index.js')
+const store = require('../../get-shit-done/bin/state-store.js')
 
 const TOOLS = path.resolve(__dirname, '../../get-shit-done/bin/gsd-tools.js')
 let root

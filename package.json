@@ -10,8 +10,7 @@
     "commands",
     "get-shit-done",
     "agents",
-    "scripts",
-    "lib"
+    "scripts"
   ],
   "keywords": [
     "claude",

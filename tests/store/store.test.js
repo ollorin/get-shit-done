@@ -4,9 +4,9 @@ const path = require('path')
 const { execFileSync, spawn } = require('child_process')
 const { test, before, after } = require('node:test')
 const assert = require('node:assert/strict')
-const store = require('../../lib/store/index.js')
+const store = require('../../get-shit-done/bin/state-store.js')
 
-const STORE_MODULE = path.resolve(__dirname, '../../lib/store/index.js')
+const STORE_MODULE = path.resolve(__dirname, '../../get-shit-done/bin/state-store.js')
 let root
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'ignore' })

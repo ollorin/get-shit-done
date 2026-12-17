@@ -300,17 +300,17 @@ test('update-progress answers Progress field not found when STATE.md has no Prog
   assert.deepEqual(run(dir, 'state', 'update-progress').json, { updated: false, reason: 'Progress field not found in STATE.md' })
 })
 
-test('lib is in the published files, and an installed get-shit-done tree carries lib/store and runs state migrate', () => {
+test('an installed get-shit-done tree carries bin/state-store.js and runs state migrate', () => {
   const repo = path.resolve(__dirname, '../..')
-  assert.ok(require(path.join(repo, 'package.json')).files.includes('lib'))
   const { copyWithPathReplacement } = require(path.join(repo, 'bin', 'install.js'))
   const tree = path.join(root, 'install-tree', 'get-shit-done')
   copyWithPathReplacement(path.join(repo, 'get-shit-done'), tree, '~/.claude/', 'claude')
-  copyWithPathReplacement(path.join(repo, 'lib', 'store'), path.join(tree, 'lib', 'store'), '~/.claude/', 'claude')
   fs.symlinkSync(path.join(repo, 'node_modules'), path.join(tree, 'node_modules'))
-  assert.ok(fs.existsSync(path.join(tree, 'lib', 'store', 'schema.sql')))
+  assert.ok(fs.existsSync(path.join(tree, 'bin', 'state-store.js')))
   const dir = project('installed')
   const r = spawnSync(process.execPath, [path.join(tree, 'bin', 'gsd-tools.js'), 'state', 'migrate'], { cwd: dir, encoding: 'utf-8' })
   assert.equal(r.status, 0, r.stderr)
   assert.equal(JSON.parse(r.stdout).migrated, true)
+  const render = spawnSync(process.execPath, [path.join(tree, 'bin', 'gsd-tools.js'), 'state', 'render'], { cwd: dir, encoding: 'utf-8' })
+  assert.equal(render.status, 0, render.stderr)
 })

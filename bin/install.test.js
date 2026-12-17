@@ -330,7 +330,6 @@ describe('skills/ installation (retired skills)', () => {
     copyDirRecursive(path.join(REPO_ROOT, 'commands'), path.join(scratchRepo, 'commands'));
     copyDirRecursive(path.join(REPO_ROOT, 'get-shit-done'), path.join(scratchRepo, 'get-shit-done'));
     copyDirRecursive(path.join(REPO_ROOT, 'agents'), path.join(scratchRepo, 'agents'));
-    copyDirRecursive(path.join(REPO_ROOT, 'lib'), path.join(scratchRepo, 'lib'));
     fs.copyFileSync(path.join(REPO_ROOT, 'package.json'), path.join(scratchRepo, 'package.json'));
     if (fs.existsSync(path.join(REPO_ROOT, 'CHANGELOG.md'))) {
       fs.copyFileSync(path.join(REPO_ROOT, 'CHANGELOG.md'), path.join(scratchRepo, 'CHANGELOG.md'));
@@ -687,7 +686,7 @@ describe('presets/ is copied byte-for-byte (agnostic-B1)', () => {
     const scratchRepo = createScratchDir('gsd-repo-copy-presets-');
     const scratchTarget = createScratchDir('gsd-install-target-presets-');
     try {
-      for (const d of ['bin', 'scripts', 'commands', 'get-shit-done', 'agents', 'lib']) {
+      for (const d of ['bin', 'scripts', 'commands', 'get-shit-done', 'agents']) {
         copyDirRecursive(path.join(REPO_ROOT, d), path.join(scratchRepo, d));
       }
       fs.copyFileSync(path.join(REPO_ROOT, 'package.json'), path.join(scratchRepo, 'package.json'));
