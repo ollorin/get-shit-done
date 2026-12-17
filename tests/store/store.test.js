@@ -3,9 +3,10 @@ const path = require('path')
 const { execSync } = require('child_process')
 const { test } = require('node:test')
 const { resolveStorePath, openStore, tx, PHASE_STATUS, PLAN_STATUS, MILESTONE_STATUS, assertStatus,
-  createPhase, getPhase, updatePhaseStatus, updatePhase, deletePhase, listPhases,
-  createPlan, getPlan, updatePlanStatus, updatePlan, deletePlan, listPlans,
-  createMilestone, getMilestone, getMilestoneByVersion, updateMilestone, listMilestones,
+  createPhase, getPhase, getPhaseByNumber, getPhaseRowId, listPhasesByMilestone, getPhaseDependencies, setPhaseDependencies,
+  updatePhaseStatus, updatePhase, deletePhase, listPhases,
+  createPlan, getPlan, getPlanById, listPlansByPhase, updatePlanStatus, updatePlan, deletePlan, listPlans,
+  createMilestone, getMilestone, getMilestoneByVersion, getActiveMilestone, getMilestoneRowId, updateMilestone, listMilestones,
   kvSet, kvGet, kvDelete, kvList,
   appendRunEvent } = require('../../lib/store/index.js')
 
@@ -463,6 +464,162 @@ test('tx wraps phase update and run_event atomically', () => {
   const events = db.prepare('SELECT * FROM run_events WHERE phase_id = ?').all(phase.id)
   if (events.length !== 0) {
     throw new Error('Run event should be rolled back')
+  }
+  db.close()
+})
+
+// New helper function tests for Task 1
+test('getPhaseByNumber returns phase with rowid', () => {
+  const cwd = path.join(tmpDir, 'phase-test-helpers')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'State Command Surface', goal: 'Port state commands', status: 'pending' })
+  const phase = getPhaseByNumber(db, '63')
+  if (!phase || phase.id !== '63' || !phase.rowid) {
+    throw new Error('getPhaseByNumber failed: missing rowid or id')
+  }
+  db.close()
+})
+
+test('getPhaseByNumber throws on missing phase', () => {
+  const cwd = path.join(tmpDir, 'phase-test-helpers2')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  try {
+    getPhaseByNumber(db, '999')
+    throw new Error('Expected getPhaseByNumber to throw')
+  } catch (e) {
+    if (e.code !== 'PHASE_NOT_FOUND') {
+      throw new Error(`Expected PHASE_NOT_FOUND, got ${e.code}`)
+    }
+  }
+  db.close()
+})
+
+test('getPhaseDependencies returns parsed JSON array', () => {
+  const cwd = path.join(tmpDir, 'phase-deps-test')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  setPhaseDependencies(db, '63', ['62', '61'])
+  const deps = getPhaseDependencies(db, '63')
+  if (!Array.isArray(deps) || deps.length !== 2 || deps[0] !== '62' || deps[1] !== '61') {
+    throw new Error('getPhaseDependencies failed')
+  }
+  db.close()
+})
+
+test('getPhaseDependencies returns empty array when kv missing', () => {
+  const cwd = path.join(tmpDir, 'phase-deps-test2')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  const deps = getPhaseDependencies(db, '63')
+  if (!Array.isArray(deps) || deps.length !== 0) {
+    throw new Error('getPhaseDependencies should return empty array for missing kv')
+  }
+  db.close()
+})
+
+test('getActiveMilestone returns active milestone', () => {
+  const cwd = path.join(tmpDir, 'milestone-test-helpers')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  const milestone = getActiveMilestone(db)
+  if (!milestone || milestone.status !== 'active') {
+    throw new Error('getActiveMilestone failed')
+  }
+  db.close()
+})
+
+test('getActiveMilestone throws when no active milestone', () => {
+  const cwd = path.join(tmpDir, 'milestone-test-helpers2')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'draft' })
+  try {
+    getActiveMilestone(db)
+    throw new Error('Expected getActiveMilestone to throw')
+  } catch (e) {
+    if (e.code !== 'NO_ACTIVE_MILESTONE') {
+      throw new Error(`Expected NO_ACTIVE_MILESTONE, got ${e.code}`)
+    }
+  }
+  db.close()
+})
+
+test('getPlanById and listPlansByPhase work', () => {
+  const cwd = path.join(tmpDir, 'plan-test-helpers')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'in_progress' })
+  createPlan(db, { id: '63-01', phaseId: '63', name: 'Plan 1', objective: 'Obj 1', wave: 1, status: 'pending' })
+  createPlan(db, { id: '63-02', phaseId: '63', name: 'Plan 2', objective: 'Obj 2', wave: 1, status: 'pending' })
+  const plan = getPlanById(db, '63-01')
+  if (!plan || plan.id !== '63-01' || !plan.rowid) {
+    throw new Error('getPlanById failed')
+  }
+  const plans = listPlansByPhase(db, '63')
+  if (plans.length !== 2 || plans[0].id !== '63-01' || plans[1].id !== '63-02') {
+    throw new Error('listPlansByPhase failed')
+  }
+  db.close()
+})
+
+test('getMilestoneRowId returns rowid', () => {
+  const cwd = path.join(tmpDir, 'milestone-rowid-test')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  const rowid = getMilestoneRowId(db, 1)
+  if (!rowid || typeof rowid !== 'number') {
+    throw new Error('getMilestoneRowId failed')
   }
   db.close()
 })

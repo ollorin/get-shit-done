@@ -1,77 +1,92 @@
-# Requirements: GSD Enhancements
+# Requirements: v1.16.0 SQLite Project State
 
 **Defined:** 2026-12-17
+**Source PRD:** `.planning/prds/pending/sqlite-project-state.md`
 **Core Value:** Claude learns to make autonomous decisions based on the user's reasoning patterns, only stopping for actions that are irreversible, external, or cost money — dramatically reducing interaction overhead while preserving safety.
 
 ## v1 Requirements
 
-### State Management & Concurrency
+MILE-42 through MILE-48 map 1:1 to the PRD's US-1 through US-7. The Phase column is the sole traceability owner; dependencies and supporting work do not duplicate that mapping.
 
-- [ ] **MILE-42**: Single SQLite store for all project state (roadmap, phases, plans, decisions, execution log, leases, checkpoints) with one command surface, WAL mode, transactional writes, store-allocated IDs, and status enum enforcement (US-1)
+### Transactional Project State
 
-### Worktree Sharing & Migration
+- [ ] **MILE-42** (US-1 — primary: Phase 62; command integration: Phase 63): Agents can read and change project state through one command surface backed by a transactional SQLite store, so concurrent writers never lose, misplace, or regress an update.
+  - Status-like state lives in one SQLite file in WAL mode; writes use short immediate transactions with a busy timeout.
+  - State changes, run events, resume state, and checkpoints commit atomically; ids are store-allocated and statuses are allow-listed without synonym folding.
+  - Commands address phases and plans by id; unknown ids and missing stores are clear errors.
 
-- [ ] **MILE-43**: Store shared across all worktrees of a clone via git common directory; idempotent migration from markdown/JSON state files; rendered views (STATE.md, ROADMAP.md, DECISIONS.md) generated from store; stale-view detection; recovery via re-migration (US-2, US-3)
+### Worktree-Sharing, Migration, and Readable Views
+
+- [ ] **MILE-43** (US-2 — primary: Phase 64; runtime integration: Phase 65): Agents in any worktree of a clone can see and change the same project state as the main checkout without a merge, and lane merges do not conflict over state files.
+  - The shared store is discoverable from every worktree and is not committed.
+  - A write from one worktree is immediately visible from the main checkout and other worktrees.
+
+- [ ] **MILE-44** (US-3 — primary: Phase 64): The owner can convert an existing project with one command and keep readable STATE.md, ROADMAP.md, and DECISIONS.md in git.
+  - `gsd-tools state migrate` imports the existing status-like state idempotently, reports its imports, and leaves the project unchanged after a failed import.
+  - `gsd-tools state render` produces clearly marked generated views; a check detects stale or hand-edited committed views.
+  - Migration succeeds on a copy of the casino-mall `.planning` tree, and deleting the store and re-migrating the committed views restores the state.
 
 ### Worktree Lifecycle
 
-- [ ] **MILE-44**: Worktree registry in store with owner, branch, phase/plan, lease; reaper removes clean orphans; dirty orphans reported; no new worktree while orphan exists; rerun after kill recovers cleanly (US-2, US-7)
+- [ ] **MILE-45** (US-7 — primary: Phase 65): The owner can have GSD register every worktree it creates and reap orphaned worktrees so a killed run leaves nothing half-done and a rerun starts cleanly.
+  - Registrations record owner, branch, phase or plan, and lease.
+  - `gsd-tools worktree reap` removes clean orphans but reports, rather than deletes, worktrees with unmerged work.
+  - The runner reaps at start, reruns recover when old branches exist, and no new worktree is created while an unreaped orphan exists.
 
 ### Parallel Execution
 
-- [ ] **MILE-45**: Dispatcher returns all ready phases up to cap (default 2); finish-first scheduling; overlap detection on declared file claims; `execute-roadmap` spawns returned phases in parallel (US-5)
+- [ ] **MILE-46** (US-5 — primary: Phase 66): The roadmap runner can start every independent phase that is ready now, finish-first and within the configured cap, without overlapping file claims.
+  - The dispatcher reports free slots, refuses overlapping phases, and does not start dependents of failed phases.
+  - `/gsd:execute-roadmap` actually starts returned phases in parallel.
 
-- [ ] **MILE-46**: Planner always assigns waves (file-disjoint, dependency-free plans share a wave); plan checker flags unnecessary serialization; dispatcher returns ready plans up to cap (US-6)
+- [ ] **MILE-47** (US-6 — primary: Phase 67): Phase coordinators can run independent, file-disjoint plans in parallel by default within the configured plan cap.
+  - The planner assigns parallel waves from dependencies and file claims.
+  - The plan checker flags unjustified serialization, and the dispatcher hands out every ready plan under the cap while preserving overlap and lease gates.
 
-### Command Surface Cleanup
+### One-Way State Management and Cleanup
 
-- [ ] **MILE-47**: Command review table (reuse/rewrite/delete verdicts); `atomicWriteFileSync` no longer used for state; JSON/JSONL state files removed; no prose instructs hand-editing state files; `decisions amend` works for A- rows (US-4)
+- [ ] **MILE-48** (US-4 — primary: Phase 68): Maintainers have exactly one way to change state: every markdown-patching command is reviewed and ported or deleted, and every hand-edit instruction is replaced by a command.
+  - A committed review table records each command's reuse, rewrite, or delete verdict and reason.
+  - Markdown-patching state paths and separate JSON/JSONL state files are removed without a dual-write period.
+  - A grep test prevents new hand-edit instructions; removed behavior's tests are deleted or rewritten, and `decisions amend` supports both A- and D- rows.
 
-## v2 Requirements
+## Future Requirements
 
-Deferred to future release. Tracked but not in current roadmap.
+Deferred beyond this milestone's MVP boundary:
 
-### Analytics & Reporting
-
-- **MILE-48**: Token-usage and routing statistics moved to reporting queries
-
-### Code Organization
-
-- **MILE-49**: gsd-tools.js module split (structural refactor)
+- **Token-usage and routing reporting:** reporting queries beyond what MILE-42 needs.
+- **Remaining `gsd-tools.js` modularization:** module splits unrelated to the state code changed by this milestone.
 
 ## Out of Scope
 
-Explicitly excluded. Documented to prevent scope creep.
-
 | Feature | Reason |
 |---------|--------|
-| Moving authored documents (PLAN.md, SUMMARY.md, VERIFICATION.md, CONTEXT.md, RESEARCH.md, PRDs) into database | Stays markdown per A-03; only status-like data moves |
-| Changing knowledge system SQLite database | Stays separate and unchanged |
-| Server, daemon, sync service, merge driver, two-way markdown↔DB sync | Owner rule: simple and elegant, no over-engineering |
-| Multi-machine or networked state sharing | Store is local to one clone (A-01); SQLite WAL doesn't work on network filesystems |
-| UI or dashboard for state | CLI-only surface; no screens |
-| Changing GSD workflow model (phases, plans, waves, reviews) beyond dispatch/state | Milestone is about infrastructure, not workflow redesign |
-| gsd-tools.js module split for its own sake | Only state code this PRD touches moves |
+| Moving PLAN.md bodies, SUMMARY.md, VERIFICATION.md, CONTEXT.md, RESEARCH.md, or PRDs into SQLite | Authored documents remain markdown (A-03). |
+| Changing the knowledge system's SQLite database | It remains separate and unchanged. |
+| A daemon, server, sync service, merge driver, or two-way markdown/database synchronization | Explicit owner simplicity constraint. |
+| Multi-machine or networked state sharing | The WAL store is local to one clone (A-01). |
+| A state UI or dashboard | CLI and rendered markdown are the user-facing surfaces. |
+| Changing the GSD workflow model beyond dispatch and state writes | Preserve phases, plans, waves, and reviews. |
+| Splitting the rest of `gsd-tools.js` for its own sake | Only state code touched by this milestone moves. |
 
 ## Traceability
 
-Which phases cover which requirements. Updated during roadmap creation.
-
-| Requirement | Phase | Status |
-|-------------|-------|--------|
-| MILE-42 | Phase 62, 63 | Pending |
-| MILE-43 | Phase 64 | Pending |
-| MILE-44 | Phase 65 | Pending |
-| MILE-45 | Phase 66 | Pending |
-| MILE-46 | Phase 67 | Pending |
-| MILE-47 | Phase 68 | Pending |
+| Requirement | PRD Story | Phase | Status |
+|-------------|-----------|-------|--------|
+| MILE-42 | US-1 | Phase 62 | Pending |
+| MILE-43 | US-2 | Phase 64 | Pending |
+| MILE-44 | US-3 | Phase 64 | Pending |
+| MILE-45 | US-7 | Phase 65 | Pending |
+| MILE-46 | US-5 | Phase 66 | Pending |
+| MILE-47 | US-6 | Phase 67 | Pending |
+| MILE-48 | US-4 | Phase 68 | Pending |
 
 **Coverage:**
-- v1 requirements: 6 total
-- Mapped to phases: 6
-- Unmapped: 0 ✓
+- v1 requirements: 7 total
+- Mapped to exactly one primary phase: 7
+- Unmapped: 0
+- PRD User Stories covered: 7/7
 
 ---
-
 *Requirements defined: 2026-12-17*
-*Last updated: 2026-12-17 after v1.16.0 roadmap creation*
+*Last updated: 2026-12-17 after approved v1.16.0 roadmap creation*
