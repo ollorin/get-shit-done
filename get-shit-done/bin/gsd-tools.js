@@ -3122,7 +3122,7 @@ function restoreFromDump(cwd, dumpDir) {
       store.restoreDump(db, dumpDir);
       db.prepare('UPDATE worktrees SET owner_pid = NULL, owner_start = NULL').run();
       dispatchLease.closeOpen(db, 'store restored from dump', Date.now());
-      return { out: { migrated: true, restored: true, counts: countsOf(db) } };
+      return stateTemplate(db) === null ? { proceed: true } : { out: { migrated: true, restored: true, counts: countsOf(db) } };
     });
   });
 }

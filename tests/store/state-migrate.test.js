@@ -308,9 +308,12 @@ test('a corrupt or foreign-key-torn dump refuses the whole restore and every tab
   assert.ok(rowCounts(dir).every((n) => n === 0))
 
   const tornRow = { ...JSON.parse(clean['plans.jsonl'].split('\n')[0]), phase_id: '99' }
-  const torn = restoreWith('plans.jsonl', `${JSON.stringify(tornRow)}\n`)
+  fs.writeFileSync(path.join(stateDir(dir), 'kv.jsonl'), clean['kv.jsonl'])
+  const tornText = `  ${JSON.stringify(tornRow)}\n`
+  const torn = restoreWith('plans.jsonl', tornText)
   assert.equal(torn.status, 1)
   assert.ok(rowCounts(dir).every((n) => n === 0))
+  assert.equal(fs.readFileSync(path.join(stateDir(dir), 'plans.jsonl'), 'utf-8'), tornText)
 
   fs.writeFileSync(path.join(stateDir(dir), 'plans.jsonl'), clean['plans.jsonl'])
   fs.writeFileSync(path.join(stateDir(dir), 'kv.jsonl'), clean['kv.jsonl'])
@@ -348,4 +351,17 @@ test('a store with rows but no STATE view refuses to merge with a migrated proje
   store.tx(cdb, () => cdb.prepare("INSERT INTO run_events (event_type, data) VALUES ('probe', '{}')").run())
   cdb.close()
   assert.equal(migrate(control).status, 0)
+})
+
+test('a dispatch-only dump (no STATE view) restores, then the markdown import still runs; the nested .gitignore ignores state tmp files', () => {
+  const dir = writeFixture(makeRepo('dispatch-only'))
+  assert.equal(gsd(dir, 'dispatch', 'begin', '--phase', '7', '--role', 'executor', '--id', 'e1').status, 0)
+  assert.match(fs.readFileSync(path.join(dir, '.planning', '.gitignore'), 'utf-8'), /^state\/\*\.tmp$/m)
+  deleteStore(dir)
+  const m = migrate(dir)
+  assert.equal(m.status, 0, m.stderr)
+  assert.equal(m.json.counts.phases, 3)
+  const db = store.openStore(dir)
+  assert.ok(db.prepare("SELECT 1 FROM kv WHERE key = 'view:STATE.md'").get())
+  db.close()
 })

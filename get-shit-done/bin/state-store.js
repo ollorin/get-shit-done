@@ -168,7 +168,7 @@ const STATE_BACKUP_PATHS = ['.planning/state', '.planning/gsd-state.db', '.plann
 // Lines the backup needs in the nested git files; a project's own lines stay, missing ones are appended.
 const GIT_FILES = {
   '.gitattributes': ['gsd-state.db binary', 'state/*.jsonl text eol=lf'],
-  '.gitignore': ['!gsd-state.db', '!state/', 'gsd-state.db.*.tmp']
+  '.gitignore': ['!gsd-state.db', '!state/', 'gsd-state.db.*.tmp', 'state/*.tmp']
 }
 
 function ensureGitFiles(planning) {
@@ -214,6 +214,7 @@ function restoreDump(db, dir) {
         .run(...names.map((n) => row[n]))
     })
   })
+  if (db.pragma('foreign_key_check').length > 0) throw fail('DUMP_TORN', 'foreign key violation')
 }
 
 // Consistent copy of the live store (rows still in the WAL included); call outside a transaction. Never read by code.
