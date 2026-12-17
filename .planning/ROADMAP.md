@@ -123,7 +123,8 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 2. A committed review table lists every state command with its verdict (ported / deleted) and reason.
 3. A grep test over `agents/`, `commands/`, `get-shit-done/workflows/` fails on any instruction to hand-edit a state file; current prose passes it.
 4. `decisions amend` works for A- and D- rows; roadmap-dispatch no longer folds synonyms into "completed".
-5. Net line count of `get-shit-done/bin` state code is lower than on `main`; `npm test` is green.
+5. Owner decision 2026-12-17: token usage and the routing ledger are not moved but deleted: `token-usage-ledger.js`, the `token-usage record` and `savings report` CLI, their workflow call sites, the dead routing-ledger tests and `.planning/routing-ledger.json`. Model escalation (`routing classify-failure`, `routing escalation-decision`) stays; its `task_outcome` events go to `run_events`.
+6. Net line count of `get-shit-done/bin` state code is lower than on `main`; `npm test` is green.
 **Plans:** TBD
 
 #### Phase 65: Parallel dispatch and worktree reaper
