@@ -433,8 +433,6 @@ function loadConfig(cwd) {
     execution: { max_attempts: 4 },
     staleness_threshold_minutes: 30,
     resilience: { staleness_threshold_minutes: 30 },
-    savings_baseline_tier: 'opus',
-    savings: { baseline_tier: 'opus' },
     test_writer_enabled: false,
     quality: {
       test_writer: false,
@@ -486,7 +484,6 @@ function loadConfig(cwd) {
       auto_consolidate: get('auto_consolidate') ?? defaults.auto_consolidate,
       max_attempts: get('max_attempts', { section: 'execution', field: 'max_attempts' }) ?? defaults.max_attempts,
       staleness_threshold_minutes: get('staleness_threshold_minutes', { section: 'resilience', field: 'staleness_threshold_minutes' }) ?? defaults.staleness_threshold_minutes,
-      savings_baseline_tier: get('savings_baseline_tier', { section: 'savings', field: 'baseline_tier' }) ?? defaults.savings_baseline_tier,
       test_writer_enabled: get('test_writer_enabled', { section: 'quality', field: 'test_writer' }) ?? defaults.test_writer_enabled,
       coordinator_model: get('coordinator_model') ?? null,
       ruling_model: get('ruling_model') ?? null,
@@ -4633,81 +4630,6 @@ function cmdToken(cwd, args, raw) {
   }
 }
 
-// ─── Token Usage Ledger CLI (MILE-36, Phase 58) ──────────────────────────────
-// Thin CLI dispatch onto token-usage-ledger.js's appendTaskUsage/estimateTaskTokens.
-// Deliberately a SEPARATE top-level command from `token` (init/reserve/record/
-// report/reset), which stays pointed at the live-session TokenBudgetMonitor
-// (session-window reserve-before-op/halt-at-95% guardrail) -- this command is
-// the durable, per-project, per-task HISTORICAL usage ledger the coordinator's
-// golden path (Plan 58-03) records into, and `savings report` (below) reads
-// back. See 58-RESEARCH.md's "don't conflate two systems" note. Never touches
-// token_budget.json.
-function cmdTokenUsage(cwd, args, raw) {
-  const subcommand = args[0];
-  if (subcommand !== 'record') {
-    error('token-usage: unknown subcommand (expected "record")');
-    return;
-  }
-
-  const { appendTaskUsage, estimateTaskTokens } = require('./token-usage-ledger.js');
-  const getArg = (flag) => {
-    const idx = args.indexOf(flag);
-    return idx !== -1 ? args[idx + 1] : undefined;
-  };
-
-  const phaseArg = getArg('--phase');
-  const planArg = getArg('--plan');
-  const taskIndexArg = getArg('--task-index');
-  const taskName = getArg('--task-name') || '';
-  const tier = getArg('--tier') || 'sonnet';
-  const tokensInputArg = getArg('--tokens-input');
-  const tokensOutputArg = getArg('--tokens-output');
-  const sourceArg = getArg('--source');
-
-  // No explicit --tokens-input/--tokens-output: this is the golden-path call
-  // shape (Plan 58-03) -- the harness exposes no real per-spawn token counts
-  // (see token-usage-ledger.js's HONESTY CONTRACT), so we estimate via the
-  // crude, clearly-labeled heuristic and ALWAYS tag source:'estimated'.
-  // Explicit tokens (manual/testing use) may be tagged 'actual' via
-  // --source actual; omitted tokens are never 'actual' regardless of --source.
-  let tokens, source;
-  if (tokensInputArg !== undefined && tokensOutputArg !== undefined) {
-    tokens = {
-      input: parseInt(tokensInputArg, 10) || 0,
-      output: parseInt(tokensOutputArg, 10) || 0
-    };
-    source = sourceArg === 'actual' ? 'actual' : 'estimated';
-  } else {
-    tokens = estimateTaskTokens(taskName, tier);
-    source = 'estimated';
-  }
-
-  const parsedPhase = phaseArg !== undefined
-    ? (isNaN(parseInt(phaseArg, 10)) ? phaseArg : parseInt(phaseArg, 10))
-    : null;
-  const parsedTaskIndex = taskIndexArg !== undefined
-    ? (isNaN(parseInt(taskIndexArg, 10)) ? null : parseInt(taskIndexArg, 10))
-    : null;
-
-  const entry = {
-    phase: parsedPhase,
-    plan: planArg !== undefined ? planArg : null,
-    task_index: parsedTaskIndex,
-    task_name: taskName,
-    tier,
-    tokens,
-    source
-  };
-
-  const result = appendTaskUsage(cwd, entry);
-  output(
-    { recorded: result.ok, record: result.record },
-    raw,
-    result.ok
-      ? `Recorded token usage for task ${parsedTaskIndex} (${source})`
-      : `Warning: failed to record token usage: ${result.error}`
-  );
-}
 
 // ─── Graduated Budget Alerts ──────────────────────────────────────────────────
 
@@ -5848,33 +5770,6 @@ async function cmdObservability(args, raw) {
   }
 }
 
-// ─── Dashboard ────────────────────────────────────────────────────────────────
-
-async function cmdDashboard(args) {
-  const subcommand = args[0];
-  const { startDashboard, stopDashboard } = require('./dashboard-server.js');
-
-  switch (subcommand) {
-    case 'start': {
-      const httpPort = parseInt(args[args.indexOf('--http') + 1]) || 3000;
-      const wsPort = parseInt(args[args.indexOf('--ws') + 1]) || 8080;
-      startDashboard({ httpPort, wsPort });
-      console.log('Dashboard server running. Press Ctrl+C to stop.');
-      // Keep process alive
-      await new Promise(() => {}); // Never resolves
-      break;
-    }
-
-    case 'stop': {
-      stopDashboard();
-      break;
-    }
-
-    default:
-      error('Usage: dashboard start [--http PORT] [--ws PORT] | stop');
-  }
-}
-
 // ─── Health Check ─────────────────────────────────────────────────────────────
 
 async function cmdHealth(args) {
@@ -5983,7 +5878,6 @@ async function cmdHealth(args) {
     console.log('\x1b[32m✓ All critical checks passed!\x1b[0m\n');
     console.log('Ready to use:');
     console.log('  Telegram MCP server    - Configure via .mcp.json (Phase 14 daemon architecture)');
-    console.log('  dashboard start        - Launch real-time dashboard');
   } else {
     console.log('\x1b[31m✗ Some checks failed\x1b[0m\n');
     console.log('See SETUP.md for configuration instructions');
@@ -6025,59 +5919,6 @@ async function checkPort(port) {
     });
     server.listen(port);
   });
-}
-
-// ─── Savings Report ───────────────────────────────────────────────────────────
-
-function cmdSavings(cwd, args, raw) {
-  const subcommand = args[0] || 'report';
-
-  switch (subcommand) {
-    case 'report': {
-      // Phase 58 (MILE-36): retargeted from the old token_budget.json-based
-      // generateReport() (phantom-file path, see 58-RESEARCH.md's audit
-      // finding) onto the durable recorded-usage ledger. NEVER falls back to
-      // the old path -- zero recorded usage means available:false, not a
-      // silent empty-defaults report.
-      const { readTaskUsageRecords, computeSavingsFromUsage, formatUsageSavingsTable } = require('./token-usage-ledger.js');
-      const { getHistory } = require('./execution-log.js');
-      const config = loadConfig(cwd);
-      const usageRecords = readTaskUsageRecords(cwd);
-      const taskOutcomeEvents = getHistory(cwd).filter(e => e && e.type === 'task_outcome');
-      const report = computeSavingsFromUsage(usageRecords, taskOutcomeEvents, config.savings_baseline_tier);
-
-      if (args.includes('--json')) {
-        output(report, raw);
-      } else {
-        console.log(formatUsageSavingsTable(report));
-      }
-      break;
-    }
-
-    case 'calculate': {
-      const { calculateSavings } = require('./savings-report.js');
-      // Manual calculation: savings calculate --haiku 50000 --sonnet 100000 --opus 20000
-      const haikuIdx = args.indexOf('--haiku');
-      const sonnetIdx = args.indexOf('--sonnet');
-      const opusIdx = args.indexOf('--opus');
-
-      const haiku = haikuIdx > -1 ? parseInt(args[haikuIdx + 1]) : 0;
-      const sonnet = sonnetIdx > -1 ? parseInt(args[sonnetIdx + 1]) : 0;
-      const opus = opusIdx > -1 ? parseInt(args[opusIdx + 1]) : 0;
-
-      const result = calculateSavings({
-        haiku: { input: Math.floor(haiku * 0.7), output: Math.floor(haiku * 0.3) },
-        sonnet: { input: Math.floor(sonnet * 0.7), output: Math.floor(sonnet * 0.3) },
-        opus: { input: Math.floor(opus * 0.7), output: Math.floor(opus * 0.3) }
-      });
-
-      output(result, raw);
-      break;
-    }
-
-    default:
-      error('Usage: savings report [--json] | calculate --haiku N --sonnet N --opus N');
-  }
 }
 
 
@@ -14625,11 +14466,6 @@ async function main() {
       break;
     }
 
-    case 'token-usage': {
-      cmdTokenUsage(cwd, args.slice(1), raw);
-      break;
-    }
-
     case 'alerts': {
       cmdAlerts(cwd, args.slice(1), raw);
       break;
@@ -14733,18 +14569,8 @@ async function main() {
       break;
     }
 
-    case 'dashboard': {
-      await cmdDashboard(args.slice(1));
-      break;
-    }
-
     case 'health': {
       await cmdHealth(args.slice(1));
-      break;
-    }
-
-    case 'savings': {
-      cmdSavings(cwd, args.slice(1), raw);
       break;
     }
 

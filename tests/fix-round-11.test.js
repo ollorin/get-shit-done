@@ -10,7 +10,6 @@ const box = require('../get-shit-done/bin/roadmap-box.js');
 const dispatch = require('../get-shit-done/bin/roadmap-dispatch.js');
 const budget = require('../get-shit-done/bin/phase-budget.js');
 const formCheck = require('../get-shit-done/bin/form-check.js');
-const ledger = require('../get-shit-done/bin/token-usage-ledger.js');
 const analytics = require('../get-shit-done/bin/analytics.js');
 
 const root = path.join(__dirname, '..');
@@ -125,17 +124,6 @@ describe('R5-6 / R5-7 / R5-8 / R5-12: dead profile and score leftovers are gone'
     assert.doesNotMatch(doc('get-shit-done/workflows/complete-milestone.md'), /verification scores/);
     assert.doesNotMatch(doc('get-shit-done/references/executor-detail.md'), /haiku\|sonnet\|opus|opus_count/);
     assert.match(doc('get-shit-done/references/models.md'), /`utility_model` from its own \(default `haiku`\)/);
-  });
-});
-
-describe('R5-11: the savings baseline is a tier, not a profile', () => {
-  test('default opus; report has baseline_tier and no baseline_profile; a legacy profile name falls back to opus', () => {
-    const rec = [{ phase: '1', plan: '01', task_index: 1, model: 'sonnet', tokens: { input: 1000, output: 500 }, source: 'estimated' }];
-    const r = ledger.computeSavingsFromUsage(rec, [], 'sonnet');
-    assert.deepStrictEqual([r.baseline_tier, r.baseline_profile], ['sonnet', undefined]);
-    assert.strictEqual(ledger.computeSavingsFromUsage(rec, [], 'quality').baseline_tier, 'opus');
-    const cfg = tools.loadConfig(project());
-    assert.deepStrictEqual([cfg.savings_baseline_tier, cfg.savings_baseline_profile], ['opus', undefined]);
   });
 });
 
