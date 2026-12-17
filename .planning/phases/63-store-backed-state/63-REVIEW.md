@@ -1,0 +1,59 @@
+---
+phase: 63-store-backed-state
+review: final
+format: v2
+status: passed
+passes: 1
+open_critical_high: 0
+verified: 2026-12-17T00:00:00Z
+---
+
+# Phase 63 final review (pass 1)
+
+Diff `d7471939..HEAD -- . ':!.planning'` (HEAD 945e5373), compared with `main:get-shit-done/bin/gsd-tools.js`. Full `npm test` on this tree: 3425/3425 pass (coordinator log `.tmp/p63-full.log`, not re-run). I ran one probe, `captures/63-review-probe.txt`, in a temp git repo.
+
+**Verdict:** gaps_found. The `state *` commands keep main's arguments and JSON keys. Writes and the STATE.md re-render share one immediate transaction (`withStateWrite`, gsd-tools.js:1784). A refusal or a no-op renders nothing. Unknown phases and plans exit 1. Migration refusals happen before `openStore` (gsd-tools.js:2988-2995), so a refused migration writes nothing. The store opens with WAL and busy_timeout, in the git common dir. The real-process concurrency tests are present (state-cli.test.js:92, store.test.js:132). What fails is migration as a storage path. A store rebuilt from committed views imports nothing and still reports success. Re-running migrate demotes the active milestone. STATE.md writers outside `state *` are silently overwritten by the next render. Storage is a risk domain (PRODUCT-BRIEF "Risk Domains": recoverable, idempotent, lossless), so these three are HIGH.
+
+## Findings
+
+| id | sev | state | owner | what | fix |
+|---|---|---|---|---|---|
+| 63-R01 | HIGH | fixed b4433627 | | gsd-tools.js:2977, 2984-2990: migrate skips any file whose first line is the view marker. After `state render`, a fresh clone, a new machine or a lost store (the db lives in `.git`, not in git) cannot be rebuilt from the committed views. Migrate imports 0 rows and still answers `migrated: true`, exit 0, and every later state command exits 1 "run state migrate" (probe: counts all 0, then `state get` rc=1). This contradicts MILE-44 / PRD A-04 recovery, and success is reported on an empty import (failure class viii). state-migrate.test.js:148 pins the wrong behaviour. scriptable: no | Drop `isView`/`skipped`: strip a leading marker line and import the text as usual. Render reproduces the source byte for byte below the marker (63-01-casino-mall-capture.txt: 0 diff lines), so re-importing a view is idempotent. Rewrite test :148 as: render, delete the store, migrate, `state get` equals the pre-delete output. |
+| 63-R02 | HIGH | fixed b4433627 | | gsd-tools.js:3024: `UPDATE milestones SET status='draft' WHERE status='active'` runs even when no ROADMAP was imported (ROADMAP.md is a view or absent). A second migrate after a render turns the active milestone into `draft` and nothing restores it (probe: `v1.0 X\|active`, then `v1.0 X\|draft`). Criterion 1 "idempotently" is false. state-migrate.test.js:94 re-migrates only raw files, so it cannot see this. scriptable: no | Move the demotion and the milestone/phase/plan upserts inside `if (roadmap)`. Add a test: migrate, render, migrate, milestone status unchanged. |
+| 63-R03 | HIGH | ruled D-01 | 64 | Markdown writers of the generated views are not ported. `cmdPhaseRemove` (gsd-tools.js:9196), `cmdPhaseComplete` (:9828) and `cmdMilestoneComplete` (:10300) patch STATE.md. The next `state *` write re-renders STATE.md from the store (`renderViews` :3094-3097) and silently discards their edits. Likewise, `state render` rebuilds ROADMAP.md from the template stored at migrate (:3099-3107) and reverts every roadmap/phase checkbox or progress edit made since. This can happen in any migrated project. Coordinator item (a). scriptable: yes (grep for `atomicWriteFileSync(statePath` and ROADMAP writers outside the store module) | Needs a D-NN ruling. Recommendation: accept with owner Phase 64, whose criterion 1 already ports `phase add\|insert\|remove\|complete` and `roadmap *`. Add `milestone complete` and the id 63-R03 to that criterion line. The condition is that no install of this branch happens before Phase 64 lands. No interim guard: it would be deleted in 64. |
+| 63-R04 | MEDIUM | fixed b4433627 | 64 | gsd-tools.js:1972-1979, 2011: `advance-plan` on a STATE.md with a Phase field but no `Plan` field, and with plan counts on disk, returns `unparseable_position`. Main inserted `Plan: N of M` (main gsd-tools.js `cmdStateAdvancePlan`, the `stub` branch). The field set is frozen at migrate, so the position never recovers. This is the PRD's "unparseable state, position goes stale" incident again. It is a planned deviation (63-02-PLAN Task 2) but no ruling records it. Coordinator item (c). scriptable: no | When `planValue === null && disk`, insert `Plan: {{field:Plan}}` after the template line holding `{{field:Phase}}` (or `{{field:Current Phase}}`) and a `field:Plan` kv row in the same tx, then continue as unstarted. One test. |
+| 63-R05 | MEDIUM | open | 64 | No workflow runs `state migrate`. executor-detail.md:795-828, executor-task.md:92 and discuss-phase.md:583 call state writes, which exit 1 "run gsd-tools state migrate" on every existing project and on a project new-project just created. Clear and non-destructive, but every executor's state step fails after install. Coordinator item (e). scriptable: yes | In Phase 64 (MILE-44 primary): new-project and the execute-phase init run `state migrate` when the store has no `view:STATE.md`. Put 63-R05 on a Phase 64 criterion line. |
+| 63-R06 | MEDIUM | fixed b4433627 | 64 | The 11 `state *` writes record no `run_events` row (no INSERT INTO run_events in gsd-tools.js). PRD :112 / MILE-42 ("a state change and its run event are one transaction") has no owner: Phase 64 criterion 1 lists other commands, not `state *`. scriptable: yes | In `withStateWrite` (gsd-tools.js:1789), when rows changed, insert `run_events(event_type='state_write', data={command})` in the same tx (2 lines plus 1 test), or add `state *` and 63-R06 to Phase 64 criterion 1. |
+| 63-R07 | MEDIUM | fixed b4433627 | 64 | state-store.js:84-88, 137-143: `STATUS` and `assertStatus` are exported but nothing in the product calls them. The only callers are in store.test.js:99-109. This breaks the hard constraint "a store helper exists only when two or more commands call it". scriptable: yes (an export with no non-test caller) | Delete both and test :99-109; the schema CHECK lists remain the guard. Re-add only when Phase 64's status writers call them. Lean: about -20 lines. |
+| 63-R08 | LOW | fixed b4433627 | 64 | get-shit-done/bin/gsd-tools.js lost its executable bit in 195de44c (100755 to 100644). Callers use `node …/gsd-tools.js`, so nothing visible breaks today, but a direct `./gsd-tools.js` or an installer mode check differs from main. Coordinator item (b). scriptable: yes | `git update-index --chmod=+x get-shit-done/bin/gsd-tools.js`. |
+| 63-R09 | LOW | fixed b4433627 | 64 | `loadStore()` runs outside a try at gsd-tools.js:1765, 1866, 2970 and 3119. A failed `require('better-sqlite3')` prints a stack instead of the JSON error (still exit 1). `storedStateText`, `cmdStateMigrate` and `cmdStateRender` each duplicate the open/try/close and the error object that `withStore` already provides, and `loadStore` is a one-line wrapper. Coordinator item (d). scriptable: no | Put `require('./state-store.js')` inside `withStore`'s try, route render and migrate's write step through `withStore`, and delete `loadStore`. Lean: about -20 lines. |
+| 63-R10 | LOW | fixed b4433627 | 64 | gsd-tools.js:3063-3076: when `resolve-blocker` empties a Blockers section whose template has no "None" line (the section held only items at migrate), the section renders empty. Main wrote `None` (main `cmdStateResolveBlocker`). scriptable: no | In `renderStateText`, emit `None` for an empty decisions or blockers list whose section has no none-line. |
+
+Open CRITICAL/HIGH: 3 (63-R01, 63-R02, 63-R03); 63-R03 ruled D-01 (accepted, owner Phase 64, on condition of no install or merge before Phase 64 lands). 63-R01 and 63-R02 are cheap fixes for the rule-12 fix dispatch. 63-R03 needs the ruling. The `64` owner on MEDIUM/LOW rows counts only once the coordinator adds each id to a Phase 64 success-criterion line; until then they need an A-NN.
+
+## Coordinator items
+
+- (a) is 63-R03: HIGH. Ruling recommended: defer to Phase 64 on the stated condition.
+- (b) is 63-R08 and (c) is 63-R04.
+- (d) is 63-R09: LOW, because the exit code is already non-zero.
+- (e) is 63-R05: MEDIUM, owner Phase 64.
+- (f) is not a finding. `state-store.js` sits in `get-shit-done/bin`, which the installer copies whole. The installed tree already ships `better-sqlite3` (`~/.claude/get-shit-done/node_modules/better-sqlite3` exists), and the verifier ran the copied tree against it. A real `node bin/install.js` into a temp config dir remains unverified; that probe would settle it.
+
+## Rule-11 answers per changed path (short)
+
+- **(v)/(xiii) rules and over-build:** 63-R07 and 63-R09 cover them. One deviation from the ROADMAP hard constraint text is moving the store out of `lib/store/`. It moved into the single file `get-shit-done/bin/state-store.js`, which means fewer files and an installable location, so I accept it. The constraint line in ROADMAP still names `lib/store/` and should be reworded before Phase 64 plans read it (record form, not a finding). 63-03 has a SUMMARY but no PLAN file (record form).
+- **(vi) privileges:** none, because this is a local CLI with no request principal. Store access is filesystem access to `.git` (state-store.js:94-104).
+- **(vii) ignored results and dependency faults:** `fieldWrite` returning false inside `setStatusAndDate` (gsd-tools.js:1999-2002) is ignored, as on main, where `\|\| content` ignored it. A failed view write throws inside the tx and rolls the row change back (gsd-tools.js:1785-1790), which is correct.
+- **(viii) failure class:** 63-R01 reports an empty import as success. A store open fault is a JSON error with exit 1 (gsd-tools.js:1769-1771), not a "not migrated" answer.
+- **(ix) guard coverage:** statuses written by migrate come from `phaseStatusOnDisk` (gsd-tools.js:2934-2944) and are all in the CHECK list. A decision kind outside the allow-list is refused (:2994-2995).
+- **(x)/(xi) tests:**
+  - These are real CLI subprocesses on temp git repos (state-cli.test.js, state-migrate.test.js), with byte-level render checks (state-migrate.test.js:177).
+  - Main's removed STATE.md tests are re-expressed against the store: placeholder zero duration at :256, non-percentage Progress at :263, disk-truth close at :199, unplanned phases at :288. None are skipped.
+  - Gaps: no test re-migrates after a render (63-R02) or rebuilds from views (63-R01), and test :148 pins the R01 defect.
+- **(xii) sibling sweep:** I ran `grep -n "atomicWriteFileSync(statePath" get-shit-done/bin/gsd-tools.js`. It finds 9196, 9828 and 10300, which are all in 63-R03. ROADMAP writers are the Phase 64 `roadmap *`/`phase *` family.
+
+Proposed gates (scriptable: yes): 63-R03 (a view file written outside the store module), 63-R05 (a workflow calls a state write with no migrate step), 63-R06, 63-R07 (an export with no non-test caller) and 63-R08 (the mode of the bin entry point).
+
+## Re-check
+
+Fix commit b4433627, re-checked on the diff and by probe `captures/63-recheck-probe.txt` (render, re-migrate: milestone stays `active`; delete store, migrate views: counts restored, `state get` rc=0, STATE.md byte-identical after render). `node --test tests/store/*.test.js`: 41 pass, 0 fail. Fixed: R01 (`unview`, gsd-tools.js:2986), R02 (demotion inside `if (roadmap)`), R04 (`addPlanField`, :1975), R06 (`state_write` insert in `withStateWrite`, :1790), R07 (helpers deleted), R08 (mode 100755), R09 (`loadStore` deleted, require inside `withStore` try), R10 (`None` render, :3076). No new helper with a single caller beyond `addPlanField` (one caller, accepted: required by R04). R03 ruled D-01 (owner 64); R05 open, owner 64 (workflow wiring). Open CRITICAL/HIGH: 0.

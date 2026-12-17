@@ -95,7 +95,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 **Rescoped 2026-12-17 (owner):** the free-model run was stopped after Phase 62 and two plans of 63. Remaining work is 3 phases. Process is light: one planner pass, one executor per plan, one verifier per phase; no risk-domain paperwork.
 
 **Hard constraints for every plan:**
-- `lib/store/` holds `index.js` and `schema.sql` only; a store helper exists only when two or more commands call it.
+- The store is the single file `get-shit-done/bin/state-store.js`; a store helper exists only when two or more commands call it.
 - The command surface stays `gsd-tools`; no second CLI, no DAO layer, no classes, no error hierarchies.
 - A ported command keeps its CLI arguments and its JSON output shape (workflows parse it); its markdown-patching code is deleted in the same commit.
 - Tests of removed markdown behaviour are deleted or rewritten against the store, never skipped; every plan ends with the full `npm test` green.
@@ -119,7 +119,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 **Depends on:** Phase 63
 **Requirements:** MILE-42, MILE-48
 **Success Criteria** (what must be TRUE):
-1. Each listed command keeps its CLI contract and writes through the store; the state change and its run event are one transaction; ids (D-, A-, findings) are allocated by the store.
+1. Each listed command, and `milestone complete`, keeps its CLI contract and writes through the store; the state change and its run event are one transaction; ids (D-, A-, findings) are allocated by the store. No command writes STATE.md or ROADMAP.md outside the store render (63-R03, D-01); new-project and the execute-phase init run `state migrate` when the store has no `view:STATE.md`, so workflow state writes do not exit 1 (63-R05).
 2. A committed review table lists every state command with its verdict (ported / deleted) and reason.
 3. A grep test over `agents/`, `commands/`, `get-shit-done/workflows/` fails on any instruction to hand-edit a state file; current prose passes it.
 4. `decisions amend` works for A- and D- rows; roadmap-dispatch no longer folds synonyms into "completed".

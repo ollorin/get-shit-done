@@ -8,13 +8,13 @@ open_critical_high: 0
 
 # Phase 63: Store-backed state with migrate and render — Verification
 
-**Verdict:** passed. All 5 criteria hold on the final tree (22349ff6). `npm test` ran once: 3425 pass, 0 fail, 0 skipped (exit 0).
+**Verdict:** passed after the rule-12 re-check of b4433627 (63-REVIEW.md: 63-R01, R02 fixed; 63-R03 ruled D-01, owner Phase 64; open_critical_high 0). Earlier verdict text follows: All 5 criteria hold on the final tree (22349ff6). `npm test` ran once: 3425 pass, 0 fail, 0 skipped (exit 0).
 
 ## Criteria
 
 | # | Criterion | Status | Evidence |
 |---|---|---|---|
-| 1 | migrate imports, is idempotent, refuses bad input and writes nothing | VERIFIED | `cmdStateMigrate` (gsd-tools.js:2969): every parse and refusal happens before `openStore`; all writes run in one `tx` and use upserts. Tests: state-migrate.test.js:94 (second run leaves tables identical), :119 (bad DECISIONS.jsonl), :137 (conflict markers), :159 (no git repo). |
+| 1 | migrate imports, is idempotent, refuses bad input and writes nothing | VERIFIED (re-check b4433627) | `cmdStateMigrate` (gsd-tools.js:2969): every parse and refusal happens before `openStore`; all writes run in one `tx` and use upserts. Fixed in b4433627: `unview` strips the marker so views re-import (gsd-tools.js:2986); demotion is inside `if (roadmap)`. Probe `captures/63-recheck-probe.txt`: re-migrate keeps the milestone `active`; delete store, migrate rebuilds counts, `state get` rc=0, STATE.md byte-identical; `node --test tests/store/*.test.js` 41 pass. Tests: state-migrate.test.js:94 (second run leaves tables identical), :119 (bad DECISIONS.jsonl), :137 (conflict markers), :159 (no git repo). |
 | 2 | render writes views with the marker as first line; writes re-render | VERIFIED | `renderViews` / `stateFileText` put `STATE_VIEW_MARKER` first. `withStateWrite` (gsd-tools.js:1784) renders STATE.md inside the write transaction when rows changed. Tests: state-cli.test.js:81, state-migrate.test.js:177. |
 | 3 | 11 state commands keep main's args and JSON; unknown phase or plan exits non-zero | VERIFIED | Compared with `git show main:get-shit-done/bin/gsd-tools.js`. Output keys are unchanged. advance-plan keeps the phase-closing rule: it closes only when the disk SUMMARY count reaches the plan count (`advanceCounter` and `advancePosition`), and `unverified_last_plan` and `unparseable_position` work as before. Unknown phase or plan → exit 1 (state-cli.test.js:154, :236, :246). `openStore` is inside try in `withStore`, `storedStateText`, migrate and render. |
 | 4 | free-run ports reworked, dead helpers deleted, tests green | VERIFIED | `stateSetField`, `stateWindow`, `stateExtractField`, `parsePlanProgressLine`, `replacePlanProgressLine` and `stateDiskPlanCounts` are gone. Only `stateReplaceField`/`Tolerant` remain, and only `phase complete` (Phase 64) calls them. Roadmap and phase code differs from main only by `—` and `█`/`░` changing to literal characters (same behaviour). The store is one file, `get-shit-done/bin/state-store.js`; `lib/` is gone. `git grep` finds no new skip or only. |
