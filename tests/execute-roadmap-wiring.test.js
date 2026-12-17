@@ -218,6 +218,15 @@ describe('F65-04 parallel phase coordinators', () => {
     assert.match(ROADMAP, /`git merge --abort`[^\n]*`git merge <run branch>` inside that lane[^\n]*merge `wt\/\{N\}` again with `--no-ff`/);
     assert.match(ROADMAP, /refused `worktree add --phase \{N\}`[^\n]*`--exclude`/);
   });
+  test('F-66-4 the dirty store views and dump are committed before a lane merge and before the milestone checks', () => {
+    const commit = 'gsd-tools commit "chore(gsd): state" --files .planning/STATE.md';
+    assert.match(ROADMAP, /first commit the store views and dump[^\n]*then merge `wt\/\{N\}`/);
+    assert.match(ROADMAP, /first commit the store views and dump \(`gsd-tools commit[^\n]*`git-status-clean`/);
+    assert.equal(ROADMAP.split(commit).length - 1, 2);
+  });
+  test('F-66-5 state render is scoped to lanes of one clone', () => {
+    assert.match(ROADMAP, /correct only between lanes of one clone[^\n]*`state migrate`/);
+  });
   test('the roadmap next command block passes --exclude', () => {
     assert.match(ROADMAP, /NEXT=\$\(node [^\n]*roadmap next [^\n]*--exclude /);
   });
