@@ -2,19 +2,19 @@
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-07-06)
+See: .planning/PROJECT.md (updated 2026-12-17)
 
-**Core value:** Claude learns to make autonomous decisions based on user's reasoning patterns, only stopping for irreversible/external/costly actions
-**Current focus:** Planning next milestone (v1.15.0 — Self-Improving Quality Loop shipped 2026-07-06)
+**Core value:** Claude learns to make autonomous decisions based on the user's reasoning patterns, only stopping for actions that are irreversible, external, or cost money — dramatically reducing interaction overhead while preserving safety
+**Current focus:** v1.16.0 SQLite Project State — Not started (defining requirements)
 
 ## Current Position
 
-Phase: 61 of 61 (Project-Aware Pre-PR Gate) — COMPLETE (3/3 plans)
-Plan: 3 of 3 (61-03 complete — permanent self-hosting regression test + evidence capture + MILE-41 closure)
-Status: v1.15.0 milestone complete and archived (8 phases, 27 plans, 905/905 tests)
-Last activity: 2026-07-06
+Phase: Not started (defining requirements)
+Plan: —
+Status: Defining requirements
+Last activity: 2026-12-17 — Milestone v1.16.0 started
 
-Progress: [████████████] 100%
+Progress: [░░░░░░░░░░░░] 0%
 
 ## Performance Metrics
 
