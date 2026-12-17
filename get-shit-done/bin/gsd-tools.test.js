@@ -12,6 +12,10 @@ const { migrateBeforeWriter, migrateFixture } = require('../../tests/helpers/sto
 
 const TOOLS_PATH = path.join(__dirname, 'gsd-tools.js');
 
+// Cwd for commands that log run events: a temp dir keeps them out of this repo's project store.
+const ISOLATED_CWD = fs.mkdtempSync(path.join(require('os').tmpdir(), 'gsd-test-isolated-cwd-'));
+process.on('exit', () => { try { fs.rmSync(ISOLATED_CWD, { recursive: true, force: true }); } catch (_) { /* best-effort */ } });
+
 // Helper to run gsd-tools command
 // extraEnv is optional and merged over process.env (used by Phase 48-01's
 // mining tests to isolate ~/.claude/projects and ~/.claude/knowledge via a
@@ -8459,7 +8463,7 @@ describe('Phase 49-02: event triggers', () => {
     }
     closeKnowledgeDB(conn.db);
 
-    const result = runGsdTools('knowledge prune --scope global --raw', process.cwd(), { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
+    const result = runGsdTools('knowledge prune --scope global --raw', ISOLATED_CWD, { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
     assert.strictEqual(result.success, true, `knowledge prune failed: ${result.error}`);
 
     const walPath = tmpDbPath + '-wal';
@@ -8550,7 +8554,7 @@ describe('Phase 49-02: knowledge feedback wiring', () => {
     });
     closeKnowledgeDB(conn.db);
 
-    const result = runGsdTools(`query-knowledge "${uniqueMarker}" --raw`, process.cwd(), { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
+    const result = runGsdTools(`query-knowledge "${uniqueMarker}" --raw`, ISOLATED_CWD, { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
     assert.strictEqual(result.success, true, `query-knowledge failed: ${result.error}`);
 
     const parsed = JSON.parse(result.output);
@@ -8581,7 +8585,7 @@ describe('Phase 49-02: knowledge feedback wiring', () => {
 
     const result = runGsdTools(
       `mark-wrong ${id} --severity major --reason "contradicted by execution outcome" --raw`,
-      process.cwd(),
+      ISOLATED_CWD,
       { GSD_KNOWLEDGE_DB_PATH: tmpDbPath }
     );
     assert.strictEqual(result.success, true, `mark-wrong failed: ${result.error}`);
@@ -8918,19 +8922,19 @@ describe('Phase 49-04: CLI deletions', () => {
   });
 
   test('grant is no longer a recognized command', () => {
-    const result = runGsdTools('grant test_action', process.cwd(), { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
+    const result = runGsdTools('grant test_action', ISOLATED_CWD, { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
     assert.strictEqual(result.success, false, 'expected grant to fail now that the command is removed');
     assert.match(result.error, /Unknown command/i);
   });
 
   test('revoke is no longer a recognized command', () => {
-    const result = runGsdTools('revoke some_token', process.cwd(), { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
+    const result = runGsdTools('revoke some_token', ISOLATED_CWD, { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
     assert.strictEqual(result.success, false, 'expected revoke to fail now that the command is removed');
     assert.match(result.error, /Unknown command/i);
   });
 
   test('list-permissions is no longer a recognized command', () => {
-    const result = runGsdTools('list-permissions', process.cwd(), { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
+    const result = runGsdTools('list-permissions', ISOLATED_CWD, { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
     assert.strictEqual(result.success, false, 'expected list-permissions to fail now that the command is removed');
     assert.match(result.error, /Unknown command/i);
   });
@@ -8951,7 +8955,7 @@ describe('Phase 49-04: CLI deletions', () => {
   });
 
   test('sibling knowledge subcommands are unaffected by the deletion', () => {
-    const result = runGsdTools('knowledge stats --raw', process.cwd(), { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
+    const result = runGsdTools('knowledge stats --raw', ISOLATED_CWD, { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
     assert.strictEqual(result.success, true, `knowledge stats failed: ${result.error}`);
     const parsed = JSON.parse(result.output);
     assert.ok(parsed.by_type !== undefined, 'expected valid knowledge stats JSON output');
