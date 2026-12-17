@@ -11,6 +11,9 @@
  * Atomic Commands:
  *   state load                         Load project config + state
  *   state update <field> <value>       Update a STATE.md field
+ *   worktree add --phase N [--plan P] [--lease ID] [--owner-pid PID]   Create or adopt a registered worktree
+ *   worktree remove --phase N [--plan P] | --path D [--force]         Remove a registered worktree and its branch
+ *   worktree reap                      Remove clean merged orphan worktrees, report the rest
  *   state get [section]                Get STATE.md content or section
  *   state patch --field val ...        Batch update STATE.md fields
  *   resolve-model <agent-type>         Get model for agent based on profile
@@ -188,7 +191,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const { VIEW_MARKER } = require('./state-store.js');
 const { EVENT_TYPES, appendEvent, insertEvent, readEvents, getHistory, getCurrentPhase, getExecutionStats } = require('./execution-log.js');
 const { parseRoadmap, buildDAG, getExecutionOrder, detectParallelOpportunities } = require('./roadmap-parser.js');
@@ -215,6 +218,7 @@ const rigour = require('./rigour.js');
 const topModel = require('./top-model.js');
 const phaseBudget = require('./phase-budget.js');
 const dispatchLease = require('./dispatch-lease.js');
+const worktrees = require('./worktrees.js');
 const planOverlap = require('./plan-overlap.js');
 const formCheck = require('./form-check.js');
 const testWorklist = require('./test-worklist.js');
@@ -11847,6 +11851,22 @@ function cmdDispatch(cwd, args, raw) {
   }));
 }
 
+// worktree add|remove|reap: the registry check, the git call and the row write share one immediate transaction.
+function cmdWorktree(cwd, args, raw) {
+  const sub = args[0];
+  const flag = (name) => { const i = args.indexOf(name); return i !== -1 ? args[i + 1] : undefined; };
+  const run = { add: worktrees.add, remove: worktrees.remove, reap: worktrees.reap }[sub];
+  if (!run) error('Unknown worktree subcommand. Available: add, remove, reap');
+  const git = (a, dir) => { const r = spawnSync('git', a, { cwd: dir || cwd, encoding: 'utf8', timeout: 30000 }); return { status: r.status ?? 1, stdout: r.stdout || '', stderr: r.stderr || '' }; };
+  const opts = { phase: flag('--phase'), plan: flag('--plan'), lease: flag('--lease'), ownerPid: flag('--owner-pid') ? Number(flag('--owner-pid')) : undefined, path: flag('--path'), force: args.includes('--force') };
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    const r = run({ db, cwd, git }, opts);
+    if (r.error) return { errorText: r.error };
+    (r.events || []).forEach((e) => insertEvent(db, e));
+    return { out: r.out };
+  }));
+}
+
 function phaseBudgetStatus(cwd, phase, events) {
   const level = rigour.resolveRigour(cwd, phase, getMilestoneInfo(cwd).version).rigour;
   const cls = phaseBudget.budgetClass({ rigour: level, riskAddons: riskAddons(cwd, phase, level) });
@@ -14179,6 +14199,11 @@ async function main() {
 
     case 'dispatch': {
       cmdDispatch(cwd, args.slice(1), raw);
+      break;
+    }
+
+    case 'worktree': {
+      cmdWorktree(cwd, args.slice(1), raw);
       break;
     }
 

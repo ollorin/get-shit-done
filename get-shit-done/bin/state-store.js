@@ -78,6 +78,19 @@ CREATE TABLE kv (
       list TEXT NOT NULL CHECK (list IN ('decisions','blockers','metrics')),
       text TEXT NOT NULL
     );
+  `,
+  `
+    CREATE TABLE worktrees (
+      path TEXT PRIMARY KEY,
+      branch TEXT NOT NULL UNIQUE,
+      base TEXT NOT NULL,
+      phase_id TEXT NOT NULL,
+      plan_id TEXT,
+      owner_pid INTEGER,
+      owner_start TEXT,
+      lease_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `
 ]
 

@@ -123,7 +123,7 @@ test('an unparseable DECISIONS.jsonl line refuses with the file named and writes
   assert.equal(refused.status, 1)
   assert.match(refused.json.error, /^\.planning\/DECISIONS\.jsonl: /)
   const db = store.openStore(dir)
-  assert.equal(db.pragma('user_version', { simple: true }), 2)
+  assert.equal(db.pragma('user_version', { simple: true }), 3)
   for (const t of ['milestones', 'phases', 'plans', 'decisions', 'kv', 'state_items']) {
     assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n, 0, `${t} must stay empty`)
   }
