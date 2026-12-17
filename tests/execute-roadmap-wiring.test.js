@@ -214,7 +214,7 @@ describe('F65-04 parallel phase coordinators', () => {
     assert.match(PHASE, /`wt\/\{N\}` lane worktree[^\n]*skip this step/);
   });
   test('lane merge recovery: views are committed, a conflict is resolved in the lane, a refused add waits', () => {
-    assert.match(ROADMAP, /`gsd-tools state render`[^\n]*`git add` the rendered views and `git commit --no-edit`/);
+    assert.match(ROADMAP, /`gsd-tools state render`[^\n]*`gsd-tools state snapshot`[^\n]*`git add` the regenerated files and `git commit --no-edit`/);
     assert.match(ROADMAP, /`git merge --abort`[^\n]*`git merge <run branch>` inside that lane[^\n]*merge `wt\/\{N\}` again with `--no-ff`/);
     assert.match(ROADMAP, /refused `worktree add --phase \{N\}`[^\n]*`--exclude`/);
   });
