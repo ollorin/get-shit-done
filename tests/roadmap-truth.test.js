@@ -80,7 +80,9 @@ describe('U4 phase checkpoint', () => {
     writeEvidence(dir, 1);
     const r = gsd(dir, ['phase', 'checkpoint', '1', '--step', 'verify', '--status', 'passed', '--files', 'a.js,b.js']);
     assert.strictEqual(r.rc, 0);
-    const cp = JSON.parse(fs.readFileSync(path.join(dir, '.planning', 'phases', '01-p1', 'CHECKPOINT.json'), 'utf-8'));
+    const cp = JSON.parse(r.out);
+    assert.strictEqual(cp.written, true);
+    delete cp.written;
     assert.deepStrictEqual(Object.keys(cp), ['phase', 'phase_name', 'last_step', 'step_status', 'timestamp', 'files_touched', 'key_context', 'resume_from']);
     assert.strictEqual(cp.phase, 1);
     assert.strictEqual(cp.last_step, 'verify');
@@ -96,7 +98,7 @@ describe('U4 phase checkpoint', () => {
   test('N1: phase complete succeeds after an execute-phase-only run, and still refuses without passed', () => {
     const dir = project(ROAD);
     writeEvidence(dir, 1);
-    assert.notStrictEqual(gsd(dir, ['phase', 'complete', '1']).rc, 0, 'no CHECKPOINT.json yet');
+    assert.notStrictEqual(gsd(dir, ['phase', 'complete', '1']).rc, 0, 'no checkpoint row yet');
     gsd(dir, ['phase', 'checkpoint', '1', '--step', 'verify', '--status', 'passed']);
     assert.strictEqual(gsd(dir, ['phase', 'complete', '1']).rc, 0);
     writeEvidence(dir, 3, { verification: 'gaps_found' });

@@ -19,29 +19,23 @@ Both are handled by the same underlying data: a per-task checkpoint that survive
 
 ## Artifact Schemas
 
-All three artifacts live in `.planning/phases/{phase_dir}/` and are written with the Write tool directly (plain JSON file writes — the same convention CHECKPOINT.json uses, see `checkpoints.md`). None of them are committed per-write except where noted.
+All three artifacts live in `.planning/phases/{phase_dir}/` and are written through gsd-tools (`plan checkpoint`, `phase checkpoint`, store rows; see `checkpoints.md`) and read back with the same commands. None of them are committed per-write except where noted.
 
-### TASK-CHECKPOINT.json
+### Task checkpoint (`gsd-tools plan checkpoint {plan_id}`)
 
-Written after **every** task commit, by the executor itself (`<task_commit_protocol>` step 6 in `references/executor-detail.md`). Overwrite-latest — only the most recent state matters. NOT committed per-task (too noisy); it rides along in the plan's final SUMMARY.md commit, or is committed immediately if a handoff/pause fires.
+Written after **every** task commit, by the executor itself (`<task_commit_protocol>` step 6 in `references/executor-detail.md`). Overwrite-latest — only the most recent state matters. A store row: nothing to commit.
 
 ```json
 {
-  "phase": 61,
   "plan": "61-02",
-  "last_completed_task": { "index": 3, "name": "Add refresh token rotation" },
+  "last_completed_task": 3,
   "task_commit_hash": "a1b2c3d",
-  "completed_tasks": [
-    { "index": 1, "name": "Add refresh endpoint", "commit": "9f8e7d6" },
-    { "index": 2, "name": "Add sliding expiry", "commit": "b2c3d4e" },
-    { "index": 3, "name": "Add refresh token rotation", "commit": "a1b2c3d" }
-  ],
   "next_task_index": 4,
   "timestamp": "2026-07-13T02:00:00Z"
 }
 ```
 
-Purpose: a continuation agent respawned after this executor dies (with no clean handoff — see PAUSED.json below) reads this file to know exactly which task to resume from, without re-deriving state from `git log`.
+Purpose: a continuation agent respawned after this executor dies (with no clean handoff — see PAUSED.json below) reads this row (`gsd-tools plan checkpoint {plan_id}`) to know exactly which task to resume from, without re-deriving state from `git log`.
 
 ### PAUSED.json
 
@@ -74,7 +68,7 @@ Three entry points, all documented inline in `execute-phase.md` with pointers ba
 
 ### 1. Pre-spawn handoff check
 
-Before spawning an executor for any plan, the coordinator checks for an orphaned TASK-CHECKPOINT.json with no matching SUMMARY.md (a death) from a prior interrupted run of that same plan. If found:
+Before spawning an executor for any plan, the coordinator checks for an orphaned task checkpoint row (`plan checkpoint {plan_id}`) with no matching SUMMARY.md (a death) from a prior interrupted run of that same plan. If found:
 
 1. Verify the claimed commits actually exist (`git log --oneline --all | grep`) — never trust unverifiable state.
 2. Spawn the executor with a `<prior_executor_handoff>` block PREPENDED to the normal spawn prompt.

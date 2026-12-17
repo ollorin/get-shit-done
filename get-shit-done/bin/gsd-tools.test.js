@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { execSync, execFileSync } = require('child_process');
 
-const { migrateBeforeWriter } = require('../../tests/helpers/store-fixture.js');
+const { migrateBeforeWriter, migrateFixture } = require('../../tests/helpers/store-fixture.js');
 
 const TOOLS_PATH = path.join(__dirname, 'gsd-tools.js');
 
@@ -9185,41 +9185,24 @@ describe('Phase 51-02: parseResetTime', () => {
   });
 });
 
-describe('Phase 51-02: checkStaleness', () => {
-  let tmpDir;
-
-  beforeEach(() => {
-    tmpDir = createTempProject();
-  });
-
-  afterEach(() => {
-    cleanup(tmpDir);
-  });
-
-  test('a freshly-written file with threshold 30min -> stale false', () => {
-    const filePath = path.join(tmpDir, 'fresh.txt');
-    fs.writeFileSync(filePath, 'fresh');
-    const result = resilience.checkStaleness(filePath, 30);
+describe('Phase 51-02: stalenessFrom', () => {
+  test('a time just written with threshold 30min -> stale false', () => {
+    const result = resilience.stalenessFrom(Date.now(), 30);
     assert.strictEqual(result.file_exists, true);
     assert.strictEqual(result.stale, false);
     assert.strictEqual(result.threshold_minutes, 30);
     assert.ok(result.mtime);
   });
 
-  test('a file with mtime manually set >30min in the past -> stale true', () => {
-    const filePath = path.join(tmpDir, 'old.txt');
-    fs.writeFileSync(filePath, 'old');
-    const oldTime = new Date(Date.now() - 45 * 60 * 1000); // 45 minutes ago
-    fs.utimesSync(filePath, oldTime, oldTime);
-    const result = resilience.checkStaleness(filePath, 30);
+  test('a time 45 minutes ago with threshold 30 -> stale true', () => {
+    const result = resilience.stalenessFrom(Date.now() - 45 * 60 * 1000, 30);
     assert.strictEqual(result.file_exists, true);
     assert.strictEqual(result.stale, true);
     assert.ok(result.age_minutes > 30);
   });
 
-  test('a nonexistent file path -> file_exists false, stale null, no throw', () => {
-    assert.doesNotThrow(() => resilience.checkStaleness(path.join(tmpDir, 'does-not-exist.txt'), 30));
-    const result = resilience.checkStaleness(path.join(tmpDir, 'does-not-exist.txt'), 30);
+  test('never written (null) -> file_exists false, stale null', () => {
+    const result = resilience.stalenessFrom(null, 30);
     assert.strictEqual(result.file_exists, false);
     assert.strictEqual(result.stale, null);
     assert.strictEqual(result.age_minutes, null);
@@ -9256,10 +9239,7 @@ describe('Phase 51-02: parseCheckpointForResume', () => {
   }
 
   test('real-shaped fixture -> found true, all fields extracted correctly', () => {
-    const checkpointPath = path.join(tmpDir, 'CHECKPOINT.json');
-    fs.writeFileSync(checkpointPath, JSON.stringify(realShapedFixture(), null, 2));
-
-    const result = resilience.parseCheckpointForResume(checkpointPath);
+    const result = resilience.parseCheckpointForResume(realShapedFixture());
     assert.strictEqual(result.found, true);
     assert.strictEqual(result.resume_from, 'done');
     assert.strictEqual(result.last_step, 'verify');
@@ -9269,34 +9249,18 @@ describe('Phase 51-02: parseCheckpointForResume', () => {
     assert.strictEqual(result.key_context, 'PHASE 50 COMPLETE. All checks passed.');
   });
 
-  test('older-shape CHECKPOINT.json missing plans_complete/plans_remaining -> found true, those fields null, no throw', () => {
-    const checkpointPath = path.join(tmpDir, 'CHECKPOINT.json');
-    const olderShape = realShapedFixture();
-    delete olderShape.plans_complete;
-    delete olderShape.plans_remaining;
-    fs.writeFileSync(checkpointPath, JSON.stringify(olderShape, null, 2));
-
-    assert.doesNotThrow(() => resilience.parseCheckpointForResume(checkpointPath));
-    const result = resilience.parseCheckpointForResume(checkpointPath);
+  test('older-shape checkpoint missing plans_complete/plans_remaining -> found true, those fields null, no throw', () => {
+    const { plans_complete: _c, plans_remaining: _r, ...olderShape } = realShapedFixture();
+    const result = resilience.parseCheckpointForResume(olderShape);
     assert.strictEqual(result.found, true);
     assert.strictEqual(result.plans_complete, null);
     assert.strictEqual(result.plans_remaining, null);
   });
 
-  test('a missing file path -> found false, resume_from null', () => {
-    const result = resilience.parseCheckpointForResume(path.join(tmpDir, 'nope', 'CHECKPOINT.json'));
+  test('no row -> found false, resume_from null', () => {
+    const result = resilience.parseCheckpointForResume(null);
     assert.strictEqual(result.found, false);
     assert.strictEqual(result.resume_from, null);
-  });
-
-  test('a malformed-JSON file -> found false, error message present, no throw', () => {
-    const checkpointPath = path.join(tmpDir, 'CHECKPOINT.json');
-    fs.writeFileSync(checkpointPath, '{ not valid json ][');
-
-    assert.doesNotThrow(() => resilience.parseCheckpointForResume(checkpointPath));
-    const result = resilience.parseCheckpointForResume(checkpointPath);
-    assert.strictEqual(result.found, false);
-    assert.ok(result.error, 'expected an error message on parse failure');
   });
 });
 
@@ -9361,7 +9325,7 @@ describe('Phase 51-02: resilience CLI subcommands', () => {
     assert.ok(parsed.reset_time_iso, 'expected a non-null reset_time_iso');
   });
 
-  test('resilience resume-brief <phase> against a temp project with a real CHECKPOINT.json fixture returns found:true', () => {
+  test('resilience resume-brief <phase> against a temp project with a checkpoint row returns found:true', () => {
     const phaseDir = path.join(tmpDir, '.planning', 'phases', '05-test-phase');
     fs.mkdirSync(phaseDir, { recursive: true });
     fs.writeFileSync(path.join(phaseDir, 'CHECKPOINT.json'), JSON.stringify({
@@ -9374,6 +9338,7 @@ describe('Phase 51-02: resilience CLI subcommands', () => {
       key_context: 'mid-execution death simulated for CLI test',
       resume_from: 'execute',
     }, null, 2));
+    migrateFixture(tmpDir);
 
     const result = runGsdTools('resilience resume-brief 05', tmpDir);
     assert.ok(result.success, `command should succeed: ${result.error}`);

@@ -103,3 +103,78 @@ test('state migrate imports a legacy VERIFICATION status and Self-Check once; a 
   assert.match(errors, /VERIFICATION\.md status is gaps_found/)
   assert.doesNotMatch(errors, /plan outcome not recorded/)
 })
+
+const runAsync = (dir, ...args) => new Promise((resolve) => {
+  const child = require('child_process').spawn(process.execPath, [TOOLS, ...args], { cwd: dir })
+  let stdout = ''
+  child.stdout.on('data', (d) => { stdout += d })
+  child.on('close', (status) => resolve({ status, json: JSON.parse(stdout || 'null') }))
+})
+
+test('plan checkpoint: two concurrent plans keep their own next_task_index; a read-back returns the row, an unknown plan exists:false', async () => {
+  const dir = makeProject('plan-checkpoint')
+  const results = await Promise.all([
+    runAsync(dir, 'plan', 'checkpoint', '07-01', '--task', '2', '--commit', SHA, '--next', '3'),
+    runAsync(dir, 'plan', 'checkpoint', '07-02', '--task', '5', '--commit', SHA, '--next', '6'),
+  ])
+  assert.deepEqual(results.map((r) => r.status), [0, 0])
+  const first = run(dir, 'plan', 'checkpoint', '07-01').json
+  const second = run(dir, 'plan', 'checkpoint', '07-02').json
+  assert.deepEqual([first.next_task_index, first.last_completed_task, first.task_commit_hash], [3, 2, SHA])
+  assert.deepEqual([second.next_task_index, second.last_completed_task], [6, 5])
+  assert.deepEqual(run(dir, 'plan', 'checkpoint', '07-03').json, { plan: '07-03', exists: false })
+  assert.equal(getHistory(dir).filter((e) => e.type === 'task_checkpoint').length, 2)
+})
+
+test('phase checkpoint writes the row and one event; an invalid --step writes neither; resume brief and roadmap next read the row', () => {
+  const dir = makeProject('phase-checkpoint')
+  const events = () => getHistory(dir).filter((e) => e.type === 'checkpoint').length
+  assert.equal(run(dir, 'phase', 'checkpoint', '7', '--step', 'bogus', '--status', 'complete').status, 1)
+  assert.equal(events(), 0)
+  const written = run(dir, 'phase', 'checkpoint', '7', '--step', 'execute', '--status', 'complete')
+  assert.equal(written.status, 0)
+  assert.equal(written.json.written, true)
+  assert.equal(written.json.path, undefined)
+  assert.equal(events(), 1)
+  assert.equal(fs.existsSync(path.join(dir, '.planning', 'phases', '07-alpha', 'CHECKPOINT.json')), false)
+  const brief = run(dir, 'resilience', 'resume-brief', '7').json
+  assert.deepEqual([brief.checkpoint.found, brief.checkpoint.last_step, brief.resume_from], [true, 'execute', 'verify'])
+})
+
+test('check-staleness answers from the checkpoint row when no file exists; no row is file_exists false', () => {
+  const dir = makeProject('staleness')
+  const file = '.planning/phases/07-alpha/TASK-CHECKPOINT-07-01.json'
+  assert.deepEqual([run(dir, 'resilience', 'check-staleness', file).json.file_exists, run(dir, 'resilience', 'check-staleness', file).json.stale], [false, null])
+  run(dir, 'plan', 'checkpoint', '07-01', '--task', '1', '--commit', SHA, '--next', '2')
+  const row = run(dir, 'resilience', 'check-staleness', file).json
+  assert.deepEqual([row.file_exists, row.stale, row.age_minutes < 1], [true, false, true])
+  assert.equal(fs.existsSync(path.join(dir, file)), false)
+})
+
+test('phase complete refuses while the checkpoint row is at execute and with no row, and passes at verify', () => {
+  const dir = makeProject('lifecycle')
+  run(dir, 'plan', 'complete', '07-01', '--self-check', 'passed', '--commit', SHA)
+  run(dir, 'plan', 'complete', '07-02', '--self-check', 'passed', '--commit', SHA)
+  run(dir, 'phase', 'verdict', '7', '--status', 'passed', '--commit', SHA)
+  const refused = (r) => (r.json?.validation_errors ?? []).filter((e) => /checkpoint/.test(e))
+  assert.match(refused(run(dir, 'phase', 'complete', '7'))[0], /checkpoint not recorded/)
+  run(dir, 'phase', 'checkpoint', '7', '--step', 'execute', '--status', 'complete')
+  assert.match(refused(run(dir, 'phase', 'complete', '7'))[0], /last_step is execute/)
+  run(dir, 'phase', 'checkpoint', '7', '--step', 'verify', '--status', 'passed')
+  assert.deepEqual(refused(run(dir, 'phase', 'complete', '7')), [])
+})
+
+test('state migrate imports CHECKPOINT.json and TASK-CHECKPOINT files once; a later checkpoint survives a second migrate', () => {
+  const dir = makeProject('legacy-checkpoint')
+  const pd = path.join(dir, '.planning', 'phases', '07-alpha')
+  fs.writeFileSync(path.join(pd, 'CHECKPOINT.json'), JSON.stringify({ last_step: 'execute', step_status: 'complete', resume_from: 'verify' }))
+  fs.writeFileSync(path.join(pd, 'TASK-CHECKPOINT-07-01.json'), JSON.stringify({ plan: '07-01', next_task_index: 4 }))
+  fs.writeFileSync(path.join(pd, 'TASK-CHECKPOINT.json'), JSON.stringify({ plan: '02', next_task_index: 7 }))
+  migrateFixture(dir)
+  assert.equal(run(dir, 'plan', 'checkpoint', '07-01').json.next_task_index, 4)
+  assert.equal(run(dir, 'plan', 'checkpoint', '07-02').json.next_task_index, 7)
+  assert.equal(run(dir, 'resilience', 'resume-brief', '7').json.resume_from, 'verify')
+  run(dir, 'phase', 'checkpoint', '7', '--step', 'verify', '--status', 'passed')
+  migrateFixture(dir)
+  assert.equal(run(dir, 'resilience', 'resume-brief', '7').json.resume_from, 'done')
+})

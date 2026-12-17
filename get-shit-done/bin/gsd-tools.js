@@ -912,29 +912,29 @@ function parseResetTime(text, referenceDate) {
   return candidate.toISOString();
 }
 
-// Reports whether a file's mtime exceeds thresholdMinutes. Returns a clear
-// stale:null / file_exists:false result (never throws) when the file is
-// missing -- distinct from stale:true/false, so callers can branch on
-// "never wrote a first checkpoint" as its own case.
-function checkStaleness(filePath, thresholdMinutes) {
+// Reports whether a timestamp (ms since epoch, null when never written) is older than thresholdMinutes. A null time is a
+// clear stale:null / file_exists:false result, distinct from stale:true/false ("never wrote a first checkpoint").
+function stalenessFrom(timeMs, thresholdMinutes) {
   const threshold = typeof thresholdMinutes === 'number' && Number.isFinite(thresholdMinutes)
     ? thresholdMinutes
     : 30;
-
-  if (!fs.existsSync(filePath)) {
+  if (timeMs === null || !Number.isFinite(timeMs)) {
     return { stale: null, file_exists: false, mtime: null, age_minutes: null, threshold_minutes: threshold };
   }
+  const ageMinutes = (Date.now() - timeMs) / 60000;
+  return { stale: ageMinutes > threshold, file_exists: true, mtime: new Date(timeMs).toISOString(), age_minutes: ageMinutes, threshold_minutes: threshold };
+}
 
-  const stat = fs.statSync(filePath);
-  const ageMinutes = (Date.now() - stat.mtimeMs) / 60000;
-
-  return {
-    stale: ageMinutes > threshold,
-    file_exists: true,
-    mtime: new Date(stat.mtimeMs).toISOString(),
-    age_minutes: ageMinutes,
-    threshold_minutes: threshold,
-  };
+// Checkpoints are kv rows: `checkpoint:<phaseKey>` (phase) and `task-checkpoint:<planId>` (plan).
+const phaseCheckpointKey = (phase) => `checkpoint:${dispatch.phaseKey(phase)}`;
+const taskCheckpointKey = (planId) => `task-checkpoint:${planId}`;
+// The row key a `.planning/phases/<dir>/<file>` checkpoint path stands for, or null for any other file.
+function checkpointRowKey(relPath) {
+  const m = relPath.match(/\.planning\/phases\/([^/]+)\/(CHECKPOINT\.json|TASK-CHECKPOINT-(.+)\.json)$/);
+  if (!m) return null;
+  if (m[3] === undefined) return phaseCheckpointKey(m[1].split('-')[0]);
+  const id = m[3].match(PLAN_ID_RE);
+  return taskCheckpointKey(id ? planIdOf(id[1], id[2]) : m[3]);
 }
 
 function cmdResilienceCheckStaleness(cwd, filePath, thresholdMinutes, raw) {
@@ -942,15 +942,13 @@ function cmdResilienceCheckStaleness(cwd, filePath, thresholdMinutes, raw) {
     error('resilience check-staleness: <file> required');
   }
   const absPath = path.isAbsolute(filePath) ? filePath : path.join(cwd, filePath);
-  const phaseDir = absPath.replace(/\\/g, '/').match(/\.planning\/phases\/([^/]+)\//);
-  const phaseKey = phaseDir ? dispatch.phaseKey(phaseDir[1].split('-')[0]) : null;
-  const openExecutors = dispatchLease.load(cwd).filter((l) => !l.end && l.role === 'executor' && l.phase === phaseKey).length;
-  const resolvedPath = planOverlap.resolveTaskCheckpoint(absPath, openExecutors);
   const threshold = (thresholdMinutes !== null && thresholdMinutes !== undefined && Number.isFinite(thresholdMinutes))
     ? thresholdMinutes
     : loadConfig(cwd).staleness_threshold_minutes;
-  const result = checkStaleness(resolvedPath, threshold);
-  output(result, raw);
+  const key = checkpointRowKey(absPath.replace(/\\/g, '/'));
+  const written = key === null ? null : Date.parse(storedRow(cwd, key)?.timestamp);
+  const mtime = key === null && fs.existsSync(absPath) ? fs.statSync(absPath).mtimeMs : null;
+  output(stalenessFrom(key === null ? mtime : (Number.isNaN(written) ? null : written), threshold), raw);
 }
 
 function cmdResilienceParseDeath(text, raw) {
@@ -964,39 +962,13 @@ function cmdResilienceParseDeath(text, raw) {
   output(result, raw);
 }
 
-// Extracts resume_from/last_step/step_status/plans_complete/plans_remaining/
-// key_context from a phase's real CHECKPOINT.json shape. Tolerates missing
-// fields (older checkpoints predate plans_complete/plans_remaining) and a
-// missing/malformed file (never throws) -- both are the "restart from
+// Extracts resume_from/last_step/step_status/plans_complete/plans_remaining/key_context from a phase checkpoint row.
+// Tolerates missing fields (older checkpoints predate plans_complete/plans_remaining); no row is the "restart from
 // scratch" signal callers must treat as such, never a silent no-op.
-function parseCheckpointForResume(checkpointPath) {
-  const notFoundShape = {
-    found: false,
-    resume_from: null,
-    last_step: null,
-    step_status: null,
-    plans_complete: null,
-    plans_remaining: null,
-    key_context: null,
-  };
-
-  if (!fs.existsSync(checkpointPath)) {
-    return { ...notFoundShape };
+function parseCheckpointForResume(data) {
+  if (data === null || typeof data !== 'object') {
+    return { found: false, resume_from: null, last_step: null, step_status: null, plans_complete: null, plans_remaining: null, key_context: null };
   }
-
-  let rawContent;
-  try {
-    rawContent = fs.readFileSync(checkpointPath, 'utf-8');
-  } catch (e) {
-    return { ...notFoundShape, error: e.message };
-  }
-
-  const parseResult = safeJsonParse(rawContent, checkpointPath);
-  if (!parseResult.ok) {
-    return { ...notFoundShape, error: parseResult.error.message };
-  }
-
-  const data = parseResult.value;
   return {
     found: true,
     resume_from: data.resume_from ?? null,
@@ -1081,8 +1053,7 @@ function cmdResilienceResumeBrief(cwd, phase, raw) {
     output({ error: 'phase not found', phase }, raw);
     return;
   }
-  const checkpointPath = path.join(cwd, phaseInfo.directory, 'CHECKPOINT.json');
-  const checkpointData = parseCheckpointForResume(checkpointPath);
+  const checkpointData = parseCheckpointForResume(storedRow(cwd, phaseCheckpointKey(phaseInfo.phase_number)));
   const invariantsText = getPhaseInvariantsText(cwd, phaseInfo.phase_number);
   const brief = buildResumeBrief(checkpointData, phaseInfo, invariantsText);
   output(brief, raw);
@@ -2963,7 +2934,7 @@ function upsertPlans(db, plans) {
   plans.forEach((p) => putPlan.run(p.id, p.phaseId, p.id, p.wave, p.status, p.dependsOn, p.filesModified));
 }
 
-// Legacy VERIFICATION status (and form_debt) and SUMMARY Self-Check text as [kv key, value] rows; imported only where no row exists.
+// Legacy VERIFICATION status (and form_debt), SUMMARY Self-Check text and checkpoint files as [kv key, value] rows; imported only where no row exists.
 function legacyOutcomeRows(phasesDir) {
   const text = (file) => { try { return fs.readFileSync(file, 'utf-8'); } catch { return ''; } };
   return (fs.existsSync(phasesDir) ? fs.readdirSync(phasesDir) : []).flatMap((d) => {
@@ -2980,7 +2951,15 @@ function legacyOutcomeRows(phasesDir) {
       return found && found.source === 'self_check' && found.status !== 'not_found'
         ? [[outcomeKey(planIdOf(m[1], m[2])), { self_check: found.status, commit: '', at: '' }]] : [];
     });
-    return [...verdict, ...outcomes];
+    const json = (f) => { try { const v = JSON.parse(text(path.join(phasesDir, d, f))); return v !== null && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
+    const planKey = (id) => { const m = String(id).match(PLAN_ID_RE) ?? String(id).match(/^()(\d+[a-z]?)$/); return m ? taskCheckpointKey(planIdOf(m[1] || phase, m[2])) : null; };
+    const checkpoints = fs.readdirSync(path.join(phasesDir, d)).flatMap((f) => {
+      const id = f === 'TASK-CHECKPOINT.json' ? json(f)?.plan : f.match(/^TASK-CHECKPOINT-(.+)\.json$/)?.[1];
+      const row = id === undefined ? null : json(f);
+      const key = row === null ? null : planKey(id);
+      return key === null ? [] : [[key, row]];
+    });
+    return [...verdict, ...outcomes, ...(json('CHECKPOINT.json') ? [[phaseCheckpointKey(phase), json('CHECKPOINT.json')]] : []), ...checkpoints];
   });
 }
 
@@ -9371,8 +9350,8 @@ function cmdPlanComplete(cwd, args, raw) {
 const CHECKPOINT_STEPS = ['discuss', 'research', 'plan', 'execute', 'verify'];
 const CHECKPOINT_STATUSES = ['complete', 'skipped', 'gray_areas_identified', 'failed', 'passed', 'gaps_found', 'human_needed'];
 
-// The single writer of the phase CHECKPOINT.json (shape: agents/gsd-phase-coordinator.md
-// checkpoint_protocol). `phase complete` reads it; execute-phase and the coordinator write it here.
+// The single writer of the phase checkpoint row (shape: agents/gsd-phase-coordinator.md checkpoint_protocol): the row and
+// its event share one transaction. `phase complete` reads it; execute-phase and the coordinator write it here.
 function cmdPhaseCheckpoint(cwd, args, raw) {
   const phaseNum = args[0];
   if (!phaseNum || phaseNum.startsWith('--')) error('phase checkpoint: phase number required');
@@ -9400,9 +9379,32 @@ function cmdPhaseCheckpoint(cwd, args, raw) {
     key_context: flag('--key-context') || '',
     resume_from: resumeFrom,
   };
-  const target = path.join(cwd, phaseInfo.directory, 'CHECKPOINT.json');
-  atomicWriteFileSync(target, JSON.stringify(checkpoint, null, 2) + '\n');
-  output({ written: true, path: path.relative(cwd, target), ...checkpoint }, raw);
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    kvPut(db, phaseCheckpointKey(phaseInfo.phase_number), checkpoint);
+    insertEvent(db, { type: 'checkpoint', phase: dispatch.phaseKey(phaseInfo.phase_number), step, status });
+    return { out: { written: true, ...checkpoint } };
+  }));
+}
+
+// plan checkpoint <planId> --task <n> --commit <sha> --next <n> writes the plan's resume point; without --task it prints it.
+function cmdPlanCheckpoint(cwd, args, raw) {
+  const m = (args[0] ?? '').match(PLAN_ID_RE);
+  if (!m) error('plan checkpoint: plan id required (for example 07-01)');
+  const planId = planIdOf(m[1], m[2]);
+  const task = flagOf(args, '--task');
+  if (task === undefined) {
+    return withStore(cwd, raw, (db) => ({ out: kvJson(db, taskCheckpointKey(planId), JSON.stringify({ plan: planId, exists: false })) }));
+  }
+  const next = flagOf(args, '--next');
+  const commit = flagOf(args, '--commit');
+  if (!/^\d+$/.test(task) || !/^\d+$/.test(next ?? '')) error('plan checkpoint: --task and --next must be whole numbers');
+  if (!COMMIT_RE.test(commit ?? '')) error('plan checkpoint: --commit must be a commit sha (7 to 40 hex digits)');
+  const row = { plan: planId, last_completed_task: Number(task), task_commit_hash: commit, next_task_index: Number(next), timestamp: new Date().toISOString() };
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    kvPut(db, taskCheckpointKey(planId), row);
+    insertEvent(db, { type: 'task_checkpoint', phase: dispatch.phaseKey(m[1]), plan: planId, task: row.last_completed_task });
+    return { out: row };
+  }));
 }
 
 // ─── Phase Complete (Transition) ──────────────────────────────────────────────
@@ -9450,17 +9452,12 @@ function cmdPhaseComplete(cwd, phaseNum, raw, opts = {}) {
       completenessErrors.push(...open.workErrors, ...(opts.formDebt ? [] : formItems));
       if (opts.formDebt && open.workErrors.length === 0) formDebtItems = formItems;
 
-      // 3. CHECKPOINT.json must exist with last_step: verify
-      const checkpointPath = path.join(phaseDirPath, 'CHECKPOINT.json');
-      if (!fs.existsSync(checkpointPath)) {
-        completenessErrors.push('CHECKPOINT.json not found — phase lifecycle must complete before marking done');
-      } else {
-        try {
-          const checkpoint = JSON.parse(fs.readFileSync(checkpointPath, 'utf-8'));
-          if (checkpoint.last_step !== 'verify') {
-            completenessErrors.push(`CHECKPOINT.json last_step is ${checkpoint.last_step} — must be verify before phase complete`);
-          }
-        } catch { completenessErrors.push('CHECKPOINT.json is malformed — cannot verify phase lifecycle completion'); }
+      // 3. The phase checkpoint row must exist with last_step: verify
+      const checkpoint = storedRow(cwd, phaseCheckpointKey(phaseInfo.phase_number));
+      if (checkpoint === null) {
+        completenessErrors.push('checkpoint not recorded — phase lifecycle must complete before marking done (gsd-tools phase checkpoint)');
+      } else if (checkpoint.last_step !== 'verify') {
+        completenessErrors.push(`checkpoint last_step is ${checkpoint.last_step} — must be verify before phase complete`);
       }
 
       if (completenessErrors.length > 0) {
@@ -11960,7 +11957,7 @@ function cmdRoadmapNext(cwd, args, raw) {
     ownerGate: { blocked_by: gateView.blocked_by_owner_gate, status: gateView.blocked_by_owner_gate ? ((ownerGates.find(ownerGates.readAll(cwd), gateView.blocked_by_owner_gate, getMilestoneInfo(cwd).version) || {}).status || 'not_requested') : null, pr_waiting: gateView.pr_waiting },
     retryParked: args.includes('--retry-parked'),
     exclude: config.parallel_phases && args.includes('--exclude') ? (args[args.indexOf('--exclude') + 1] || '').split(',').filter(Boolean).map((x) => x.replace(/^0+(?=\d)/, '')) : [],
-    hasCheckpoint: (k) => { const info = findPhaseInternal(cwd, k); return !!info && fs.existsSync(path.join(cwd, info.directory, 'CHECKPOINT.json')); },
+    hasCheckpoint: (k) => storedRow(cwd, phaseCheckpointKey(k)) !== null,
     gateMarked: dispatch.hasEvent(events, 'gate_pre_pr_passed'),
     riskDomains: (k) => phaseRiskFields(cwd, k).phase_risk_domains,
     prRecorded: dispatch.hasEvent(events, 'pr_created') || dispatch.hasEvent(events, 'pr_requested') || dispatch.hasEvent(events, 'pr_skipped'),
@@ -14254,7 +14251,8 @@ async function main() {
         break;
       }
       if (args[1] === 'complete') { cmdPlanComplete(cwd, args.slice(2), raw); break; }
-      if (args[1] !== 'overlap') error('Unknown plan subcommand. Available: overlap <planA> <planB>, rebase-check <plan>, complete <planId>');
+      if (args[1] === 'checkpoint') { cmdPlanCheckpoint(cwd, args.slice(2), raw); break; }
+      if (args[1] !== 'overlap') error('Unknown plan subcommand. Available: overlap <planA> <planB>, rebase-check <plan>, complete <planId>, checkpoint <planId>');
       const r = planOverlap.cmdOverlap(cwd, args[2], args[3]);
       if (r.error) error(r.error);
       output(r, raw, undefined, r.disjoint ? 0 : 1);
@@ -15586,7 +15584,7 @@ Was ${model} the right choice for this task? (y/n): `;
 module.exports = {
   parseDeathSignature,
   parseResetTime,
-  checkStaleness,
+  stalenessFrom,
   parseCheckpointForResume,
   buildResumeBrief,
   computeManifestDrift,
