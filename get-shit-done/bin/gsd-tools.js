@@ -422,7 +422,7 @@ function loadConfig(cwd) {
     plan_checker: true,
     verifier: true,
     parallelization: true,
-    parallel_phases: false,
+    parallel: { max_phases: 2, max_plans: 2 },
     nyquist_validation: true,
     granularity: 'standard',
     brave_search: false,
@@ -465,6 +465,8 @@ function loadConfig(cwd) {
       return defaults.parallelization;
     })();
 
+    const posInt = (v) => (Number.isInteger(v) && v >= 1 ? v : 2);
+
     return {
       commit_docs: get('commit_docs', { section: 'planning', field: 'commit_docs' }) ?? defaults.commit_docs,
       search_gitignored: get('search_gitignored', { section: 'planning', field: 'search_gitignored' }) ?? defaults.search_gitignored,
@@ -475,7 +477,7 @@ function loadConfig(cwd) {
       plan_checker: get('plan_checker', { section: 'workflow', field: 'plan_check' }) ?? defaults.plan_checker,
       verifier: get('verifier', { section: 'workflow', field: 'verifier' }) ?? defaults.verifier,
       parallelization,
-      parallel_phases: get('parallel_phases', { section: 'workflow', field: 'parallel_phases' }) === true,
+      parallel: { max_phases: posInt((parsed.parallel || {}).max_phases), max_plans: posInt((parsed.parallel || {}).max_plans) },
       nyquist_validation: get('nyquist_validation', { section: 'workflow', field: 'nyquist_validation' }) ?? defaults.nyquist_validation,
       granularity: get('granularity') ?? defaults.granularity,
       brave_search: get('brave_search') ?? defaults.brave_search,
@@ -2650,6 +2652,7 @@ function cmdPhasePlanIndex(cwd, phase, raw) {
   );
 
   const plans = [];
+  const infos = new Map();
   const waves = {};
   const incomplete = [];
   let hasCheckpoints = false;
@@ -2708,6 +2711,7 @@ function cmdPhasePlanIndex(cwd, phase, raw) {
     };
 
     plans.push(plan);
+    infos.set(planId, planOverlap.planInfo(content, planId, cwd));
   }
 
   // A plan runs after everything it depends_on, whatever its declared wave says.
@@ -2740,11 +2744,21 @@ function cmdPhasePlanIndex(cwd, phase, raw) {
     waves[waveKey].push(p.id);
   }
 
+  // Next plans to start: dependency-done, pairwise file-disjoint, autonomous beyond the first, up to parallel.max_plans.
+  const maxPlans = loadConfig(cwd).parallel.max_plans;
+  const depsDone = (p) => p.depends_on.every((d) => { const t = planByKey.get(String(d).replace(/-PLAN(\.md)?$/i, '')); return !t || t === p || t.has_summary; });
+  const joins = (p, picked) => p.autonomous && !infos.get(p.id).error && picked.every((q) => !infos.get(q.id).error && q.autonomous && planOverlap.overlap(infos.get(p.id), infos.get(q.id)).length === 0);
+  const ready = plans.filter((p) => !p.has_summary && depsDone(p)).sort((a, b) => a.wave - b.wave || a.id.localeCompare(b.id))
+    .reduce((picked, p) => (picked.length === 0 || (picked.length < maxPlans && joins(p, picked)) ? [...picked, p] : picked), [])
+    .map((p) => p.id);
+
   const result = {
     phase: normalized,
     plans,
     waves,
     incomplete,
+    ready,
+    max_plans: maxPlans,
     has_checkpoints: hasCheckpoints,
   };
 
@@ -11714,7 +11728,6 @@ function cmdInitExecuteRoadmap(cwd, raw) {
   const phasesDir = path.join(cwd, '.planning', 'phases');
   const phases = parseRoadmapPhases(content, phasesDir, { truthCwd: cwd });
 
-  // Build execution order (simple sequential for now - no DAG parallel support yet)
   const executionOrder = phases.map(p => p.number);
 
   // Completion is on-disk truth (phaseTruth), never the bare summary count.
@@ -11772,7 +11785,6 @@ function cmdInitExecuteRoadmap(cwd, raw) {
     roadmap_exists: true,
     total_phases: phases.length,
     execution_order: executionOrder,
-    parallel_opportunities: [], // Future enhancement
     next_executable: executable,
     blocked_phases: blocked,
     has_execution_log: hasExecutionLog,
@@ -11893,7 +11905,7 @@ function cmdRoadmapNext(cwd, args, raw) {
     truth,
     ownerGate: { blocked_by: gateView.blocked_by_owner_gate, status: gateView.blocked_by_owner_gate ? ((ownerGates.find(ownerGates.readAll(cwd), gateView.blocked_by_owner_gate, getMilestoneInfo(cwd).version) || {}).status || 'not_requested') : null, pr_waiting: gateView.pr_waiting },
     retryParked: args.includes('--retry-parked'),
-    exclude: config.parallel_phases && args.includes('--exclude') ? (args[args.indexOf('--exclude') + 1] || '').split(',').filter(Boolean).map((x) => x.replace(/^0+(?=\d)/, '')) : [],
+    exclude: args.includes('--exclude') ? (args[args.indexOf('--exclude') + 1] || '').split(',').filter(Boolean).map((x) => x.replace(/^0+(?=\d)/, '')) : [],
     hasCheckpoint: (k) => storedRow(cwd, phaseCheckpointKey(k)) !== null,
     gateMarked: dispatch.hasEvent(events, 'gate_pre_pr_passed'),
     riskDomains: (k) => phaseRiskFields(cwd, k).phase_risk_domains,
@@ -11901,6 +11913,7 @@ function cmdRoadmapNext(cwd, args, raw) {
     hasRemote: hasGitRemote(cwd),
     config: {
       coordinator_model: config.coordinator_model ?? 'sonnet',
+      max_phases: config.parallel.max_phases,
       base_branch: resolveBaseBranch(cwd),
       legacy: args.includes('--legacy') || process.env.GSD_LEGACY === '1',
     },

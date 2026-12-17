@@ -877,6 +877,33 @@ Purpose: more.
     assert.strictEqual(out.plans[0].task_count, 2);
     assert.deepStrictEqual(out.plans[0].files_modified, ['src/a.ts', 'src/b.ts']);
   });
+
+  describe('ready set', () => {
+    const phaseDir = () => path.join(tmpDir, '.planning', 'phases', '03-api');
+    const plan = (n, { files = 'src/a.js', autonomous = true, deps = '[]' } = {}) => {
+      fs.mkdirSync(phaseDir(), { recursive: true });
+      fs.writeFileSync(path.join(phaseDir(), `03-0${n}-PLAN.md`), `---\nwave: 1\nautonomous: ${autonomous}\nfiles_modified: ${files}\ndepends_on: ${deps}\n---\n<task type="auto"></task>\n`);
+    };
+    const ready = () => JSON.parse(runGsdTools('phase-plan-index 03', tmpDir).output).ready;
+    test('two disjoint plans are ready together, capped by parallel.max_plans', () => {
+      plan(1, { files: '[src/a.js]' }); plan(2, { files: '[src/b.js]' });
+      assert.deepStrictEqual(ready(), ['03-01', '03-02']);
+      fs.writeFileSync(path.join(tmpDir, '.planning', 'config.json'), JSON.stringify({ parallel: { max_plans: 1 } }));
+      assert.deepStrictEqual(ready(), ['03-01']);
+    });
+    test('overlap and unfinished dependencies keep a plan out', () => {
+      plan(1, { files: '[src/a.js]' }); plan(2, { files: '[src/a.js]' }); plan(3, { files: '[src/c.js]', deps: '["03-01"]' });
+      assert.deepStrictEqual(ready(), ['03-01']);
+      fs.writeFileSync(path.join(phaseDir(), '03-01-SUMMARY.md'), '# Summary\n');
+      assert.deepStrictEqual(ready(), ['03-02', '03-03']);
+    });
+    test('a checkpoint plan or unreadable files run alone', () => {
+      plan(1, { files: '[src/a.js]' }); plan(2, { files: '[src/b.js]', autonomous: false });
+      assert.deepStrictEqual(ready(), ['03-01']);
+      plan(2, { files: '[src/b.js]' }); plan(1, { files: '"a.js, b.js"' });
+      assert.deepStrictEqual(ready(), ['03-01']);
+    });
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

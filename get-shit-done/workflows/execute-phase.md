@@ -110,7 +110,7 @@ Load plan inventory with wave grouping in one call:
 PLAN_INDEX=$(node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" phase-plan-index "${PHASE_NUMBER}")
 ```
 
-Parse JSON for: `phase`, `plans[]` (each with `id`, `wave`, `autonomous`, `objective`, `files_modified`, `task_count`, `has_summary`, `gap_closure`, `depends_on`, `declared_wave`), `waves` (map of effective wave number → plan IDs; `wave` is already raised past every `depends_on` plan, `declared_wave` is the frontmatter value), `incomplete`, `has_checkpoints`.
+Parse JSON for: `phase`, `plans[]` (each with `id`, `wave`, `autonomous`, `objective`, `files_modified`, `task_count`, `has_summary`, `gap_closure`, `depends_on`, `declared_wave`), `waves` (map of effective wave number → plan IDs; `wave` is already raised past every `depends_on` plan, `declared_wave` is the frontmatter value), `incomplete`, `ready` (plan ids that may start now: dependency-done, pairwise file-disjoint, at most `max_plans`), `max_plans`, `has_checkpoints`.
 
 **Null safety:** `objective` may be `null` if the plan frontmatter omits it — always use a fallback: `plan.objective ?? "(no objective)"`. Do NOT pipe through python3 or shell scripts that assume fields are non-null; read the JSON value directly from the bash variable.
 
@@ -130,7 +130,7 @@ Report:
 </step>
 
 <step name="execute_waves">
-Execute each wave in sequence. Plans of a wave run one after another, except that two plans of the wave may run as two executors (rigour.md "Never relaxed" 6) when `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" plan overlap {planA} {planB}` exits 0 (file-disjoint) and `claims check {plan}` is clear for both; each executor gets its own worktree and `dispatch begin --role executor --plan {plan}`. Any other pair runs sequentially; never UI QA in parallel; `PARALLELIZATION` is otherwise ignored.
+Run plans in the order of `ready` from a fresh `phase-plan-index` after each plan or pair finishes, until `incomplete` is empty. Two ready plans may run as two executors (rigour.md "Never relaxed" 6) when `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" plan overlap {planA} {planB}` exits 0 (file-disjoint) and `claims check {plan}` is clear for both; each executor gets its own worktree and `dispatch begin --role executor --plan {plan}`. A refusal runs the pair serially; never UI QA in parallel; `PARALLELIZATION` is otherwise ignored.
 
 **Two-executor procedure** (the coordinator runs every step; a failed step stops the pair and re-plans it serially):
 1. Per executor, `git worktree add -b wt/{phase}-{plan_id} .tmp/wt-{phase}-{plan_id} HEAD` (git refuses two worktrees on one branch). Copy the git-ignored local-stack version pins listed in the project's shared-stack rule from the main checkout into the worktree, never a remote project link. Write each executor's claim rows into `.tmp/phase-file-claims.md` of the MAIN checkout (coordinator only), then `dispatch begin --role executor --plan {plan}`.

@@ -133,19 +133,27 @@ function next(input) {
   const og = input.ownerGate || {};
   const waiting = (kind, status) => ({ ...base, action: WAITING, status: WAITING, blocked_by_owner_gate: kind, gate_status: status || 'pending', log: [] });
   if (og.blocked_by && og.blocked_by !== 'pr') return waiting(og.blocked_by, og.status);
-  for (const p of phases) {
+  const cap = Number.isInteger(cfg.max_phases) && cfg.max_phases >= 1 ? cfg.max_phases : 2;
+  const free = Math.max(0, cap - exclude.size);
+  const item = (p) => {
     const k = phaseKey(p.number);
-    if (done.has(k) || blocked.has(k) || exclude.has(k)) continue;
-    if (!parseDeps(p.depends_on).every((d) => done.has(d))) continue;
     const s = stateOf(k);
     const common = { ...base, phase: k, name: p.name, model: base.models.coordinator, phase_risk_domains: input.riskDomains ? input.riskDomains(k) : [] };
     if (s.state === 'gap_pending') {
-      log.push({ type: 'gap_cycle', phase: k });
-      return { ...common, action: 'gap_cycle', args: `${k} --gaps --auto`, log };
+      return { started: true, ...common, action: 'gap_cycle', args: `${k} --gaps --auto`, log: [{ type: 'gap_cycle', phase: k }] };
     }
     const resumed = s.state === 'running' || (s.state === 'parked' && input.retryParked === true && !!input.hasCheckpoint && input.hasCheckpoint(k));
-    log.push({ type: 'phase_start', phase: k, name: p.name, resumed });
-    return { ...common, action: 'spawn_coordinator', args: `${k} --auto${cfg.legacy ? ' --legacy' : ''}`, resumed, log };
+    return { started: resumed, ...common, action: 'spawn_coordinator', args: `${k} --auto${cfg.legacy ? ' --legacy' : ''}`, resumed, log: [{ type: 'phase_start', phase: k, name: p.name, resumed }] };
+  };
+  const ready = phases.filter((p) => {
+    const k = phaseKey(p.number);
+    return !done.has(k) && !blocked.has(k) && !exclude.has(k) && parseDeps(p.depends_on).every((d) => done.has(d));
+  }).map(item);
+  const items = [...ready.filter((i) => i.started), ...ready.filter((i) => !i.started)].slice(0, free)
+    .map(({ started, ...rest }) => rest);
+  if (items.length > 0) {
+    const { log: _first, ...head } = items[0];
+    return { ...head, phases: items.map(({ log: _l, ...rest }) => rest), free_slots: free - items.length, log: items.flatMap((i) => i.log) };
   }
 
   for (const p of phases) {
@@ -154,7 +162,7 @@ function next(input) {
       log.push({ type: 'phase_parked', phase: k, reason: 'dependency_parked' });
     }
   }
-  if (exclude.size > 0) return { ...base, action: 'nothing_ready', excluded: [...exclude], log };
+  if (exclude.size > 0 || ready.length > 0) return { ...base, action: 'nothing_ready', excluded: [...exclude], free_slots: free, log };
   const remaining = phases.map((p) => phaseKey(p.number)).filter((k) => !done.has(k));
   if (blocked.size > 0) {
     return { ...base, action: 'done', complete: false, parked: [...blocked], completed_phases: [...done], log };
