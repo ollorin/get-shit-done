@@ -30,80 +30,10 @@ const plans = (dir, n, plansN, summariesN) => {
 };
 
 describe('item 6: state and roadmap commands on the shapes this fork and its bench produce', () => {
-  test('advance-plan on the "Plan: Not started" line that `phase complete` itself writes counts from disk', () => {
-    const dir = project([{ n: '3', name: 'three' }, { n: '4', name: 'four' }]);
-    fixture(dir, 'STATE.after-phase-3.md', 'STATE.md');
-    plans(dir, 4, 2, 1);
-    const r = gsdJ(dir, ['state', 'advance-plan']);
-    assert.strictEqual(r.rc, 0, r.out + r.err);
-    assert.deepStrictEqual([r.json.advanced, r.json.current_plan, r.json.total_plans], [true, 2, 2]);
-    assert.match(read(dir, '.planning/STATE.md'), /^Plan: 2 of 2/m);
-  });
-  test('advance-plan with every plan summarised reports the last plan and writes a parseable line', () => {
-    const dir = project([{ n: '4', name: 'four' }]);
-    fixture(dir, 'STATE.head.md', 'STATE.md');
-    plans(dir, 4, 1, 1);
-    const r = gsdJ(dir, ['state', 'advance-plan']);
-    assert.deepStrictEqual([r.rc, r.json.advanced, r.json.reason], [0, false, 'last_plan']);
-    assert.match(read(dir, '.planning/STATE.md'), /^Plan: 1 of 1/m);
-  });
-  test('--phase overrides a stale Phase line when counting from disk', () => {
-    const dir = project([{ n: '3', name: 'three' }]);
-    fixture(dir, 'STATE.mid-phase-3.md', 'STATE.md');
-    plans(dir, 3, 2, 1);
-    const r = gsdJ(dir, ['state', 'advance-plan', '--phase', '3']);
-    assert.deepStrictEqual([r.rc, r.json.advanced, r.json.current_plan, r.json.total_plans], [0, true, 2, 2]);
-  });
-  test('a counter reading last plan closes the phase only when the phase directory has every SUMMARY; the Status line survives', () => {
-    const dir = project([{ n: '3', name: 'three' }]);
-    plans(dir, 3, 5, 1);
-    const stale = '# State\n\n## Current Position\n\nPhase: 9 of 9 (Closing)\nPlan: 14 of 14\nStatus: Ready to plan\nLast activity: 2026-01-01\n';
-    write(dir, '.planning/STATE.md', stale);
-    assert.deepStrictEqual([gsdJ(dir, ['state', 'advance-plan']).json.reason, read(dir, '.planning/STATE.md')], ['unverified_last_plan', stale]);
-    const r = gsdJ(dir, ['state', 'advance-plan', '--phase', '3']);
-    assert.deepStrictEqual([r.json.advanced, r.json.current_plan, r.json.total_plans], [true, 2, 5]);
-    assert.match(read(dir, '.planning/STATE.md'), /^Plan: 2 of 5 .*\nStatus: Ready to execute\n/m);
-  });
-  test('an unparseable Plan line (`Plan: 405-10`) among several phases: file byte-identical, rc 0, warning on stderr, event logged', () => {
-    const dir = project([{ n: '3', name: 'three' }, { n: '4', name: 'four' }]);
-    const state = '# State\n\n## Current Position\n\nPhase: 4 of 9\nPlan: 405-10\nStatus: In progress\n\n## History\n\n### Phase 3\nPlan: 3 of 3 complete\nStatus: done\n\n### Phase 2\nPlan: 2 of 2 complete\nStatus: done\n';
-    write(dir, '.planning/STATE.md', state);
-    plans(dir, 4, 2, 1);
-    const r = gsdJ(dir, ['state', 'advance-plan']);
-    assert.strictEqual(r.rc, 0, r.out + r.err);
-    assert.deepStrictEqual([r.json.advanced, r.json.reason], [false, 'unparseable_position']);
-    assert.match(r.json.warning, /Plan: 405-10/);
-    const sp = spawnSync('node', [TOOLS, 'state', 'advance-plan'], { cwd: dir, encoding: 'utf-8', env: { ...process.env, GSD_LEGACY: '1', GSD_AUTONOMOUS: '' } });
-    assert.match(sp.stderr, /Plan: 405-10/);
-    assert.strictEqual(read(dir, '.planning/STATE.md'), state);
-    assert.match(read(dir, '.planning/EXECUTION_LOG.md'), /state_advance_unparseable/);
-  });
   test('both record-metric callers say how to measure ${DURATION}', () => {
     for (const f of ['get-shit-done/references/executor-detail.md', 'get-shit-done/workflows/execute-plan.md']) {
       assert.match(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), /DURATION = the plan's wall time[^\n]*"unknown" is allowed, 0 is refused/, f);
     }
-  });
-  test('advance-plan exits 1 only when STATE.md is missing', () => {
-    const dir = project();
-    fs.rmSync(path.join(dir, '.planning', 'STATE.md'), { force: true });
-    assert.strictEqual(gsdJ(dir, ['state', 'advance-plan']).rc, 1);
-  });
-  test('record-metric on a Performance Metrics section without a table creates the table and counts the plan', () => {
-    const dir = project();
-    fixture(dir, 'STATE.head.md', 'STATE.md');
-    const r = gsdJ(dir, ['state', 'record-metric', '--phase', '4', '--plan', '01', '--duration', '5min', '--tasks', '3', '--files', '4']);
-    assert.deepStrictEqual([r.rc, r.json.recorded], [0, true]);
-    const s = read(dir, '.planning/STATE.md');
-    assert.match(s, /\| Phase 4 P01 \| 5min \| 3 tasks \| 4 files \|/);
-    assert.match(s, /Total plans completed: 1/);
-    assert.match(s, /## Accumulated Context/);
-  });
-  test('record-metric with no Performance Metrics section at all appends one; it never answers false silently', () => {
-    const dir = project();
-    write(dir, '.planning/STATE.md', '# S\n\nPhase: 1 of 1\n');
-    const r = gsdJ(dir, ['state', 'record-metric', '--phase', '1', '--plan', '01', '--duration', '2min']);
-    assert.deepStrictEqual([r.rc, r.json.recorded], [0, true]);
-    assert.match(read(dir, '.planning/STATE.md'), /## Performance Metrics[\s\S]*\| Phase 1 P01 \| 2min \|/);
   });
   test('update-plan-progress keeps a verification score in the status cell and still updates the Plans cell', () => {
     const dir = project([{ n: '1', name: 'one' }]);

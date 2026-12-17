@@ -1754,14 +1754,139 @@ function cmdPhaseNextDecimal(cwd, basePhase, raw) {
   }
 }
 
+// ─── State commands on the store (Phase 63-02): main's CLI and JSON, STATE.md re-rendered inside each write ───
+
+const STATE_NOT_MIGRATED = { out: { error: 'store has no project state', hint: 'run gsd-tools state migrate' }, exitCode: 1 };
+const PHASE_COMPLETE = 'Phase complete — ready for verification';
+const refusal = (message) => ({ out: { error: message }, exitCode: 1 });
+
+// Runs fn(db, store) on an open store; fn answers { out, rawValue, exitCode }. A store that cannot open or fails is exit 1.
+function withStore(cwd, raw, fn) {
+  const store = loadStore();
+  let db;
+  try {
+    db = store.openStore(cwd);
+  } catch (e) {
+    return output({ error: `${e.code || 'STORE_ERROR'}: ${e.message}` }, raw, undefined, 1);
+  }
+  let answer;
+  try {
+    answer = fn(db, store);
+  } catch (e) {
+    return output({ error: `${e.code || 'STORE_ERROR'}: ${e.message}` }, raw, undefined, 1);
+  } finally {
+    db.close();
+  }
+  return output(answer.out, raw, answer.rawValue, answer.exitCode ?? 0);
+}
+
+// One write: fn(db) and the STATE.md re-render share a transaction. A refusal, or a call that changed no row, renders nothing.
+function withStateWrite(cwd, raw, fn) {
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    if (stateTemplate(db) === null) return STATE_NOT_MIGRATED;
+    const before = totalChanges(db);
+    const answer = fn(db);
+    if (!answer.exitCode && totalChanges(db) !== before) renderViews(db, cwd, ['STATE.md']);
+    return answer;
+  }));
+}
+
+const totalChanges = (db) => db.prepare('SELECT total_changes() AS n').get().n;
+const stateTemplate = (db) => db.prepare(`SELECT value FROM kv WHERE key = 'view:STATE.md'`).get()?.value ?? null;
+const hasPlaceholder = (db, list) => (stateTemplate(db) ?? '').includes(`{{list:${list}}}`);
+
+// The STATE.md file text the store renders now (marker first), or null when the project is not migrated.
+function stateFileText(db) {
+  const template = stateTemplate(db);
+  if (template === null) return null;
+  const fields = db.prepare(`SELECT key, value FROM kv WHERE key LIKE 'field:%'`).all()
+    .map((r) => ({ name: r.key.slice('field:'.length), value: r.value }));
+  const items = db.prepare(`SELECT list, text FROM state_items ORDER BY id`).all();
+  return `${STATE_VIEW_MARKER}\n${renderStateText(template, fields, items)}`;
+}
+
+// Fields match case-insensitively, as main's STATE.md lookups did.
+const fieldRow = (db, name) => db.prepare(`SELECT key, value FROM kv WHERE lower(key) = ?`).get(`field:${name.toLowerCase()}`);
+const fieldRead = (db, name) => fieldRow(db, name)?.value ?? null;
+
+// Writes a field the template holds; false when it does not.
+function fieldWrite(db, name, value) {
+  const row = fieldRow(db, name);
+  if (row === undefined) return false;
+  db.prepare(`UPDATE kv SET value = ? WHERE key = ?`).run(value, row.key);
+  return true;
+}
+
+// A phase the project knows: a phase directory on disk or a phases row.
+function knownPhase(cwd, db, phase) {
+  return findPhaseInternal(cwd, phase) !== null
+    || db.prepare(`SELECT 1 FROM phases WHERE id = ?`).get(normalizePhaseName(phase)) !== undefined;
+}
+
+// A plan the project knows: a PLAN.md in the phase directory or a plans row.
+function knownPlan(cwd, db, phase, plan) {
+  const info = findPhaseInternal(cwd, phase);
+  const planNo = Number(plan);
+  const onDisk = info !== null && info.plans.some((f) => {
+    const num = planOverlap.planNumOf(f);
+    return num !== null && Number(num) === planNo;
+  });
+  const row = db.prepare(`SELECT 1 FROM plans WHERE id = ?`).get(`${normalizePhaseName(phase)}-${String(plan).padStart(2, '0')}`);
+  return onDisk || row !== undefined;
+}
+
+// Phase number of the project's position: --phase, else the leading number of the Current Phase or Phase field.
+function positionPhase(db, phaseOverride) {
+  if (phaseOverride) return phaseOverride;
+  const value = fieldRead(db, 'Current Phase') ?? fieldRead(db, 'Phase') ?? '';
+  return value.match(/^(\d+[a-z]?(?:\.\d+)?)/)?.[1] ?? null;
+}
+
+// Plan and summary files of a phase directory, or null when the phase has no plans on disk.
+function diskPlanCounts(cwd, phase) {
+  const info = phase ? findPhaseInternal(cwd, phase) : null;
+  return info === null || info.plans.length === 0 ? null : { plans: info.plans.length, summaries: info.summaries.length };
+}
+
+// `--name VALUE`, or `--name-file PATH` (the file's text, one trailing newline removed). An unreadable file exits 1.
+function stateArgText(args, name) {
+  const at = args.indexOf(`--${name}`);
+  if (at !== -1) return args[at + 1];
+  const fileAt = args.indexOf(`--${name}-file`);
+  if (fileAt === -1) return null;
+  try {
+    return fs.readFileSync(args[fileAt + 1], 'utf-8').replace(/\n$/, '');
+  } catch {
+    return output({ error: `cannot read --${name}-file` }, false, undefined, 1);
+  }
+}
+
+// The STATE.md text the store renders; null when the project is not migrated or the directory is not a git repo (then the file answers).
+function storedStateText(cwd, raw) {
+  const store = loadStore();
+  let db;
+  try {
+    db = store.openStore(cwd);
+  } catch (e) {
+    if (e.code === 'NOT_A_GIT_REPO') return null;
+    return output({ error: `${e.code || 'STORE_ERROR'}: ${e.message}` }, raw, undefined, 1);
+  }
+  try {
+    return stateFileText(db);
+  } finally {
+    db.close();
+  }
+}
+
 function cmdStateLoad(cwd, raw) {
   const config = loadConfig(cwd);
   const planningDir = path.join(cwd, '.planning');
 
-  let stateRaw = '';
+  let fileRaw = '';
   try {
-    stateRaw = fs.readFileSync(path.join(planningDir, 'STATE.md'), 'utf-8');
+    fileRaw = fs.readFileSync(path.join(planningDir, 'STATE.md'), 'utf-8');
   } catch {}
+  const stateRaw = storedStateText(cwd, raw) ?? fileRaw;
 
   const configExists = fs.existsSync(path.join(planningDir, 'config.json'));
   const roadmapExists = fs.existsSync(path.join(planningDir, 'ROADMAP.md'));
@@ -1799,91 +1924,242 @@ function cmdStateLoad(cwd, raw) {
 }
 
 function cmdStateGet(cwd, section, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  try {
-    const content = fs.readFileSync(statePath, 'utf-8');
-    
-    if (!section) {
-      output({ content }, raw, content);
-      return;
-    }
-
-    // Try to find markdown section or field
-    const fieldEscaped = section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    
-    // Check for **field:** value
-    const fieldPattern = new RegExp(`\\*\\*${fieldEscaped}:\\*\\*\\s*(.*)`, 'i');
-    const fieldMatch = content.match(fieldPattern);
-    if (fieldMatch) {
-      output({ [section]: fieldMatch[1].trim() }, raw, fieldMatch[1].trim());
-      return;
-    }
-
-    // Check for ## Section
-    const sectionPattern = new RegExp(`##\\s*${fieldEscaped}\\s*\n([\\s\\S]*?)(?=\\n##|$)`, 'i');
-    const sectionMatch = content.match(sectionPattern);
-    if (sectionMatch) {
-      output({ [section]: sectionMatch[1].trim() }, raw, sectionMatch[1].trim());
-      return;
-    }
-
-    output({ error: `Section or field "${section}" not found` }, raw, '');
-  } catch {
-    error('STATE.md not found');
-  }
+  return withStore(cwd, raw, (db) => {
+    const text = stateFileText(db);
+    if (text === null) return STATE_NOT_MIGRATED;
+    if (!section) return { out: { content: text }, rawValue: text };
+    const field = fieldRead(db, section);
+    if (field !== null) return { out: { [section]: field.trim() }, rawValue: field.trim() };
+    const escaped = section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = text.match(new RegExp(`##\\s*${escaped}\\s*\\n([\\s\\S]*?)(?=\\n##|$)`, 'i'));
+    if (match) return { out: { [section]: match[1].trim() }, rawValue: match[1].trim() };
+    return { out: { error: `Section or field "${section}" not found` }, rawValue: '' };
+  });
 }
 
 function cmdStatePatch(cwd, patches, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  try {
-    let content = fs.readFileSync(statePath, 'utf-8');
+  return withStateWrite(cwd, raw, (db) => {
     const results = { updated: [], failed: [] };
-
-    for (const [field, value] of Object.entries(patches)) {
-      const next = stateSetField(content, field, value);
-      if (next !== null) {
-        content = next;
-        results.updated.push(field);
-      } else {
-        results.failed.push(field);
-      }
-    }
-
-    if (results.updated.length > 0) {
-      atomicWriteFileSync(statePath, content);
-    }
-
-    output(results, raw, results.updated.length > 0 ? 'true' : 'false');
-  } catch {
-    error('STATE.md not found');
-  }
+    Object.entries(patches).forEach(([field, value]) => {
+      results[fieldWrite(db, field, value) ? 'updated' : 'failed'].push(field);
+    });
+    return { out: results, rawValue: results.updated.length > 0 ? 'true' : 'false' };
+  });
 }
 
 function cmdStateUpdate(cwd, field, value) {
   if (!field || value === undefined) {
     error('field and value required for state update');
   }
-
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  try {
-    const next = stateSetField(fs.readFileSync(statePath, 'utf-8'), field, value);
-    if (next !== null) {
-      atomicWriteFileSync(statePath, next);
-      output({ updated: true });
-    } else {
-      output({ updated: false, reason: `Field "${field}" not found in STATE.md` });
-    }
-  } catch {
-    output({ updated: false, reason: 'STATE.md not found' });
-  }
+  return withStateWrite(cwd, false, (db) => (fieldWrite(db, field, value)
+    ? { out: { updated: true } }
+    : { out: { updated: false, reason: `Field "${field}" not found in STATE.md` } }));
 }
 
-// ─── State Progression Engine ────────────────────────────────────────────────
+// Plan counter (Current Plan / Total Plans in Phase fields): the phase closes only when its directory holds a SUMMARY per plan.
+function advanceCounter(db, { cur, tot, disk, today }) {
+  if (disk === null && cur >= tot) return unverifiedLast(cur, tot);
+  if (disk !== null && disk.summaries >= disk.plans) {
+    setStatusAndDate(db, PHASE_COMPLETE, today);
+    return { out: { advanced: false, reason: 'last_plan', current_plan: cur, total_plans: tot, status: 'ready_for_verification' }, rawValue: 'false' };
+  }
+  fieldWrite(db, 'Current Plan', String(cur + 1));
+  setStatusAndDate(db, 'Ready to execute', today);
+  return { out: { advanced: true, previous_plan: cur, current_plan: cur + 1, total_plans: tot }, rawValue: 'true' };
+}
 
-function stateExtractField(content, fieldName) {
-  const pattern = new RegExp(`\\*\\*${fieldName}:\\*\\*\\s*(.+)`, 'i');
-  const match = content.match(pattern);
-  return match ? match[1].trim() : null;
+// Plain "Plan: N of M suffix" field. A value that is neither that nor unstarted (with disk counts) is left unchanged.
+function advancePosition(cwd, db, { disk, today }) {
+  const planValue = fieldRead(db, 'Plan');
+  const match = planValue === null ? null : planValue.match(/^(\d+)\s*of\s*(\d+)\s*(.*)$/i);
+  const unstarted = planValue !== null && /^(?:not started|none|-|—)?$/i.test(planValue.trim());
+  const parsed = match
+    ? { currentPlan: Number(match[1]), totalPlans: Number(match[2]), suffix: match[3].trim() }
+    : (unstarted && disk ? { currentPlan: 0, totalPlans: 0, suffix: '' } : null);
+  if (parsed === null) return unparseablePosition(cwd, planValue);
+  // The phase directory is the truth: the disk beats a stale Plan field.
+  const { currentPlan, totalPlans, suffix } = disk
+    ? { ...parsed, currentPlan: disk.summaries, totalPlans: disk.plans }
+    : parsed;
+  const allExecuted = disk !== null && disk.summaries >= disk.plans;
+  if (disk === null && currentPlan >= totalPlans) return unverifiedLast(currentPlan, totalPlans);
+  if (allExecuted) {
+    fieldWrite(db, 'Plan', `${totalPlans} of ${totalPlans} in current phase complete`);
+    setStatusAndDate(db, PHASE_COMPLETE, today);
+    return { out: { advanced: false, reason: 'last_plan', current_plan: totalPlans, total_plans: totalPlans, status: 'ready_for_verification' }, rawValue: 'false' };
+  }
+  const newPlan = currentPlan + 1;
+  // The old suffix narrates the plan just finished; with disk counts available restate it from them.
+  const freshSuffix = disk ? `(${disk.summaries} of ${disk.plans} plans executed)` : suffix;
+  fieldWrite(db, 'Plan', `${newPlan} of ${totalPlans}${freshSuffix ? ` ${freshSuffix}` : ''}`);
+  setStatusAndDate(db, 'Ready to execute', today);
+  return { out: { advanced: true, previous_plan: currentPlan, current_plan: newPlan, total_plans: totalPlans }, rawValue: 'true' };
+}
+
+const setStatusAndDate = (db, status, today) => {
+  fieldWrite(db, 'Status', status);
+  fieldWrite(db, 'Last Activity', today);
+};
+
+function unverifiedLast(currentPlan, totalPlans) {
+  const warning = 'state advance-plan: the Plan counter reads last plan but no phase directory confirms it (pass --phase); STATE.md left unchanged';
+  process.stderr.write(warning + '\n');
+  return { out: { advanced: false, reason: 'unverified_last_plan', current_plan: currentPlan, total_plans: totalPlans, warning }, rawValue: 'false' };
+}
+
+// A position line this command cannot read is never rewritten and never an error: a running executor closes its plan either way.
+function unparseablePosition(cwd, planValue) {
+  const line = planValue === null ? 'no "Plan:" line found' : `line "Plan: ${planValue}"`;
+  const warning = `state advance-plan: cannot parse STATE.md ${line} (expected "Plan: N of M ..."); STATE.md left unchanged`;
+  process.stderr.write(warning + '\n');
+  try {
+    appendEvent(cwd, { type: 'state_advance_unparseable', line: planValue === null ? null : `Plan: ${planValue}`.slice(0, 200) });
+  } catch { /* the warning already stands */ }
+  return { out: { advanced: false, reason: 'unparseable_position', warning }, rawValue: 'false' };
+}
+
+function cmdStateAdvancePlan(cwd, raw, opts = {}) {
+  return withStateWrite(cwd, raw, (db) => {
+    if (opts.phase && !knownPhase(cwd, db, opts.phase)) return refusal(`Phase not found: ${opts.phase}`);
+    const today = new Date().toISOString().split('T')[0];
+    const disk = diskPlanCounts(cwd, positionPhase(db, opts.phase));
+    const cur = parseInt(fieldRead(db, 'Current Plan'), 10);
+    const tot = parseInt(fieldRead(db, 'Total Plans in Phase'), 10);
+    if (!Number.isNaN(cur) && !Number.isNaN(tot)) return advanceCounter(db, { cur, tot, disk, today });
+    return advancePosition(cwd, db, { disk, today });
+  });
+}
+
+function cmdStateRecordMetric(cwd, options, raw) {
+  const { phase, plan, duration, tasks, files } = options;
+  if (!phase || !plan || !duration) {
+    return output({ error: 'phase, plan, and duration required' }, raw);
+  }
+  if (/^\s*0+(?:\.0+)?\s*(?:m|min|mins|minutes?|s|sec|secs|seconds?|h|hours?)?\s*$/i.test(String(duration))) {
+    return output({ error: `duration "${duration}" is a placeholder zero: pass the plan's measured wall time (first dispatch begin to last dispatch end of the plan in EXECUTION_LOG.md)` }, raw, undefined, 1);
+  }
+  const row = `| Phase ${phase} P${plan} | ${duration} | ${tasks || '-'} tasks | ${files || '-'} files |`;
+  return withStateWrite(cwd, raw, (db) => {
+    if (!knownPhase(cwd, db, phase)) return refusal(`Phase not found: ${phase}`);
+    if (!knownPlan(cwd, db, phase, plan)) return refusal(`Plan not found: ${phase}-${plan}`);
+    db.prepare(`INSERT INTO state_items (list, text) VALUES ('metrics', ?)`).run(row);
+    const total = fieldRead(db, 'Total plans completed');
+    if (total !== null) fieldWrite(db, 'Total plans completed', total.replace(/^(\s*)(\d+)/, (_m, lead, n) => `${lead}${Number(n) + 1}`));
+    const createdTable = !hasPlaceholder(db, 'metrics');
+    const out = { recorded: true, phase, plan, duration, ...(createdTable ? { created_table: true } : {}) };
+    return { out, rawValue: 'true' };
+  });
+}
+
+// Roadmap phases (unchecked) that have no PLAN.md in any phase directory.
+function countUnplannedRoadmapPhases(cwd) {
+  let roadmap;
+  try { roadmap = fs.readFileSync(path.join(cwd, '.planning', 'ROADMAP.md'), 'utf-8'); } catch { return 0; }
+  const nums = new Set();
+  for (const m of roadmap.matchAll(/^#{2,4}\s*Phase\s+(\d+[a-z]?(?:\.\d+)?)\s*[:—-]/gim)) nums.add(m[1]);
+  let unplanned = 0;
+  for (const n of nums) {
+    const done = new RegExp(`^\\s*-\\s*\\[x\\].*Phase\\s+${n.replace('.', '\\.')}[:\\s]`, 'im').test(roadmap);
+    if (done) continue;
+    const info = findPhaseInternal(cwd, n);
+    if (!info || !info.plans || info.plans.length === 0) unplanned++;
+  }
+  return unplanned;
+}
+
+function cmdStateUpdateProgress(cwd, raw) {
+  const phasesDir = path.join(cwd, '.planning', 'phases');
+  let totalPlans = 0;
+  let totalSummaries = 0;
+
+  if (fs.existsSync(phasesDir)) {
+    const phaseDirs = fs.readdirSync(phasesDir, { withFileTypes: true })
+      .filter(e => e.isDirectory()).map(e => e.name);
+    for (const dir of phaseDirs) {
+      const files = fs.readdirSync(path.join(phasesDir, dir));
+      totalPlans += files.filter(f => f.match(/-PLAN\.md$/i)).length;
+      totalSummaries += files.filter(f => f.match(/-SUMMARY\.md$/i)).length;
+    }
+  }
+
+  // A roadmap phase with no plan on disk still has work: count it as one plan (a lower bound) so unplanned phases keep the percentage below 100.
+  const unplannedPhases = countUnplannedRoadmapPhases(cwd);
+  totalPlans += unplannedPhases;
+
+  const percent = totalPlans > 0 ? Math.round(totalSummaries / totalPlans * 100) : 0;
+  const barWidth = 10;
+  const filled = Math.round(percent / 100 * barWidth);
+  const bar = '█'.repeat(filled) + '░'.repeat(barWidth - filled);
+  const progressStr = `[${bar}] ${percent}%`;
+  const counts = { updated: true, percent, completed: totalSummaries, total: totalPlans, unplanned_phases: unplannedPhases, bar: progressStr };
+
+  return withStateWrite(cwd, raw, (db) => {
+    const existing = fieldRead(db, 'Progress');
+    if (existing === null) return { out: { updated: false, reason: 'Progress field not found in STATE.md' }, rawValue: 'false' };
+    // A non-percentage Progress line (e.g. "1/22 phases ...") is hand-maintained: never overwrite it with a computed percentage.
+    if (!/^\s*$/.test(existing) && !/\d+%/.test(existing)) {
+      return {
+        out: {
+          updated: false,
+          reason: 'Progress line uses a non-percentage format -- skipped to avoid overwriting it with a computed percentage. Update it manually or with a project-specific mutator.',
+          existing,
+        },
+        rawValue: 'false',
+      };
+    }
+    fieldWrite(db, 'Progress', progressStr);
+    return { out: counts, rawValue: progressStr };
+  });
+}
+
+function cmdStateAddDecision(cwd, options, raw) {
+  const { phase, summary, rationale } = options;
+  if (!summary) return output({ error: 'summary required' }, raw);
+  const text = `[Phase ${phase || '?'}]: ${summary}${rationale ? ` — ${rationale}` : ''}`;
+  return withStateWrite(cwd, raw, (db) => {
+    if (phase && !knownPhase(cwd, db, phase)) return refusal(`Phase not found: ${phase}`);
+    if (!hasPlaceholder(db, 'decisions')) return { out: { added: false, reason: 'Decisions section not found in STATE.md' }, rawValue: 'false' };
+    db.prepare(`INSERT INTO state_items (list, text) VALUES ('decisions', ?)`).run(text);
+    return { out: { added: true, decision: `- ${text}` }, rawValue: 'true' };
+  });
+}
+
+function cmdStateAddBlocker(cwd, text, raw) {
+  if (!text) return output({ error: 'text required' }, raw);
+  return withStateWrite(cwd, raw, (db) => {
+    if (!hasPlaceholder(db, 'blockers')) return { out: { added: false, reason: 'Blockers section not found in STATE.md' }, rawValue: 'false' };
+    db.prepare(`INSERT INTO state_items (list, text) VALUES ('blockers', ?)`).run(text);
+    return { out: { added: true, blocker: text }, rawValue: 'true' };
+  });
+}
+
+function cmdStateResolveBlocker(cwd, text, raw) {
+  if (!text) return output({ error: 'text required' }, raw);
+  return withStateWrite(cwd, raw, (db) => {
+    if (!hasPlaceholder(db, 'blockers')) return { out: { resolved: false, reason: 'Blockers section not found in STATE.md' }, rawValue: 'false' };
+    const needle = text.toLowerCase();
+    const doomed = db.prepare(`SELECT id, text FROM state_items WHERE list = 'blockers'`).all()
+      .filter((r) => r.text.toLowerCase().includes(needle));
+    const del = db.prepare(`DELETE FROM state_items WHERE id = ?`);
+    doomed.forEach((r) => del.run(r.id));
+    return { out: { resolved: true, blocker: text }, rawValue: 'true' };
+  });
+}
+
+function cmdStateRecordSession(cwd, options, raw) {
+  const now = new Date().toISOString();
+  const writes = [
+    ['Last session', now],
+    ['Last Date', now],
+    ...(options.stopped_at ? [['Stopped At', options.stopped_at]] : []),
+    ['Resume File', options.resume_file || 'None'],
+  ];
+  return withStateWrite(cwd, raw, (db) => {
+    const updated = writes.filter(([name, value]) => fieldWrite(db, name, value)).map(([name]) => name);
+    return updated.length > 0
+      ? { out: { recorded: true, updated }, rawValue: 'true' }
+      : { out: { recorded: false, reason: 'No session fields found in STATE.md' }, rawValue: 'false' };
+  });
 }
 
 function stateReplaceField(content, fieldName, newValue) {
@@ -1908,422 +2184,6 @@ function stateReplaceFieldTolerant(content, fieldName, newValue) {
     return content.replace(pattern, `$1${newValue}`);
   }
   return null;
-}
-
-// Composite parser for the real STATE.md "Plan: {N} of {M}{suffix}" line, which
-// encodes both the current plan number and the total in a single plain-prose
-// line (there is no separate bold "Total Plans in Phase" field in the real file).
-function parsePlanProgressLine(content) {
-  const pattern = /^[ \t]*Plan:[ \t]*(\d+)[ \t]*of[ \t]*(\d+)[ \t]*(.*)$/im;
-  const match = content.match(pattern);
-  if (!match) return null;
-  return {
-    currentPlan: parseInt(match[1], 10),
-    totalPlans: parseInt(match[2], 10),
-    suffix: match[3].trim(),
-    lineText: match[0],
-  };
-}
-
-// Reconstructs and replaces the "Plan: {N} of {M}{suffix}" line, preserving the
-// suffix prose verbatim (only the current-plan number is this command's job --
-// the suffix's narrative text is not this command's responsibility to rewrite).
-function replacePlanProgressLine(content, newCurrentPlan, totalPlans, suffix) {
-  const pattern = /^[ \t]*Plan:[ \t]*(\d+)[ \t]*of[ \t]*(\d+)[ \t]*(.*)$/im;
-  if (!pattern.test(content)) return null;
-  const newLine = `Plan: ${newCurrentPlan} of ${totalPlans}${suffix ? ' ' + suffix : ''}`;
-  return content.replace(pattern, newLine);
-}
-
-// Plan counts of the phase STATE.md names ("Phase: 2 of 4 ..." / "**Current Phase:** 2"), from disk.
-function stateDiskPlanCounts(cwd, content, phaseOverride) {
-  const m = phaseOverride ? [null, String(phaseOverride)] : content.match(/^\s*(?:\*\*)?(?:Current )?Phase:(?:\*\*)?\s*(\d+[a-z]?(?:\.\d+)?)/im);
-  if (!m) return null;
-  const info = findPhaseInternal(cwd, m[1]);
-  if (!info || !info.plans || info.plans.length === 0) return null;
-  return { plans: info.plans.length, summaries: info.summaries.length };
-}
-
-// STATE.md accumulates history ("Plan: 400-52 complete ...", "Status: ..." of earlier phases), so a first-match field regex edits the wrong
-// phase. The current position is the block that starts at the Phase line under "## Current Position" (else the file's first Phase line)
-// and runs to the next heading, at most 12 lines. No Phase line: the whole file is the window (older shapes).
-function stateWindow(content) {
-  const lines = content.split('\n');
-  const isPhase = (l) => /^\s*(?:\*\*)?(?:Current )?Phase:(?:\*\*)?\s*\d/i.test(l);
-  const head = lines.findIndex((l) => /^#{1,6}\s*Current Position\b/i.test(l));
-  let start = -1;
-  for (let i = head === -1 ? 0 : head + 1; i < lines.length; i++) {
-    if (head !== -1 && /^#{1,6}\s/.test(lines[i])) break;
-    if (isPhase(lines[i])) { start = i; break; }
-  }
-  if (start === -1 && head !== -1) start = lines.findIndex(isPhase);
-  if (start === -1) return { pre: '', win: content, post: '' };
-  let end = start + 1;
-  while (end < lines.length && end < start + 12 && !/^#{1,6}\s/.test(lines[end])) end++;
-  return { pre: lines.slice(0, start).map((l) => l + '\n').join(''), win: lines.slice(start, end).join('\n'), post: end < lines.length ? '\n' + lines.slice(end).join('\n') : '' };
-}
-
-// `state patch` / `state update`: a bold `**Field:**` anywhere, else a plain `Field:` line of the current-position window.
-function stateSetField(content, field, value) {
-  const bold = stateReplaceField(content, field, value);
-  if (bold !== null) return bold;
-  const { pre, win, post } = stateWindow(content);
-  const pattern = new RegExp(`^([ \\t]*${field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:[ \\t]*).*$`, 'im');
-  return pattern.test(win) ? pre + win.replace(pattern, (_, lead) => lead + value) + post : null;
-}
-
-// The counter says last plan but no phase directory confirms it: Status stays as it is.
-function unverifiedLast(cwd, raw, currentPlan, totalPlans) {
-  const warning = 'state advance-plan: the Plan counter reads last plan but no phase directory confirms it (pass --phase); STATE.md left unchanged';
-  process.stderr.write(warning + '\n');
-  output({ advanced: false, reason: 'unverified_last_plan', current_plan: currentPlan, total_plans: totalPlans, warning }, raw, 'false');
-}
-
-function cmdStateAdvancePlan(cwd, raw, opts = {}) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw, undefined, 1); return; }
-
-  const split = stateWindow(fs.readFileSync(statePath, 'utf-8'));
-  let content = split.win;
-  const save = () => atomicWriteFileSync(statePath, split.pre + content + split.post);
-  const today = new Date().toISOString().split('T')[0];
-
-  // Try the existing bold-field path FIRST -- if both bold fields parse to
-  // valid numbers, keep the exact existing behavior unchanged (back-compat
-  // with any STATE.md already using bold fields, and with existing tests).
-  const boldCurrentPlan = parseInt(stateExtractField(content, 'Current Plan'), 10);
-  const boldTotalPlans = parseInt(stateExtractField(content, 'Total Plans in Phase'), 10);
-
-  if (!isNaN(boldCurrentPlan) && !isNaN(boldTotalPlans)) {
-    const currentPlan = boldCurrentPlan;
-    const totalPlans = boldTotalPlans;
-    const boldDisk = stateDiskPlanCounts(cwd, content, opts.phase);
-
-    if (boldDisk === null && currentPlan >= totalPlans) { unverifiedLast(cwd, raw, currentPlan, totalPlans); return; }
-    if (boldDisk !== null && boldDisk.summaries >= boldDisk.plans) {
-      content = stateReplaceField(content, 'Status', 'Phase complete — ready for verification') || content;
-      content = stateReplaceField(content, 'Last Activity', today) || content;
-      save();
-      output({ advanced: false, reason: 'last_plan', current_plan: currentPlan, total_plans: totalPlans, status: 'ready_for_verification' }, raw, 'false');
-    } else {
-      const newPlan = currentPlan + 1;
-      content = stateReplaceField(content, 'Current Plan', String(newPlan)) || content;
-      content = stateReplaceField(content, 'Status', 'Ready to execute') || content;
-      content = stateReplaceField(content, 'Last Activity', today) || content;
-      save();
-      output({ advanced: true, previous_plan: currentPlan, current_plan: newPlan, total_plans: totalPlans }, raw, 'true');
-    }
-    return;
-  }
-
-  // Fall back to the real plain-prose "Plan: {N} of {M}{suffix}" line shape.
-  // `phase complete` writes "Plan: Not started" and a plan-phase may leave no Plan line: the disk counts of the
-  // named phase (--phase, else the Phase line) stand in. A line that is neither shape warns on stderr, changes nothing and exits 0.
-  const disk = stateDiskPlanCounts(cwd, content, opts.phase);
-  let parsed = parsePlanProgressLine(content);
-  if (!parsed) {
-    const planLine = (content.match(/^\s*Plan:.*$/im) || [null])[0];
-    const unstarted = planLine === null || /^\s*Plan:\s*(?:not started|none|-|—)?\s*$/i.test(planLine);
-    if (!disk || !unstarted) {
-      // A position line this command cannot read is never rewritten and never an error: a running executor closes its plan either way.
-      const warning = `state advance-plan: cannot parse STATE.md ${planLine === null ? 'no "Plan:" line found' : `line "${planLine.trim()}"`} (expected "Plan: N of M ..."); STATE.md left unchanged`;
-      process.stderr.write(warning + '\n');
-      try { appendEvent(cwd, { type: 'state_advance_unparseable', line: planLine === null ? null : planLine.trim().slice(0, 200) }); } catch { /* the warning already stands */ }
-      output({ advanced: false, reason: 'unparseable_position', warning }, raw, 'false');
-      return;
-    }
-    const done = disk.summaries;
-    const stub = `Plan: ${done} of ${disk.plans}`;
-    content = planLine === null ? content.replace(/^(\s*Phase:.*)$/im, `$1\n${stub}`) : content.replace(/^\s*Plan:.*$/im, stub);
-    parsed = { currentPlan: done, totalPlans: disk.plans, suffix: '' };
-  } else if (disk) {
-    // The phase directory is the truth: the disk beats a stale Plan line.
-    parsed = { currentPlan: disk.summaries, totalPlans: disk.plans, suffix: parsed.suffix };
-  }
-
-  const { currentPlan, totalPlans, suffix } = parsed;
-  // Only the phase directory closes a phase: every plan there has a SUMMARY. A counter alone never does.
-  const allExecuted = disk !== null && disk.summaries >= disk.plans;
-  if (disk === null && currentPlan >= totalPlans) { unverifiedLast(cwd, raw, currentPlan, totalPlans); return; }
-
-  if (allExecuted) {
-    content = replacePlanProgressLine(content, totalPlans, totalPlans, 'in current phase complete') || content;
-    content = stateReplaceFieldTolerant(content, 'Status', 'Phase complete — ready for verification') || content;
-    content = stateReplaceFieldTolerant(content, 'Last activity', today) || content;
-    save();
-    output({ advanced: false, reason: 'last_plan', current_plan: totalPlans, total_plans: totalPlans, status: 'ready_for_verification' }, raw, 'false');
-  } else {
-    const newPlan = currentPlan + 1;
-    // The old suffix narrates the plan just finished; with disk counts available restate it from them.
-    const freshSuffix = disk ? `(${disk.summaries} of ${disk.plans} plans executed)` : suffix;
-    content = replacePlanProgressLine(content, newPlan, totalPlans, freshSuffix) || content;
-    content = stateReplaceFieldTolerant(content, 'Status', 'Ready to execute') || content;
-    content = stateReplaceFieldTolerant(content, 'Last activity', today) || content;
-    save();
-    output({ advanced: true, previous_plan: currentPlan, current_plan: newPlan, total_plans: totalPlans }, raw, 'true');
-  }
-}
-
-function cmdStateRecordMetric(cwd, options, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw); return; }
-
-  let content = fs.readFileSync(statePath, 'utf-8');
-  const { phase, plan, duration, tasks, files } = options;
-
-  if (!phase || !plan || !duration) {
-    output({ error: 'phase, plan, and duration required' }, raw);
-    return;
-  }
-  if (/^\s*0+(?:\.0+)?\s*(?:m|min|mins|minutes?|s|sec|secs|seconds?|h|hours?)?\s*$/i.test(String(duration))) {
-    output({ error: `duration "${duration}" is a placeholder zero: pass the plan's measured wall time (first dispatch begin to last dispatch end of the plan in EXECUTION_LOG.md)` }, raw, undefined, 1);
-    return;
-  }
-
-  const newRow = `| Phase ${phase} P${plan} | ${duration} | ${tasks || '-'} tasks | ${files || '-'} files |`;
-  const bump = (text) => text.replace(/(Total plans completed:\s*)(\d+)/i, (_m, h, n) => `${h}${Number(n) + 1}`);
-  const TABLE_HEAD = '| Plan | Duration | Tasks | Files |\n|------|----------|-------|-------|';
-
-  // Find Performance Metrics section and its table
-  const metricsPattern = /(##\s*Performance Metrics[\s\S]*?\n\|[^\n]+\n\|[-|\s]+\n)([\s\S]*?)(?=\n##|\n$|$)/i;
-  const metricsMatch = content.match(metricsPattern);
-
-  if (metricsMatch) {
-    const tableHeader = metricsMatch[1];
-    let tableBody = metricsMatch[2].trimEnd();
-    if (tableBody.trim() === '' || tableBody.includes('None yet')) {
-      tableBody = newRow;
-    } else {
-      tableBody = tableBody + '\n' + newRow;
-    }
-    content = content.replace(metricsPattern, () => `${bump(tableHeader)}${tableBody}\n`);
-    atomicWriteFileSync(statePath, content);
-    output({ recorded: true, phase, plan, duration }, raw, 'true');
-    return;
-  }
-
-  // The roadmapper writes a Velocity-only section (no table), and a hand-trimmed STATE.md may have none: create what is missing.
-  const section = content.match(/^##\s*Performance Metrics[^\n]*\n[\s\S]*?(?=\n##\s|(?![\s\S]))/im);
-  if (section) {
-    const body = section[0].replace(/\n+$/, '');
-    content = content.replace(section[0], () => `${bump(body)}\n\n${TABLE_HEAD}\n${newRow}\n`);
-  } else {
-    content = `${content.replace(/\n*$/, '\n')}\n## Performance Metrics\n\n**Velocity:**\n- Total plans completed: 1\n\n${TABLE_HEAD}\n${newRow}\n`;
-  }
-  atomicWriteFileSync(statePath, content);
-  output({ recorded: true, phase, plan, duration, created_table: true }, raw, 'true');
-}
-
-// Roadmap phases (unchecked) that have no PLAN.md in any phase directory.
-function countUnplannedRoadmapPhases(cwd) {
-  let roadmap;
-  try { roadmap = fs.readFileSync(path.join(cwd, '.planning', 'ROADMAP.md'), 'utf-8'); } catch { return 0; }
-  const nums = new Set();
-  for (const m of roadmap.matchAll(/^#{2,4}\s*Phase\s+(\d+[a-z]?(?:\.\d+)?)\s*[:\u2014-]/gim)) nums.add(m[1]);
-  let unplanned = 0;
-  for (const n of nums) {
-    const done = new RegExp(`^\\s*-\\s*\\[x\\].*Phase\\s+${n.replace('.', '\\.')}[:\\s]`, 'im').test(roadmap);
-    if (done) continue;
-    const info = findPhaseInternal(cwd, n);
-    if (!info || !info.plans || info.plans.length === 0) unplanned++;
-  }
-  return unplanned;
-}
-
-function cmdStateUpdateProgress(cwd, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw); return; }
-
-  let content = fs.readFileSync(statePath, 'utf-8');
-
-  // Count summaries across all phases
-  const phasesDir = path.join(cwd, '.planning', 'phases');
-  let totalPlans = 0;
-  let totalSummaries = 0;
-
-  if (fs.existsSync(phasesDir)) {
-    const phaseDirs = fs.readdirSync(phasesDir, { withFileTypes: true })
-      .filter(e => e.isDirectory()).map(e => e.name);
-    for (const dir of phaseDirs) {
-      const files = fs.readdirSync(path.join(phasesDir, dir));
-      totalPlans += files.filter(f => f.match(/-PLAN\.md$/i)).length;
-      totalSummaries += files.filter(f => f.match(/-SUMMARY\.md$/i)).length;
-    }
-  }
-
-  // A roadmap phase with no plan on disk still has work: count it as one plan (a lower bound) so unplanned phases keep the percentage below 100.
-  const unplannedPhases = countUnplannedRoadmapPhases(cwd);
-  totalPlans += unplannedPhases;
-
-  const percent = totalPlans > 0 ? Math.round(totalSummaries / totalPlans * 100) : 0;
-  const barWidth = 10;
-  const filled = Math.round(percent / 100 * barWidth);
-  const bar = '\u2588'.repeat(filled) + '\u2591'.repeat(barWidth - filled);
-  const progressStr = `[${bar}] ${percent}%`;
-
-  // Try the existing bold `**Progress:**` pattern first (unchanged behavior),
-  // fall back to the real plain (non-bold) `Progress:` line.
-  const boldProgressPattern = /(\*\*Progress:\*\*\s*).*/i;
-  const plainProgressPattern = /^(\s*Progress:\s*).*/im;
-
-  // Some projects track progress in a non-percentage convention (e.g.
-  // "N/M phases \u00b7 N/M requirements (notes...)") instead of a "[bar] N%"
-  // string. totalPlans/totalSummaries here counts PLAN.md/SUMMARY.md files
-  // across every phase directory on disk -- an entirely different metric
-  // from that convention. Blindly overwriting a non-percentage line with a
-  // computed percentage silently destroys real content (observed: a
-  // hand-maintained "1/22 phases * 1/32 requirements (...)" note replaced
-  // with a bogus "103%"/"104%" on repeated calls). Detect this up front and
-  // skip rather than guess -- callers that want the percent format can still
-  // get it by writing an initial "[bar] N%"-shaped line themselves.
-  const existingBoldMatch = content.match(/\*\*Progress:\*\*\s*(.*)/i);
-  const existingPlainMatch = content.match(/^\s*Progress:\s*(.*)$/im);
-  const existingValue = existingBoldMatch ? existingBoldMatch[1] : (existingPlainMatch ? existingPlainMatch[1] : null);
-  const looksLikePercentFormat = existingValue === null
-    || /^\s*$/.test(existingValue)
-    || /\d+%/.test(existingValue);
-
-  if (existingValue !== null && !looksLikePercentFormat) {
-    output({
-      updated: false,
-      reason: 'Progress line uses a non-percentage format -- skipped to avoid overwriting it with a computed percentage. Update it manually or with a project-specific mutator.',
-      existing: existingValue,
-    }, raw, 'false');
-    return;
-  }
-
-  if (boldProgressPattern.test(content)) {
-    content = content.replace(boldProgressPattern, `$1${progressStr}`);
-    atomicWriteFileSync(statePath, content);
-    output({ updated: true, percent, completed: totalSummaries, total: totalPlans, unplanned_phases: unplannedPhases, bar: progressStr }, raw, progressStr);
-  } else if (plainProgressPattern.test(content)) {
-    content = content.replace(plainProgressPattern, `$1${progressStr}`);
-    atomicWriteFileSync(statePath, content);
-    output({ updated: true, percent, completed: totalSummaries, total: totalPlans, unplanned_phases: unplannedPhases, bar: progressStr }, raw, progressStr);
-  } else {
-    output({ updated: false, reason: 'Progress field not found in STATE.md' }, raw, 'false');
-  }
-}
-
-function cmdStateAddDecision(cwd, options, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw); return; }
-
-  const { phase, summary, rationale } = options;
-  if (!summary) { output({ error: 'summary required' }, raw); return; }
-
-  let content = fs.readFileSync(statePath, 'utf-8');
-  const entry = `- [Phase ${phase || '?'}]: ${summary}${rationale ? ` — ${rationale}` : ''}`;
-
-  // Find Decisions section (various heading patterns)
-  const sectionPattern = /(###?\s*(?:Decisions|Decisions Made|Accumulated.*Decisions)\s*\n)([\s\S]*?)(?=\n###?|\n##[^#]|$)/i;
-  const match = content.match(sectionPattern);
-
-  if (match) {
-    let sectionBody = match[2];
-    // Remove placeholders
-    sectionBody = sectionBody.replace(/None yet\.?\s*\n?/gi, '').replace(/No decisions yet\.?\s*\n?/gi, '');
-    sectionBody = sectionBody.trimEnd() + '\n' + entry + '\n';
-    content = content.replace(sectionPattern, `${match[1]}${sectionBody}`);
-    atomicWriteFileSync(statePath, content);
-    output({ added: true, decision: entry }, raw, 'true');
-  } else {
-    output({ added: false, reason: 'Decisions section not found in STATE.md' }, raw, 'false');
-  }
-}
-
-function cmdStateAddBlocker(cwd, text, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw); return; }
-  if (!text) { output({ error: 'text required' }, raw); return; }
-
-  let content = fs.readFileSync(statePath, 'utf-8');
-  const entry = `- ${text}`;
-
-  const sectionPattern = /(###?\s*(?:Blockers|Blockers\/Concerns|Concerns)\s*\n)([\s\S]*?)(?=\n###?|\n##[^#]|$)/i;
-  const match = content.match(sectionPattern);
-
-  if (match) {
-    let sectionBody = match[2];
-    sectionBody = sectionBody.replace(/None\.?\s*\n?/gi, '').replace(/None yet\.?\s*\n?/gi, '');
-    sectionBody = sectionBody.trimEnd() + '\n' + entry + '\n';
-    content = content.replace(sectionPattern, `${match[1]}${sectionBody}`);
-    atomicWriteFileSync(statePath, content);
-    output({ added: true, blocker: text }, raw, 'true');
-  } else {
-    output({ added: false, reason: 'Blockers section not found in STATE.md' }, raw, 'false');
-  }
-}
-
-function cmdStateResolveBlocker(cwd, text, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw); return; }
-  if (!text) { output({ error: 'text required' }, raw); return; }
-
-  let content = fs.readFileSync(statePath, 'utf-8');
-
-  const sectionPattern = /(###?\s*(?:Blockers|Blockers\/Concerns|Concerns)\s*\n)([\s\S]*?)(?=\n###?|\n##[^#]|$)/i;
-  const match = content.match(sectionPattern);
-
-  if (match) {
-    const sectionBody = match[2];
-    const lines = sectionBody.split('\n');
-    const filtered = lines.filter(line => {
-      if (!line.startsWith('- ')) return true;
-      return !line.toLowerCase().includes(text.toLowerCase());
-    });
-
-    let newBody = filtered.join('\n');
-    // If section is now empty, add placeholder
-    if (!newBody.trim() || !newBody.includes('- ')) {
-      newBody = 'None\n';
-    }
-
-    content = content.replace(sectionPattern, `${match[1]}${newBody}`);
-    atomicWriteFileSync(statePath, content);
-    output({ resolved: true, blocker: text }, raw, 'true');
-  } else {
-    output({ resolved: false, reason: 'Blockers section not found in STATE.md' }, raw, 'false');
-  }
-}
-
-function cmdStateRecordSession(cwd, options, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw); return; }
-
-  let content = fs.readFileSync(statePath, 'utf-8');
-  const now = new Date().toISOString();
-  const updated = [];
-
-  // Update Last session / Last Date -- stateReplaceFieldTolerant (bold-first,
-  // plain-prose-fallback, per the 51-01 STATE.md-tolerance convention) since
-  // the real STATE.md's "## Session Continuity" section is plain prose
-  // ("Last session: ..."), not bold ("**Last session:**"). The bold-only
-  // stateReplaceField silently no-ops against the real file's shape.
-  let result = stateReplaceFieldTolerant(content, 'Last session', now);
-  if (result) { content = result; updated.push('Last session'); }
-  result = stateReplaceFieldTolerant(content, 'Last Date', now);
-  if (result) { content = result; updated.push('Last Date'); }
-
-  // Update Stopped at
-  if (options.stopped_at) {
-    result = stateReplaceFieldTolerant(content, 'Stopped At', options.stopped_at);
-    if (!result) result = stateReplaceFieldTolerant(content, 'Stopped at', options.stopped_at);
-    if (result) { content = result; updated.push('Stopped At'); }
-  }
-
-  // Update Resume file
-  const resumeFile = options.resume_file || 'None';
-  result = stateReplaceFieldTolerant(content, 'Resume File', resumeFile);
-  if (!result) result = stateReplaceFieldTolerant(content, 'Resume file', resumeFile);
-  if (result) { content = result; updated.push('Resume File'); }
-
-  if (updated.length > 0) {
-    atomicWriteFileSync(statePath, content);
-    output({ recorded: true, updated }, raw, 'true');
-  } else {
-    output({ recorded: false, reason: 'No session fields found in STATE.md' }, raw, 'false');
-  }
 }
 
 function cmdResolveModel(cwd, agentType, raw) {
@@ -2928,6 +2788,12 @@ function cmdPhasePlanIndex(cwd, phase, raw) {
 
 // ─── State store (Phase 63): migrate planning files into lib/store, render generated views ───
 
+// The store is lib/store at the repo root; an installed tree carries it at get-shit-done/lib/store (see bin/install.js).
+function loadStore() {
+  const installed = path.join(__dirname, '..', 'lib', 'store', 'index.js');
+  return require(fs.existsSync(installed) ? installed : '../../lib/store/index.js');
+}
+
 const STATE_VIEW_MARKER = '<!-- generated by gsd-tools state render from the GSD store; do not edit -->';
 const STATE_FIELD_SECTIONS = ['Current Position', 'Session Continuity', 'Performance Metrics'];
 const STATE_LIST_HEADINGS = {
@@ -3103,7 +2969,7 @@ function planRowsOnDisk(cwd, phase) {
 }
 
 function cmdStateMigrate(cwd, raw) {
-  const store = require('../../lib/store/index.js');
+  const store = loadStore();
   const { load: loadDecisions } = require('./decisions.js');
   const planningDir = path.join(cwd, '.planning');
   const readOpt = (name) => {
@@ -3227,12 +3093,10 @@ function renderViews(db, cwd, views) {
     atomicWriteFileSync(path.join(planning, name), `${STATE_VIEW_MARKER}\n${body}`);
     written.push(`.planning/${name}`);
   };
-  const stateTemplate = db.prepare(`SELECT value FROM kv WHERE key = 'view:STATE.md'`).get();
-  if (views.includes('STATE.md') && stateTemplate) {
-    const fields = db.prepare(`SELECT key, value FROM kv WHERE key LIKE 'field:%'`).all()
-      .map((r) => ({ name: r.key.slice('field:'.length), value: r.value }));
-    const items = db.prepare(`SELECT list, text FROM state_items ORDER BY id`).all();
-    writeView('STATE.md', renderStateText(stateTemplate.value, fields, items));
+  const stateFile = stateFileText(db);
+  if (views.includes('STATE.md') && stateFile !== null) {
+    atomicWriteFileSync(path.join(planning, 'STATE.md'), stateFile);
+    written.push('.planning/STATE.md');
   }
   const roadmapTemplate = db.prepare(`SELECT value FROM kv WHERE key = 'view:ROADMAP.md'`).get();
   if (views.includes('ROADMAP.md') && roadmapTemplate) {
@@ -3254,7 +3118,7 @@ function renderViews(db, cwd, views) {
 }
 
 function cmdStateRender(cwd, raw) {
-  const store = require('../../lib/store/index.js');
+  const store = loadStore();
   let rendered;
   try {
     const db = store.openStore(cwd);
@@ -14021,19 +13885,15 @@ async function main() {
         cmdStateUpdateProgress(cwd, raw);
       } else if (subcommand === 'add-decision') {
         const phaseIdx = args.indexOf('--phase');
-        const summaryIdx = args.indexOf('--summary');
-        const rationaleIdx = args.indexOf('--rationale');
         cmdStateAddDecision(cwd, {
           phase: phaseIdx !== -1 ? args[phaseIdx + 1] : null,
-          summary: summaryIdx !== -1 ? args[summaryIdx + 1] : null,
-          rationale: rationaleIdx !== -1 ? args[rationaleIdx + 1] : '',
+          summary: stateArgText(args, 'summary'),
+          rationale: stateArgText(args, 'rationale') ?? '',
         }, raw);
       } else if (subcommand === 'add-blocker') {
-        const textIdx = args.indexOf('--text');
-        cmdStateAddBlocker(cwd, textIdx !== -1 ? args[textIdx + 1] : null, raw);
+        cmdStateAddBlocker(cwd, stateArgText(args, 'text'), raw);
       } else if (subcommand === 'resolve-blocker') {
-        const textIdx = args.indexOf('--text');
-        cmdStateResolveBlocker(cwd, textIdx !== -1 ? args[textIdx + 1] : null, raw);
+        cmdStateResolveBlocker(cwd, stateArgText(args, 'text'), raw);
       } else if (subcommand === 'record-session') {
         const stoppedIdx = args.indexOf('--stopped-at');
         const resumeIdx = args.indexOf('--resume-file');
