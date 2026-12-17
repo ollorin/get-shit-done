@@ -120,6 +120,8 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 **Requirements:** MILE-42, MILE-48
 **Success Criteria** (what must be TRUE):
 1. Each listed command, and `milestone complete`, keeps its CLI contract and writes through the store; the state change and its run event are one transaction; ids (D-, A-, findings) are allocated by the store. No command writes STATE.md or ROADMAP.md outside the store render (63-R03, D-01); new-project and the execute-phase init run `state migrate` when the store has no `view:STATE.md`, so workflow state writes do not exit 1 (63-R05).
+   - 64-NEWPROJ (owner): `/gsd:new-project` initialises the store (`state migrate` after STATE.md/ROADMAP.md are written).
+   - 64-ROLLOUT (owner): `project upgrade` runs the same migrate for each registered project whose store has no `view:STATE.md`, refuses that project (not the run) when migrate refuses, includes the re-rendered views in that project's upgrade commit; a second run changes nothing; execute-phase-init auto-migrate stays as the safety net.
 2. A committed review table lists every state command with its verdict (ported / deleted) and reason.
 3. A grep test over `agents/`, `commands/`, `get-shit-done/workflows/` fails on any instruction to hand-edit a state file; current prose passes it.
 4. `decisions amend` works for A- and D- rows; roadmap-dispatch no longer folds synonyms into "completed".
