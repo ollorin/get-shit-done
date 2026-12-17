@@ -20,6 +20,9 @@
   - 54: Structured Handoffs & Invariant Re-Injection · 55: Failures-to-Regression Pipeline · 56: Reflective Prompt Optimization
   - 57: Outcome-Informed Routing Ledger & Bounded Escalation · 58: Honest Token Accounting · 59: Dormant Quality Agents Wired In
   - 60: Adversarial Plan Review · 61: Project-Aware Pre-PR Gate
+- 🚧 **v1.16.0 SQLite Project State** — Phases 62-68 (in progress)
+  - 62: SQLite Store Foundation · 63: State Command Surface · 64: Migration & Rendered Views · 65: Worktree Registry & Reaper
+  - 66: Parallel Phase Dispatcher · 67: Parallel Plan Dispatcher · 68: Command Review & Prose Cleanup
 
 ## Phases
 
@@ -809,6 +812,138 @@ Plans:
 | 59. Dormant Quality Agents Wired In | v1.15.0 | 4/4 | Complete | 2026-07-06 |
 | 60. Adversarial Plan Review | v1.15.0 | 3/3 | Complete | 2026-07-06 |
 | 61. Project-Aware Pre-PR Gate | v1.15.0 | 3/3 | Complete | 2026-07-06 |
+| 62. SQLite Store Foundation | v1.16.0 | 0/3 | Not started | - |
+| 63. State Command Surface | v1.16.0 | 0/3 | Not started | - |
+| 64. Migration & Rendered Views | v1.16.0 | 0/3 | Not started | - |
+| 65. Worktree Registry & Reaper | v1.16.0 | 0/3 | Not started | - |
+| 66. Parallel Phase Dispatcher | v1.16.0 | 0/3 | Not started | - |
+| 67. Parallel Plan Dispatcher | v1.16.0 | 0/3 | Not started | - |
+| 68. Command Review & Prose Cleanup | v1.16.0 | 0/3 | Not started | - |
 
 ---
-*Roadmap created: 2026-02-15 | Last updated: 2026-07-06 — v1.15.0 Self-Improving Quality Loop SHIPPED: phases 54-61 complete (MILE-32..41 from self-improving-quality-loop PRD), 27 plans, 905/905 tests. Full details archived to `.planning/milestones/v1.15.0-ROADMAP.md`.*
+
+<details>
+<summary>🚧 v1.16.0 SQLite Project State (Phases 62-68) — IN PROGRESS</summary>
+
+#### Phase 62: SQLite Store Foundation
+
+**Goal:** SQLite store foundation: schema, WAL, transactions, ID allocation, status enums
+**Depends on:** (none — foundation phase)
+**Requirements:** MILE-42 (US-1)
+**Success Criteria** (what must be TRUE):
+  1. Store opens in WAL mode with busy timeout; `BEGIN IMMEDIATE` transactions complete under contention
+  2. Schema created with tables for milestones, phases, plans, decisions, run-events, leases, worktrees, checkpoints, waivers
+  3. IDs for decisions, phases, plans, findings allocated by store; concurrent callers never receive duplicates
+  4. Status values are an allow-list; synonyms ("done", "ok") are rejected with a clear error
+**Plans:** 3/3 plans pending
+
+Plans:
+- [ ] 62-01: Store module with better-sqlite3, WAL mode, busy timeout, transaction helpers
+- [ ] 62-02: Schema creation/migration with tables for all state entities, foreign keys, indexes
+- [ ] 62-03: ID allocation (monotonic per type), status enum enforcement, concurrency test (8 writers × 50 updates)
+
+#### Phase 63: State Command Surface
+
+**Goal:** All `gsd-tools state *`, `roadmap *`, `phase *`, `roadmap-dispatch` read/write store
+**Depends on:** Phase 62
+**Requirements:** MILE-42 (US-1)
+**Success Criteria** (what must be TRUE):
+  1. All state commands (`state *`, `roadmap *`, `phase add|insert|remove|complete`, `roadmap-dispatch`) read/write the store, not markdown/JSON files
+  2. Commands address phases and plans by store ID; a write targeting an unknown ID fails with a clear error
+  3. A state change and its run event are committed in the same transaction; resume/checkpoint state written in that transaction
+**Plans:** 3/3 plans pending
+
+Plans:
+- [ ] 63-01: Port `gsd-tools state` commands to store (get, set, advance-phase, advance-plan, render)
+- [ ] 63-02: Port `roadmap` and `phase` commands; `roadmap-dispatch next` returns all ready phases up to cap
+- [ ] 63-03: Port decisions, execution-log, leases, waivers, checkpoints; all commands use store IDs; API tests per US-1
+
+#### Phase 64: Migration & Rendered Views
+
+**Goal:** Idempotent import, render STATE.md/ROADMAP.md/DECISIONS.md, round-trip, stale-view check
+**Depends on:** Phases 62, 63
+**Requirements:** MILE-43 (US-2, US-3)
+**Success Criteria** (what must be TRUE):
+  1. `gsd-tools state migrate` imports STATE.md, ROADMAP.md, DECISIONS.jsonl, JSON/JSONL state files, and phase frontmatter statuses idempotently; reports what was imported
+  2. `gsd-tools state render` writes STATE.md, ROADMAP.md, DECISIONS.md from the store marked "generated, do not edit"
+  3. A check fails when a committed rendered view differs from what the store renders at that point (stale or hand-edited view)
+  4. Deleting the store and re-running migration on committed views restores identical state
+**Plans:** 3/3 plans pending
+
+Plans:
+- [ ] 64-01: Migration command — parses all source files, imports to store, idempotent, reports counts
+- [ ] 64-02: Render command — writes STATE.md, ROADMAP.md, DECISIONS.md from store with generated notice
+- [ ] 64-03: Stale-view check command; round-trip test (migrate → render → migrate); casino-mall fixture test
+
+#### Phase 65: Worktree Registry & Reaper
+
+**Goal:** Registration, clean/dirty orphan handling, shared store location, rerun recovery
+**Depends on:** Phases 62, 64
+**Requirements:** MILE-44 (US-2, US-7)
+**Success Criteria** (what must be TRUE):
+  1. Every worktree GSD creates is registered in the store with owner, branch, phase/plan, and lease
+  2. `gsd-tools worktree reap` removes a registered worktree when its owner is gone and branch has no unmerged work; dirty orphans are reported, not deleted
+  3. The runner calls the reaper at start; a rerun after a killed run creates its worktree even when the old branch exists
+  4. No new worktree is created while an unreaped orphan exists
+**Plans:** 3/3 plans pending
+
+Plans:
+- [ ] 65-01: Worktree registration in store (path from `git rev-parse --git-common-dir`/gsd-state.db)
+- [ ] 65-02: Reaper command — clean orphan deletion, dirty orphan reporting, lease-expiry TTL
+- [ ] 65-03: Runner integration — reaper called at start; rerun works with existing branch; no new worktree while orphan exists
+
+#### Phase 66: Parallel Phase Dispatcher
+
+**Goal:** Ready phases up to cap, finish-first, overlap detection, `execute-roadmap` parallel start
+**Depends on:** Phases 62, 63, 64
+**Requirements:** MILE-45 (US-5)
+**Success Criteria** (what must be TRUE):
+  1. `roadmap-dispatch next` returns all phases whose dependencies are complete, up to `parallel.max_phases`, and reports free slots
+  2. Finish-first: a started phase consumes free slots before a new phase starts
+  3. Phases with overlapping declared file claims are not dispatched together
+  4. Given a synthetic roadmap with two independent phases and one depending on both, the first two run concurrently and the third runs after both
+**Plans:** 3/3 plans pending
+
+Plans:
+- [ ] 66-01: `roadmap-dispatch next` returns all ready phases up to cap, reports free slots
+- [ ] 66-02: Finish-first scheduling; overlap detection (prefix/directory match); phase claims from ROADMAP.md
+- [ ] 66-03: `execute-roadmap` integration — spawns returned phases in parallel; synthetic roadmap integration test
+
+#### Phase 67: Parallel Plan Dispatcher
+
+**Goal:** Wave assignment, plan checker flag, file-disjoint dispatch up to cap
+**Depends on:** Phases 62, 63, 66
+**Requirements:** MILE-46 (US-6)
+**Success Criteria** (what must be TRUE):
+  1. The planner always assigns waves; file-disjoint, dependency-free plans share a wave
+  2. The plan checker flags a plan set that serialises independent, file-disjoint plans without a stated reason
+  3. The dispatcher returns every ready plan of the phase up to `parallel.max_plans`; overlap and lease checks remain the gate
+**Plans:** 3/3 plans pending
+
+Plans:
+- [ ] 67-01: Planner wave assignment — depends_on + file-disjoint = same wave
+- [ ] 67-02: Plan checker flags serialised independent file-disjoint plans
+- [ ] 67-03: Plan dispatcher returns ready plans up to cap; integration test with two ready file-disjoint plans
+
+#### Phase 68: Command Review & Prose Cleanup
+
+**Goal:** Command verdict table, delete markdown-patching code, remove hand-edit instructions, `decisions amend` for A- rows
+**Depends on:** Phases 62-67
+**Requirements:** MILE-47 (US-4)
+**Success Criteria** (what must be TRUE):
+  1. A review table is committed listing each state command, its verdict (reuse/rewrite/delete), and reason
+  2. `atomicWriteFileSync` is no longer used for state; separate JSON/JSONL state files are removed
+  3. No workflow or agent prose instructs a hand edit of STATE.md, ROADMAP.md, DECISIONS, or JSON state files; a grep test fails on any new such instruction
+  4. `decisions amend` works for A- rows as well as D- rows through the store
+**Plans:** 3/3 plans pending
+
+Plans:
+- [ ] 68-01: Command review table committed in research/first phase
+- [ ] 68-02: Remove `atomicWriteFileSync` for state; delete JSON/JSONL state files (no dual-write)
+- [ ] 68-03: Grep test for hand-edit instructions; `decisions amend` extended to A- rows; all removed tests deleted/rewritten
+
+</details>
+
+---
+
+*Roadmap created: 2026-02-15 | Last updated: 2026-12-17 — v1.16.0 SQLite Project State STARTED: phases 62-68 added (MILE-42..47 from sqlite-project-state PRD), 7 phases, 21 plans planned. Previous: v1.15.0 Self-Improving Quality Loop SHIPPED: phases 54-61 complete (MILE-32..41), 27 plans, 905/905 tests. Full details archived to `.planning/milestones/v1.15.0-ROADMAP.md`.*
