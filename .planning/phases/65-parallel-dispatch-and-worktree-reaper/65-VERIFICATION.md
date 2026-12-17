@@ -5,14 +5,20 @@ verified_commit: 0c3fa063
 status: passed
 ui_qa_ran: false  # no UI files: CLI/tooling repo
 open_critical_high: 0
+re_verification:
+  previous_status: gaps_found
+  gaps_closed:
+    - "Parallel phase start reliable (F65-04): per-phase worktree lanes, --exclude, --plan leases (fix 9c81ebc2)"
+  gaps_remaining: []
+  regressions: []
 ---
 
 # Phase 65: Parallel dispatch and worktree reaper - Verification Report
 
 **Phase Goal:** The roadmap dispatcher returns every ready phase up to a cap, finish-first; the phase dispatcher returns every ready file-disjoint plan up to a cap; worktrees are registered in the store and orphans are reaped.
 **Verified:** 2026-12-17 at HEAD 0c3fa063 (diff 025554e1..HEAD)
-**Status:** passed
-**Re-verification:** No
+**Status:** passed (final review 65-REVIEW.md re-checked: F65-01..F65-07 closed)
+**Re-verification:** Yes (after fix 9c81ebc2, 9f96a815)
 
 ## Observable Truths
 
@@ -57,7 +63,7 @@ No `stack.gates` in `.planning/config.json` of this repo and no gate scripts shi
 
 ## Gaps Summary
 
-None. All four criteria and the hard constraints trace to code and passing tests.
+Final review (65-REVIEW.md, probe captures/65-review-probe.txt 14/14 PASS): criteria 1-4 hold at the code level, but F65-04 (HIGH) - default-on parallel phases share one checkout with no per-phase worktree and no effective cross-phase overlap gate - makes criterion 1's parallel start unreliable. MEDIUM F65-05 and LOW F65-01/02/03/06 are listed there with fixes.
 
 _Verified: 2026-12-17_
 _Verifier: Claude (gsd-verifier)_
