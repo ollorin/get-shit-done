@@ -94,6 +94,31 @@ test('reap keeps dirty and unmerged orphans untouched', async () => {
   assert.ok(fs.existsSync(wtPath('1-01')) && branchExists('1-01') && rows().length === 1);
 });
 
+test('reap and remove keep an orphan lane that holds a nested plan worktree with uncommitted work', async () => {
+  write('.gitignore', '.tmp/\n');
+  git('add', '.gitignore');
+  git('commit', '-q', '-m', 'ignore');
+  const child = spawn('sleep', ['30']);
+  const exited = new Promise((r) => child.on('exit', r));
+  const owner = String(child.pid);
+  const lane = gsd('worktree', 'add', '--phase', '1', '--owner-pid', owner);
+  assert.strictEqual(lane.status, 0, lane.text);
+  const nested = spawnSync('node', [TOOL, 'worktree', 'add', '--phase', '1', '--plan', '1-01', '--owner-pid', owner], { cwd: lane.json.path, encoding: 'utf8' });
+  assert.strictEqual(nested.status, 0, nested.stderr);
+  const work = path.join(JSON.parse(nested.stdout).path, 'work.txt');
+  fs.writeFileSync(work, 'uncommitted');
+  child.kill();
+  await exited;
+  const r = gsd('worktree', 'reap');
+  assert.ok(r.json.kept.some((w) => w.path === lane.json.path && w.reason === 'contains_worktree'), r.text);
+  assert.ok(!r.json.removed.some((w) => w.path === lane.json.path));
+  assert.strictEqual(fs.readFileSync(work, 'utf8'), 'uncommitted');
+  const rm = gsd('worktree', 'remove', '--phase', '1');
+  assert.strictEqual(rm.status, 1);
+  assert.match(rm.text, /contains_worktree/);
+  assert.ok(fs.existsSync(work));
+});
+
 test('a rerun adopts a dirty orphan, or attaches the branch left behind', async () => {
   await addOrphan('1-01');
   fs.writeFileSync(path.join(wtPath('1-01'), 'wip.txt'), 'wip');

@@ -13,7 +13,8 @@ const rowsOf = (db) => db.prepare('SELECT * FROM worktrees ORDER BY created_at, 
 const info = (r) => ({ path: r.path, branch: r.branch, phase: r.phase_id, plan: r.plan_id });
 
 // dirty (or unreadable) beats unmerged; a missing directory holds no uncommitted work; an unresolvable base is unmerged.
-function unsafeReason({ git, cwd }, row) {
+function unsafeReason({ db, git, cwd }, row) {
+  if (rowsOf(db).some((r) => r.path.startsWith(row.path + path.sep))) return 'contains_worktree';
   if (fs.existsSync(row.path)) {
     const s = git(['status', '--porcelain'], row.path);
     if (s.status !== 0 || s.stdout.trim() !== '') return 'dirty';
