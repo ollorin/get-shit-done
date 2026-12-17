@@ -66,12 +66,11 @@ function add(ctx, { phase, plan, lease, ownerPid }) {
   return { out, events: [{ type: 'worktree_add', path: wtPath, branch, phase, plan: plan || null }] };
 }
 
-function remove(ctx, { phase, plan, path: given, force }) {
+function remove(ctx, { phase, plan, force }) {
   const { db } = ctx;
   const key = plan ? `${phase}-${plan}` : phase;
-  const row = given ? db.prepare('SELECT * FROM worktrees WHERE path = ?').get(path.resolve(given))
-    : NAME_RE.test(phase || '') ? db.prepare('SELECT * FROM worktrees WHERE branch = ?').get(`wt/${key}`) : undefined;
-  if (!given && !NAME_RE.test(phase || '')) return { error: 'worktree remove: --path or --phase required' };
+  if (!NAME_RE.test(phase || '')) return { error: 'worktree remove: --phase required' };
+  const row = db.prepare('SELECT * FROM worktrees WHERE branch = ?').get(`wt/${key}`);
   if (!row) return { out: { removed: false } };
   const why = force ? null : unsafeReason(ctx, row);
   if (why) return { error: `worktree remove refused: ${label(row)} is ${why}; merge it, or pass --force` };
@@ -91,11 +90,8 @@ function reap(ctx) {
     else {
       const why = unsafeReason(ctx, row);
       if (why) keep(why);
-      else {
-        const d = drop(ctx, row);
-        if (d.error) return d;
-        removed.push(info(row));
-      }
+      else if (drop(ctx, row).error) keep('remove_failed');
+      else removed.push(info(row));
     }
   }
   return { out: { removed, kept, live }, events: removed.map((e) => ({ type: 'worktree_reaped', ...e })) };

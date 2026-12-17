@@ -172,6 +172,7 @@ issue:
 - Circular dependency (A -> B -> A)
 - Future reference (plan 01 referencing plan 03's output)
 - Wave assignment inconsistent with dependencies
+- A plan with `wave` > 1 and empty `depends_on` (only `depends_on` orders execution; the plan would start with wave 1). Not applied at `spike`.
 - Two plans in the same wave that fail `gsd-tools plan overlap` (warning)
 
 **Dependency rules:**

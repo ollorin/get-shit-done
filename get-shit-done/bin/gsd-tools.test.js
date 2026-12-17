@@ -891,6 +891,11 @@ Purpose: more.
       fs.writeFileSync(path.join(tmpDir, '.planning', 'config.json'), JSON.stringify({ parallel: { max_plans: 1 } }));
       assert.deepStrictEqual(ready(), ['03-01']);
     });
+    test('max_plans above the executor cap is clamped to it', () => {
+      plan(1, { files: '[src/a.js]' }); plan(2, { files: '[src/b.js]' }); plan(3, { files: '[src/c.js]' });
+      fs.writeFileSync(path.join(tmpDir, '.planning', 'config.json'), JSON.stringify({ parallel: { max_plans: 3 } }));
+      assert.deepStrictEqual(ready(), ['03-01', '03-02']);
+    });
     test('overlap and unfinished dependencies keep a plan out', () => {
       plan(1, { files: '[src/a.js]' }); plan(2, { files: '[src/a.js]' }); plan(3, { files: '[src/c.js]', deps: '["03-01"]' });
       assert.deepStrictEqual(ready(), ['03-01']);

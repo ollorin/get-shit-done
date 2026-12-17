@@ -507,7 +507,7 @@ Valid values (case-insensitive): `haiku`, `sonnet`; any other value fails `verif
 | `must_haves` | Yes | Goal-backward verification criteria. MUST NOT be empty — every plan must have at least one verifiable truth and one artifact. |
 | `e2e_flows` | **Conditional** | REQUIRED if plan type is `frontend` or plan creates/modifies UI components (.tsx/.jsx). List of user journeys testable after this plan completes. Triggers UI QA in coordinator. Empty `[]` is only valid for backend-only plans with no UI impact. |
 
-Wave numbers are pre-computed during planning. Execute-phase reads `wave` directly from frontmatter.
+Wave numbers are pre-computed during planning for display and sort order only. Only `depends_on` orders execution: a plan that must run after another lists it in `depends_on`, never relies on a higher `wave`.
 
 ## Context Section Rules
 

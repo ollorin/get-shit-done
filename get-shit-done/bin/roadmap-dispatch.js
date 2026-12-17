@@ -133,8 +133,7 @@ function next(input) {
   const og = input.ownerGate || {};
   const waiting = (kind, status) => ({ ...base, action: WAITING, status: WAITING, blocked_by_owner_gate: kind, gate_status: status || 'pending', log: [] });
   if (og.blocked_by && og.blocked_by !== 'pr') return waiting(og.blocked_by, og.status);
-  const cap = Number.isInteger(cfg.max_phases) && cfg.max_phases >= 1 ? cfg.max_phases : 2;
-  const free = Math.max(0, cap - exclude.size);
+  const free = Math.max(0, cfg.max_phases - exclude.size);
   const item = (p) => {
     const k = phaseKey(p.number);
     const s = stateOf(k);

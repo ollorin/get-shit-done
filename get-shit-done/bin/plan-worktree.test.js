@@ -57,6 +57,18 @@ test('two disjoint plans: registered worktrees, a commit in each, two --no-ff me
   assert.strictEqual(rows().length, 0);
 });
 
+test('reap reports a failed removal as kept remove_failed and still removes the other orphan', async () => {
+  assert.strictEqual((await addOrphan('1-01')).status, 0);
+  const locked = wtPath('1-01');
+  assert.strictEqual(git('worktree', 'lock', locked).status, 0);
+  const r = gsd('worktree', 'reap');
+  assert.strictEqual(r.status, 0, r.text);
+  assert.deepStrictEqual(r.json.kept.map((w) => [w.path, w.reason]), [[locked, 'remove_failed']]);
+  assert.strictEqual(r.json.removed.length, 0);
+  assert.strictEqual(rows().length, 1);
+  assert.strictEqual(git('worktree', 'unlock', locked).status, 0);
+});
+
 test('reap removes a clean orphan and leaves a live-owner worktree', async () => {
   assert.strictEqual((await addOrphan('1-01')).status, 0);
   assert.strictEqual(gsd('worktree', 'add', '--phase', '1', '--plan', '1-02', '--owner-pid', String(process.pid)).status, 1, 'orphan blocks a new add');

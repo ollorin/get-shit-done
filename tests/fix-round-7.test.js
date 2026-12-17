@@ -94,7 +94,7 @@ describe('R7-4: per-task routing is the standard path', () => {
 describe('R7-5: `roadmap next --retry-parked` on a parked phase with a CHECKPOINT is always resumed', () => {
   test('unit: a retried parked phase resumes only when it has a checkpoint', () => {
     const phases = [{ number: '1', name: 'one', depends_on: 'None' }];
-    const run = (hasCheckpoint) => dispatch.next({ phases, events: [{ type: 'phase_parked', phase: '1' }], truth: () => false, retryParked: true, hasCheckpoint, config: {} });
+    const run = (hasCheckpoint) => dispatch.next({ phases, events: [{ type: 'phase_parked', phase: '1' }], truth: () => false, retryParked: true, hasCheckpoint, config: { max_phases: 2 } });
     assert.strictEqual(run(() => true).resumed, true);
     assert.strictEqual(run(() => false).resumed, false);
   });

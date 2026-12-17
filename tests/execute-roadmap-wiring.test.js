@@ -205,3 +205,18 @@ describe('milestone-end UI selection (step A)', () => {
     assert.doesNotMatch(stepA, /manual owner command only|run the full suite ONCE/);
   });
 });
+
+describe('F65-04 parallel phase coordinators', () => {
+  const PHASE = read('get-shit-done/workflows/execute-phase.md');
+  test('each parallel coordinator gets a phase worktree, merged --no-ff then removed', () => {
+    assert.match(ROADMAP, /2\+ entries[^\n]*`gsd-tools worktree add --phase \{N\}`/);
+    assert.match(ROADMAP, /`git merge --no-ff`[^\n]*`worktree remove --phase \{N\}`/);
+    assert.match(PHASE, /`wt\/\{N\}` lane worktree[^\n]*skip this step/);
+  });
+  test('the roadmap next command block passes --exclude', () => {
+    assert.match(ROADMAP, /NEXT=\$\(node [^\n]*roadmap next [^\n]*--exclude /);
+  });
+  test('every executor lease carries --plan', () => {
+    for (const text of [PHASE, COORD]) assert.match(text, /every executor lease carries `--plan \{plan_id\}`/);
+  });
+});

@@ -12,7 +12,7 @@
  *   state load                         Load project config + state
  *   state update <field> <value>       Update a STATE.md field
  *   worktree add --phase N [--plan P] [--lease ID] [--owner-pid PID]   Create or adopt a registered worktree
- *   worktree remove --phase N [--plan P] | --path D [--force]         Remove a registered worktree and its branch
+ *   worktree remove --phase N [--plan P] [--force]         Remove a registered worktree and its branch
  *   worktree reap                      Remove clean merged orphan worktrees, report the rest
  *   state get [section]                Get STATE.md content or section
  *   state patch --field val ...        Batch update STATE.md fields
@@ -481,7 +481,7 @@ function loadConfig(cwd) {
       plan_checker: get('plan_checker', { section: 'workflow', field: 'plan_check' }) ?? defaults.plan_checker,
       verifier: get('verifier', { section: 'workflow', field: 'verifier' }) ?? defaults.verifier,
       parallelization,
-      parallel: { max_phases: posInt((parsed.parallel || {}).max_phases), max_plans: posInt((parsed.parallel || {}).max_plans) },
+      parallel: { max_phases: posInt((parsed.parallel || {}).max_phases), max_plans: Math.min(posInt((parsed.parallel || {}).max_plans), dispatchLease.MAX_EXECUTORS) },
       nyquist_validation: get('nyquist_validation', { section: 'workflow', field: 'nyquist_validation' }) ?? defaults.nyquist_validation,
       granularity: get('granularity') ?? defaults.granularity,
       brave_search: get('brave_search') ?? defaults.brave_search,
@@ -11858,7 +11858,7 @@ function cmdWorktree(cwd, args, raw) {
   const run = { add: worktrees.add, remove: worktrees.remove, reap: worktrees.reap }[sub];
   if (!run) error('Unknown worktree subcommand. Available: add, remove, reap');
   const git = (a, dir) => { const r = spawnSync('git', a, { cwd: dir || cwd, encoding: 'utf8', timeout: 30000 }); return { status: r.status ?? 1, stdout: r.stdout || '', stderr: r.stderr || '' }; };
-  const opts = { phase: flag('--phase'), plan: flag('--plan'), lease: flag('--lease'), ownerPid: flag('--owner-pid') ? Number(flag('--owner-pid')) : undefined, path: flag('--path'), force: args.includes('--force') };
+  const opts = { phase: flag('--phase'), plan: flag('--plan'), lease: flag('--lease'), ownerPid: flag('--owner-pid') ? Number(flag('--owner-pid')) : undefined, force: args.includes('--force') };
   return withStore(cwd, raw, (db, store) => store.tx(db, () => {
     const r = run({ db, cwd, git }, opts);
     if (r.error) return { errorText: r.error };
