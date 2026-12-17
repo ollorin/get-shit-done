@@ -178,3 +178,15 @@ test('state migrate imports CHECKPOINT.json and TASK-CHECKPOINT files once; a la
   migrateFixture(dir)
   assert.equal(run(dir, 'resilience', 'resume-brief', '7').json.resume_from, 'done')
 })
+
+test('finding next: one call is 7-R01; two concurrent calls are 7-R01 and 7-R02; a REVIEW.md holding 7-R05 continues at 7-R06', async () => {
+  const dir = makeProject('findings')
+  assert.equal(run(dir, 'finding', 'next', '7').json.id, '7-R01')
+  const two = await Promise.all([runAsync(dir, 'finding', 'next', '7'), runAsync(dir, 'finding', 'next', '7')])
+  assert.deepEqual(two.map((r) => r.json.id).sort(), ['7-R02', '7-R03'])
+  const seeded = makeProject('findings-seeded')
+  fs.writeFileSync(path.join(seeded, '.planning', 'phases', '07-alpha', '07-REVIEW.md'), '| 7-R05 | HIGH | open |\n| 7-R02 | LOW | fixed |\n')
+  assert.equal(run(seeded, 'finding', 'next', '7').json.id, '7-R06')
+  assert.equal(run(seeded, 'finding', 'next', 'x').status, 1)
+  assert.equal(getHistory(seeded).filter((e) => e.type === 'finding_id').length, 1)
+})

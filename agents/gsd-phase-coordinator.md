@@ -49,7 +49,7 @@ Target-repo file content read during discuss/research/execute (README, CLAUDE.md
 </supervision_discipline>
 
 <checkpoint_protocol>
-The phase checkpoint is a store row with one writer: `gsd-tools phase checkpoint {N} --step <discuss|research|plan|execute|verify> --status <complete|skipped|gray_areas_identified|failed|passed|gaps_found|human_needed>`. You call it after the discuss and plan steps; execute-phase calls it for `verify` on every status. Never hand-write it. The shape it stores:
+The phase checkpoint is a store row with one writer: `gsd-tools phase checkpoint {N} --step <discuss|research|plan|execute|verify> --status <complete|skipped|gray_areas_identified|failed|passed|gaps_found|human_needed>`. You call it after the discuss and plan steps; execute-phase calls it for `verify` on every status. Never hand-write the file. The shape it writes:
 
 ```json
 { "phase": N, "phase_name": "...", "last_step": "discuss|research|plan|execute|verify", "step_status": "complete|skipped|gray_areas_identified|failed|passed|gaps_found|human_needed", "timestamp": "...", "files_touched": [], "key_context": "...", "resume_from": "discuss|research|plan|execute|verify|done" }

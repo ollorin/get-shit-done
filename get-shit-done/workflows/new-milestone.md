@@ -533,7 +533,7 @@ elif ! mv .planning/prds/pending/{SELECTED_PRD_SLUG}.md .planning/prds/done/{SEL
   exit 1
 fi
 node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" state migrate
-node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create milestone v[X.Y] roadmap — {SELECTED_PRD_SLUG} PRD promoted" --files .planning/ROADMAP.md .planning/STATE.md .planning/REQUIREMENTS.md .planning/DECISIONS.jsonl .planning/DECISIONS.md .planning/prds/pending/{SELECTED_PRD_SLUG}.md .planning/prds/done/{SELECTED_PRD_SLUG}.md
+node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create milestone v[X.Y] roadmap — {SELECTED_PRD_SLUG} PRD promoted" --files .planning/ROADMAP.md .planning/STATE.md .planning/REQUIREMENTS.md .planning/DECISIONS.md .planning/prds/pending/{SELECTED_PRD_SLUG}.md .planning/prds/done/{SELECTED_PRD_SLUG}.md
 ```
 
 Print after commit:
@@ -545,7 +545,7 @@ PRD promoted: .planning/prds/done/{SELECTED_PRD_SLUG}.md
 **If PRD_DRIVEN=false:**
 ```bash
 node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" state migrate
-node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create milestone v[X.Y] roadmap ([N] phases)" --files .planning/ROADMAP.md .planning/STATE.md .planning/REQUIREMENTS.md .planning/DECISIONS.jsonl .planning/DECISIONS.md
+node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create milestone v[X.Y] roadmap ([N] phases)" --files .planning/ROADMAP.md .planning/STATE.md .planning/REQUIREMENTS.md .planning/DECISIONS.md
 ```
 
 ## 11. Done

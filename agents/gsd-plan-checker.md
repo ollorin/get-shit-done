@@ -335,7 +335,7 @@ issue:
   fix_hint: "Remove search task - belongs in future phase per user decision"
 ```
 
-**Decision ledger (when `.planning/DECISIONS.jsonl` exists, with or without CONTEXT.md):** run
+**Decision ledger (when `.planning/DECISIONS.md` exists, with or without CONTEXT.md):** run
 
 ```bash
 node "$HOME/.claude/get-shit-done/bin/decisions.js" check-plan --phase "$phase_number" "$phase_dir"/*-PLAN.md

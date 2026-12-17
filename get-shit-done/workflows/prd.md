@@ -544,7 +544,7 @@ Order the Assumed list by reversibility (irreversible, costly, cheap), at most 1
 - `approve`: write `<!-- approval: approved {date} -->` on the line under the stage marker.
 - Unattended: write `<!-- approval: assumed {date} -->`, print `decisions digest` output to the chat, run `decisions digest --mark-only`, continue.
 
-Commit the PRD, `.planning/DECISIONS.jsonl` and `.planning/DECISIONS.md` together.
+Commit the PRD, `.planning/DECISIONS.md` together.
 
 ## Step 5: Finalize
 
