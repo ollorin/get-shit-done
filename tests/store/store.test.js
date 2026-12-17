@@ -8,7 +8,11 @@ const { resolveStorePath, openStore, tx, PHASE_STATUS, PLAN_STATUS, MILESTONE_ST
   createPlan, getPlan, getPlanById, listPlansByPhase, updatePlanStatus, updatePlan, deletePlan, listPlans,
   createMilestone, getMilestone, getMilestoneByVersion, getActiveMilestone, getMilestoneRowId, updateMilestone, listMilestones,
   kvSet, kvGet, kvDelete, kvList,
-  appendRunEvent } = require('../../lib/store/index.js')
+  appendRunEvent, getRunEvents,
+  createDecision, getDecision, getDecisionById, listDecisions, updateDecision,
+  createLease, getLease, deleteLease, listLeases, cleanupExpiredLeases,
+  createWaiver, listWaivers,
+  upsertCheckpoint, getCheckpoint, listCheckpoints } = require('../../lib/store/index.js')
 
 const tmpDir = fs.mkdtempSync(path.join('/tmp', 'gsd-store-test-'))
 
@@ -621,5 +625,374 @@ test('getMilestoneRowId returns rowid', () => {
   if (!rowid || typeof rowid !== 'number') {
     throw new Error('getMilestoneRowId failed')
   }
+  db.close()
+})
+
+// ===== New CRUD tests for Task 1 =====
+
+// getRunEvents tests
+test('getRunEvents returns events for phase', () => {
+  const cwd = path.join(tmpDir, 'run-events-test')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  const phase = getPhase(db, '63')
+
+  appendRunEvent(db, { eventType: 'phase_start', phaseId: phase.id, data: '{}' })
+  appendRunEvent(db, { eventType: 'phase_complete', phaseId: phase.id, data: '{}' })
+
+  const events = getRunEvents(db, { phaseId: phase.id })
+  if (events.length !== 2 || events[0].event_type !== 'phase_complete' || events[1].event_type !== 'phase_start') {
+    throw new Error('getRunEvents failed: wrong events or order')
+  }
+  db.close()
+})
+
+test('getRunEvents filters by eventType', () => {
+  const cwd = path.join(tmpDir, 'run-events-test2')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  const phase = getPhase(db, '63')
+
+  appendRunEvent(db, { eventType: 'phase_start', phaseId: phase.id, data: '{}' })
+  appendRunEvent(db, { eventType: 'phase_complete', phaseId: phase.id, data: '{}' })
+
+  const events = getRunEvents(db, { phaseId: phase.id, eventType: 'phase_complete' })
+  if (events.length !== 1 || events[0].event_type !== 'phase_complete') {
+    throw new Error('getRunEvents filter by eventType failed')
+  }
+  db.close()
+})
+
+// Decisions tests
+test('createDecision inserts decision with rowid', () => {
+  const cwd = path.join(tmpDir, 'decision-test')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  const phase = getPhase(db, '63')
+
+  createDecision(db, { id: 'D-01', kind: 'decision', source: 'owner', question: 'Q?', answer: 'A', reversibility: 'cheap', phaseId: phase.id })
+  const decision = getDecisionById(db, 'D-01')
+  if (!decision || decision.id !== 'D-01' || decision.kind !== 'decision' || decision.phase_id !== phase.id || !decision.rowid) {
+    throw new Error('createDecision failed')
+  }
+  db.close()
+})
+
+test('getDecisionById throws on missing decision', () => {
+  const cwd = path.join(tmpDir, 'decision-test2')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  try {
+    getDecisionById(db, 'D-99')
+    throw new Error('Expected getDecisionById to throw')
+  } catch (e) {
+    if (e.code !== 'DECISION_NOT_FOUND') {
+      throw new Error(`Expected DECISION_NOT_FOUND, got ${e.code}`)
+    }
+  }
+  db.close()
+})
+
+test('listDecisions filters by phase and kind', () => {
+  const cwd = path.join(tmpDir, 'decision-test3')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  createPhase(db, { id: '64', milestoneId: 1, name: 'Test2', goal: 'Test2', status: 'pending' })
+  const phase63 = getPhase(db, '63')
+  const phase64 = getPhase(db, '64')
+
+  createDecision(db, { id: 'D-01', kind: 'decision', source: 'owner', question: 'Q?', answer: 'A', reversibility: 'cheap', phaseId: phase63.id })
+  createDecision(db, { id: 'A-01', kind: 'assumption', source: 'owner', question: 'Q?', answer: 'A', reversibility: 'cheap', default: 'D', phaseId: phase63.id })
+  createDecision(db, { id: 'D-02', kind: 'decision', source: 'owner', question: 'Q?', answer: 'A', reversibility: 'cheap', phaseId: phase64.id })
+
+  const decisions63 = listDecisions(db, { phaseId: phase63.id })
+  if (decisions63.length !== 2) {
+    throw new Error('listDecisions by phase failed')
+  }
+  const decisions63Kind = listDecisions(db, { phaseId: phase63.id, kind: 'decision' })
+  if (decisions63Kind.length !== 1 || decisions63Kind[0].id !== 'D-01') {
+    throw new Error('listDecisions by phase and kind failed')
+  }
+  const decisions64 = listDecisions(db, { phaseId: phase64.id })
+  if (decisions64.length !== 1 || decisions64[0].id !== 'D-02') {
+    throw new Error('listDecisions by other phase failed')
+  }
+  db.close()
+})
+
+test('updateDecision updates fields', () => {
+  const cwd = path.join(tmpDir, 'decision-test4')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  const phase = getPhase(db, '63')
+
+  createDecision(db, { id: 'D-01', kind: 'decision', source: 'owner', question: 'Q?', answer: 'A', reversibility: 'cheap', phaseId: phase.id })
+  updateDecision(db, 'D-01', { answer: 'Updated Answer', source: 'user' })
+  const decision = getDecisionById(db, 'D-01')
+  if (decision.answer !== 'Updated Answer' || decision.source !== 'user') {
+    throw new Error('updateDecision failed')
+  }
+  db.close()
+})
+
+// Leases tests
+test('createLease enforces unique (phase, plan, role)', () => {
+  const cwd = path.join(tmpDir, 'lease-test')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  const phase = getPhase(db, '63')
+
+  createLease(db, { agentId: 'agent1', role: 'executor', phaseId: phase.id, expiresAt: new Date(Date.now() + 3600000).toISOString() })
+  try {
+    createLease(db, { agentId: 'agent2', role: 'executor', phaseId: phase.id, expiresAt: new Date(Date.now() + 3600000).toISOString() })
+    throw new Error('Expected UNIQUE constraint violation')
+  } catch (e) {
+    if (!e.message.includes('UNIQUE') && !e.message.includes('unique')) {
+      throw new Error(`Expected UNIQUE error, got: ${e.message}`)
+    }
+  }
+  db.close()
+})
+
+test('createLease allows different role for same phase', () => {
+  const cwd = path.join(tmpDir, 'lease-test2')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  const phase = getPhase(db, '63')
+
+  createLease(db, { agentId: 'agent1', role: 'executor', phaseId: phase.id, expiresAt: new Date(Date.now() + 3600000).toISOString() })
+  createLease(db, { agentId: 'agent1', role: 'reviewer', phaseId: phase.id, expiresAt: new Date(Date.now() + 3600000).toISOString() })
+  const leases = listLeases(db, { phaseId: phase.id })
+  if (leases.length !== 2) {
+    throw new Error('createLease with different roles failed')
+  }
+  db.close()
+})
+
+test('listLeases filters by phase, role, agent', () => {
+  const cwd = path.join(tmpDir, 'lease-test3')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  createPhase(db, { id: '64', milestoneId: 1, name: 'Test2', goal: 'Test2', status: 'pending' })
+  const phase63 = getPhase(db, '63')
+  const phase64 = getPhase(db, '64')
+
+  createLease(db, { agentId: 'agent1', role: 'executor', phaseId: phase63.id, expiresAt: new Date(Date.now() + 3600000).toISOString() })
+  createLease(db, { agentId: 'agent2', role: 'executor', phaseId: phase63.id, expiresAt: new Date(Date.now() + 3600000).toISOString() })
+  createLease(db, { agentId: 'agent1', role: 'reviewer', phaseId: phase63.id, expiresAt: new Date(Date.now() + 3600000).toISOString() })
+  createLease(db, { agentId: 'agent1', role: 'executor', phaseId: phase64.id, expiresAt: new Date(Date.now() + 3600000).toISOString() })
+
+  const byPhase63 = listLeases(db, { phaseId: phase63.id })
+  if (byPhase63.length !== 3) throw new Error('listLeases by phase failed')
+
+  const byPhase63Executor = listLeases(db, { phaseId: phase63.id, role: 'executor' })
+  if (byPhase63Executor.length !== 2) throw new Error('listLeases by phase and role failed')
+
+  const byAgent1 = listLeases(db, { agentId: 'agent1' })
+  if (byAgent1.length !== 3) throw new Error('listLeases by agent failed')
+  db.close()
+})
+
+test('cleanupExpiredLeases removes expired leases', () => {
+  const cwd = path.join(tmpDir, 'lease-test4')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  const phase = getPhase(db, '63')
+
+  createLease(db, { agentId: 'agent1', role: 'executor', phaseId: phase.id, expiresAt: new Date(Date.now() - 1000).toISOString() })
+  createLease(db, { agentId: 'agent2', role: 'executor', phaseId: phase.id, expiresAt: new Date(Date.now() + 3600000).toISOString() })
+
+  cleanupExpiredLeases(db)
+  const leases = listLeases(db, { phaseId: phase.id })
+  if (leases.length !== 1 || leases[0].agent_id !== 'agent2') {
+    throw new Error('cleanupExpiredLeases failed')
+  }
+  db.close()
+})
+
+// Waivers tests
+test('createWaiver and listWaivers', () => {
+  const cwd = path.join(tmpDir, 'waiver-test')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  const phase = getPhase(db, '63')
+
+  createWaiver(db, { phaseId: phase.id, step: 'execute', reason: 'skip test', approver: 'owner' })
+  const waivers = listWaivers(db, { phaseId: phase.id })
+  if (waivers.length !== 1 || waivers[0].step !== 'execute' || waivers[0].approver !== 'owner') {
+    throw new Error('createWaiver or listWaivers failed')
+  }
+  db.close()
+})
+
+// Checkpoints tests
+test('upsertCheckpoint replaces existing step for phase/plan', () => {
+  const cwd = path.join(tmpDir, 'checkpoint-test')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  const phase = getPhase(db, '63')
+
+  upsertCheckpoint(db, { phaseId: phase.id, step: 'execute', status: 'running', data: '{"foo": "bar"}' })
+  upsertCheckpoint(db, { phaseId: phase.id, step: 'execute', status: 'completed', data: '{"baz": "qux"}' })
+
+  const checkpoints = listCheckpoints(db, { phaseId: phase.id })
+  if (checkpoints.length !== 1 || checkpoints[0].status !== 'completed' || checkpoints[0].data !== '{"baz": "qux"}') {
+    throw new Error('upsertCheckpoint failed to replace')
+  }
+  db.close()
+})
+
+test('upsertCheckpoint with planId works', () => {
+  const cwd = path.join(tmpDir, 'checkpoint-test2')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  createPlan(db, { id: '63-01', phaseId: '63', name: 'Plan', objective: 'Obj', wave: 1, status: 'pending' })
+  const phase = getPhase(db, '63')
+
+  upsertCheckpoint(db, { phaseId: phase.id, planId: '63-01', step: 'execute', status: 'completed' })
+  const cp = getCheckpoint(db, { phaseId: phase.id, planId: '63-01', step: 'execute' })
+  if (!cp || cp.status !== 'completed' || cp.plan_id !== '63-01') {
+    throw new Error('upsertCheckpoint with planId failed')
+  }
+  db.close()
+})
+
+test('getCheckpoint returns null for missing', () => {
+  const cwd = path.join(tmpDir, 'checkpoint-test3')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  const phase = getPhase(db, '63')
+
+  const cp = getCheckpoint(db, { phaseId: phase.id, step: 'nonexistent' })
+  if (cp !== undefined) {
+    throw new Error('getCheckpoint should return undefined for missing')
+  }
+  db.close()
+})
+
+test('listCheckpoints filters by phase, plan, status', () => {
+  const cwd = path.join(tmpDir, 'checkpoint-test4')
+  fs.mkdirSync(cwd, { recursive: true })
+  execSync('git init', { cwd, stdio: 'ignore' })
+  execSync('git config user.email "test@test"', { cwd, stdio: 'ignore' })
+  execSync('git config user.name "Test"', { cwd, stdio: 'ignore' })
+  execSync('git commit --allow-empty -m "init"', { cwd, stdio: 'ignore' })
+
+  const db = openStore(cwd)
+  createMilestone(db, { name: 'v1.16.0', version: '1.16.0', status: 'active' })
+  createPhase(db, { id: '63', milestoneId: 1, name: 'Test', goal: 'Test', status: 'pending' })
+  createPhase(db, { id: '64', milestoneId: 1, name: 'Test2', goal: 'Test2', status: 'pending' })
+  const phase63 = getPhase(db, '63')
+  const phase64 = getPhase(db, '64')
+
+  upsertCheckpoint(db, { phaseId: phase63.id, step: 'discuss', status: 'completed' })
+  upsertCheckpoint(db, { phaseId: phase63.id, step: 'execute', status: 'running' })
+  upsertCheckpoint(db, { phaseId: phase64.id, step: 'discuss', status: 'completed' })
+
+  const byPhase63 = listCheckpoints(db, { phaseId: phase63.id })
+  if (byPhase63.length !== 2) throw new Error('listCheckpoints by phase failed')
+
+  const byPhase63Running = listCheckpoints(db, { phaseId: phase63.id, status: 'running' })
+  if (byPhase63Running.length !== 1 || byPhase63Running[0].step !== 'execute') throw new Error('listCheckpoints by status failed')
+
+  const byPhase64 = listCheckpoints(db, { phaseId: phase64.id })
+  if (byPhase64.length !== 1) throw new Error('listCheckpoints by other phase failed')
   db.close()
 })
