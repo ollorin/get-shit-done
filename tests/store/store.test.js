@@ -52,6 +52,14 @@ test('store path is gsd-state.db in the git common dir, shared by worktrees, and
   assert.equal(fs.existsSync(path.join(plain, '.planning')), false)
 })
 
+test('a refused directory is not cached: once it becomes a repository the same process resolves it', () => {
+  const later = path.join(root, 'later')
+  fs.mkdirSync(later)
+  assert.throws(() => store.resolveStorePath(later), code('NOT_A_GIT_REPO'))
+  git(later, 'init', '-q')
+  assert.equal(store.resolveStorePath(later), path.join(later, '.git', 'gsd-state.db'))
+})
+
 test('openStore sets WAL, foreign keys and user_version; a worktree sees the main checkout rows', () => {
   const repo = makeRepo('open')
   const wt = path.join(root, 'open-wt')

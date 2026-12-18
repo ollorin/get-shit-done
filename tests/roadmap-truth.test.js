@@ -239,6 +239,7 @@ function gitSpawns(dir, args) {
   const lines = fs.existsSync(log) ? fs.readFileSync(log, 'utf-8').split('\n').filter(Boolean) : [];
   return { json, counts: lines.reduce((m, l) => ({ ...m, [l]: (m[l] || 0) + 1 }), {}) };
 }
+const total = (counts) => Object.values(counts).reduce((sum, n) => sum + n, 0);
 function bigProject(n) {
   const phases = Array.from({ length: n }, (_, i) => ({ n: String(i + 1), name: `p${i + 1}`, deps: i === 0 ? 'None' : `Phase ${i}` }));
   const dir = project(phases, { parallel: { max_phases: 2 } });
@@ -254,6 +255,7 @@ describe('roadmap next reads git history once per process', () => {
     const t0 = Date.now();
     const large = gitSpawns(bigProject(60), ['roadmap', 'next', '--start']);
     t.diagnostic(`60-phase roadmap next: ${Date.now() - t0} ms incl. fixture`);
+    t.diagnostic(`git spawns: 5 phases ${total(small.counts)}, 60 phases ${total(large.counts)}`);
     assert.strictEqual(small.json.action, 'spawn_coordinator');
     assert.strictEqual(small.json.phase, '4');
     assert.deepStrictEqual(small.json.phases.map((p) => p.phase), ['4']);
@@ -261,7 +263,8 @@ describe('roadmap next reads git history once per process', () => {
     assert.deepStrictEqual(large.json.phases.map((p) => p.phase), small.json.phases.map((p) => p.phase));
     assert.strictEqual(small.counts['log HEAD'], 1);
     assert.strictEqual(large.counts['log HEAD'], 1);
-    const rest = ({ 'rev-parse --git-common-dir': _r, ...others }) => others;
-    assert.deepStrictEqual(rest(large.counts), rest(small.counts));
+    assert.strictEqual(total(large.counts), total(small.counts));
+    assert.strictEqual(large.counts['rev-parse --git-common-dir'], 1);
+    assert.strictEqual(small.counts['rev-parse --git-common-dir'], 1);
   });
 });
