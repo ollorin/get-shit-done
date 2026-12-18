@@ -124,6 +124,8 @@
  *     [--phase N] [--rationale "..."]
  *   state add-blocker --text "..."     Add blocker
  *   state resolve-blocker --text "..." Remove blocker
+ *   state conflicts                    List same-row edits kept from two clones
+ *   state resolve <table> <key> <rev>  Settle one by choosing a version
  *   state record-session               Update session continuity
  *     --stopped-at "..."
  *     [--resume-file path]
@@ -2146,6 +2148,43 @@ function cmdStateResolveBlocker(cwd, text, raw) {
     doomed.forEach((r) => drop.run(r.id));
     return { out: { resolved: true, blocker: text }, rawValue: 'true' };
   });
+}
+
+// Who wrote a version: the author of the commit that added its rev to the table's dump file.
+function revAuthor(cwd, table, rev) {
+  try {
+    const who = execFileSync('git', ['log', '-1', '--format=%an <%ae>', `-S${rev}`, '--', `.planning/state/${table}.jsonl`], { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return who === '' ? 'uncommitted' : who;
+  } catch {
+    return 'unknown';
+  }
+}
+
+function cmdStateConflicts(cwd, raw) {
+  return withStore(cwd, raw, (db, store) => {
+    const conflicts = store.listConflicts(db).map(({ table, key, versions }) => ({
+      table, key,
+      versions: versions.map(({ rev, row }) => {
+        const { rev: _rev, prev: _prev, ...value } = row;
+        return {
+          rev, value, who: revAuthor(cwd, table, rev),
+          when: rev.startsWith('000000000000') ? 'before v1.17' : new Date(parseInt(rev.slice(0, 12), 16)).toISOString(),
+          resolve: `gsd-tools state resolve ${table} ${key} ${rev}`,
+        };
+      }),
+    }));
+    if (conflicts.length === 0) return { out: { count: 0, conflicts: [], message: 'no conflicts' }, rawValue: 'no conflicts' };
+    const block = (c) => `${c.table} ${c.key}\n${c.versions.map((v) => `  ${v.when} ${v.who} ${JSON.stringify(v.value)}\n  ${v.resolve}`).join('\n')}`;
+    return { out: { count: conflicts.length, conflicts }, rawValue: conflicts.map(block).join('\n\n') };
+  });
+}
+
+function cmdStateResolve(cwd, table, key, rev, raw) {
+  if (!table || !key || !rev) return output({ error: 'usage: state resolve <table> <key> <rev>' }, raw, undefined, 1);
+  return withStateWrite(cwd, raw, 'resolve', (db) => {
+    const answer = require('./state-store.js').resolveConflict(db, table, key, rev);
+    return answer.error ? refusal(answer.error) : { out: answer };
+  }, ['STATE.md', 'ROADMAP.md']);
 }
 
 function cmdStateRecordSession(cwd, options, raw) {
@@ -13620,6 +13659,10 @@ async function main() {
         cmdStateAddBlocker(cwd, stateArgText(args, 'text'), raw);
       } else if (subcommand === 'resolve-blocker') {
         cmdStateResolveBlocker(cwd, stateArgText(args, 'text'), raw);
+      } else if (subcommand === 'conflicts') {
+        cmdStateConflicts(cwd, raw);
+      } else if (subcommand === 'resolve') {
+        cmdStateResolve(cwd, args[2], args[3], args[4], raw);
       } else if (subcommand === 'record-session') {
         const stoppedIdx = args.indexOf('--stopped-at');
         const resumeIdx = args.indexOf('--resume-file');

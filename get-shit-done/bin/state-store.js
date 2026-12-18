@@ -412,4 +412,27 @@ function tx(db, fn) {
   }).immediate()
 }
 
-module.exports = { VIEW_MARKER, STATE_BACKUP_PATHS, MIGRATIONS, resolveStorePath, openStore, tx, dumpTables, newId }
+// The store row first, then the kept conflict lines, per conflicted (table, key).
+function listConflicts(db) {
+  return db.prepare('SELECT DISTINCT tbl, key FROM conflicts ORDER BY tbl, key').all().map(({ tbl, key }) => {
+    const held = db.prepare('SELECT line FROM conflicts WHERE tbl = ? AND key = ?').all(tbl, key).map((r) => JSON.parse(r.line)).sort((a, b) => order(a.rev, b.rev))
+    const rows = [db.prepare(`SELECT * FROM "${tbl}" WHERE "${pkOf(db, tbl)}" = ?`).get(key), ...held].filter(Boolean)
+    return { table: tbl, key, versions: rows.map((row) => ({ rev: row.rev, row })) }
+  })
+}
+
+// Writes the chosen version as a new version whose prev covers every head, so a teammate's import sees one head. Caller's tx.
+function resolveConflict(db, table, key, rev) {
+  const found = listConflicts(db).find((c) => c.table === table && c.key === key)
+  if (!found) return { error: `no conflict on ${table} ${key}` }
+  const chosen = found.versions.find((v) => v.rev === rev)
+  if (!chosen) return { error: 'unknown rev' }
+  const pk = pkOf(db, table)
+  const cols = Object.keys(chosen.row).filter((c) => c !== pk && c !== 'rev' && c !== 'prev')
+  const prev = [...new Set(found.versions.flatMap((v) => [v.rev, ...v.row.prev.split(' ')]).filter(Boolean))].join(' ')
+  db.prepare(`UPDATE "${table}" SET ${[...cols, 'rev', 'prev'].map((c) => `"${c}" = ?`).join(', ')} WHERE "${pk}" = ?`).run(...cols.map((c) => chosen.row[c]), newId(), prev, key)
+  db.prepare('DELETE FROM conflicts WHERE tbl = ? AND key = ?').run(table, key)
+  return { resolved: { table, key, rev } }
+}
+
+module.exports = { VIEW_MARKER, STATE_BACKUP_PATHS, MIGRATIONS, resolveStorePath, openStore, tx, dumpTables, newId, listConflicts, resolveConflict }
