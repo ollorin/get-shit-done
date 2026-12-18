@@ -1,3 +1,6 @@
+---
+requirements-completed: [MILE-49, MILE-50, MILE-51, MILE-52, MILE-53]
+---
 # 67-01 Summary
 
 Dump is the source of truth: schema v5 (rev/prev, removal statuses, random ids, local_kv, conflicts), import on every

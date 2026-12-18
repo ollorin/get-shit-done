@@ -1,3 +1,6 @@
+---
+requirements-completed: [MILE-56]
+---
 # Plan 69-02 summary: remote phase claims (first push wins)
 
 ui_qa_ran: false # CLI, no rendered files

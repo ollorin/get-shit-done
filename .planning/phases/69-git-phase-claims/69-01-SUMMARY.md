@@ -1,3 +1,6 @@
+---
+requirements-completed: [MILE-56]
+---
 # Plan 69-01 summary: local phase claims
 
 Commits (branch feature/multi-user-project-state):

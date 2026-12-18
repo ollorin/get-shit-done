@@ -1,3 +1,6 @@
+---
+requirements-completed: [MILE-50, MILE-52]
+---
 # 67-03 Summary
 
 Removal is a status, renumbering is a content shift, ids are clone-unique (gsd-tools.js net +30 lines).

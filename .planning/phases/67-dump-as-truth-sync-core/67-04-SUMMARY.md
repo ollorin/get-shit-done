@@ -1,3 +1,6 @@
+---
+requirements-completed: [MILE-50, MILE-51, MILE-52]
+---
 # 67-04 Summary
 
 `gsd-tools state conflicts` / `state resolve <table> <key> <rev>` (state-store.js `listConflicts`, `resolveConflict`; gsd-tools.js `cmdStateConflicts`, `cmdStateResolve`, `revAuthor`), resilience.md "Lost store" rewritten, 15 two- and three-clone tests against a bare remote (tests/store/merge.test.js, wired in package.json).

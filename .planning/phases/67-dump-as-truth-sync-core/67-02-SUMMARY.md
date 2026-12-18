@@ -1,4 +1,5 @@
 ---
+requirements-completed: [MILE-52]
 phase: 67-dump-as-truth-sync-core
 plan: 02
 ui_qa_ran: false # CLI ledger, no rendered files
