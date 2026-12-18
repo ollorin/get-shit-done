@@ -214,7 +214,7 @@ describe('F65-04 parallel phase coordinators', () => {
     assert.match(PHASE, /`wt\/\{N\}` lane worktree[^\n]*skip this step/);
   });
   test('lane merge recovery: views are committed, a conflict is resolved in the lane, a refused add waits', () => {
-    assert.match(ROADMAP, /`gsd-tools state render`[^\n]*`gsd-tools state snapshot`[^\n]*`git add` the regenerated files and `git commit --no-edit`/);
+    assert.match(ROADMAP, /`gsd-tools state render`[^\n]*`git add` the regenerated files and `git commit --no-edit`/);
     assert.match(ROADMAP, /`git merge --abort`[^\n]*`git merge <run branch>` inside that lane[^\n]*merge `wt\/\{N\}` again with `--no-ff`/);
     assert.match(ROADMAP, /refused `worktree add --phase \{N\}`[^\n]*`--exclude`/);
   });
@@ -224,8 +224,8 @@ describe('F65-04 parallel phase coordinators', () => {
     assert.match(ROADMAP, /first commit the store views and dump \(`gsd-tools commit[^\n]*`git-status-clean`/);
     assert.equal(ROADMAP.split(commit).length - 1, 2);
   });
-  test('the two-executor plan merge resolves a store-file conflict with state render / state snapshot before any abort', () => {
-    assert.match(PHASE, /conflict confined to store files[^\n]*`gsd-tools state render`[^\n]*`gsd-tools state snapshot`[^\n]*`git commit --no-edit`; any other conflict stops the pair: run `git merge --abort`/);
+  test('the two-executor plan merge resolves a store-file conflict with state render before any abort', () => {
+    assert.match(PHASE, /conflict confined to store files[^\n]*`gsd-tools state render`[^\n]*`git commit --no-edit`; any other conflict stops the pair: run `git merge --abort`/);
   });
   test('F-66-5 state render is scoped to lanes of one clone', () => {
     assert.match(ROADMAP, /correct only between lanes of one clone[^\n]*`state migrate`/);

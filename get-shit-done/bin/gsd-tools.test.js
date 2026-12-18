@@ -1869,8 +1869,8 @@ describe('phase complete command', () => {
     assert.strictEqual(output.plans_executed, '1/1');
     assert.strictEqual(output.next_phase, '02');
     assert.strictEqual(output.is_last_phase, false);
-    assert.strictEqual(output.snapshot, '.planning/gsd-state.db');
-    assert.ok(fs.existsSync(path.join(tmpDir, '.planning', 'gsd-state.db')), 'snapshot file written');
+    assert.strictEqual(output.snapshot, undefined);
+    assert.ok(!fs.existsSync(path.join(tmpDir, '.planning', 'gsd-state.db')), 'no snapshot file');
 
     // Verify STATE.md updated
     const state = fs.readFileSync(path.join(tmpDir, '.planning', 'STATE.md'), 'utf-8');
@@ -1882,16 +1882,6 @@ describe('phase complete command', () => {
     const roadmap = fs.readFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), 'utf-8');
     assert.ok(roadmap.includes('[x]'), 'phase should be checked off');
     assert.ok(roadmap.includes('completed'), 'completion date should be added');
-  });
-
-  test('a snapshot that cannot be written after phase complete is exit 1 SNAPSHOT_FAILED and the phase stays completed in the store', () => {
-    setupCompletablePhase();
-    fs.mkdirSync(path.join(tmpDir, '.planning', 'gsd-state.db'));
-    const result = runGsdTools('phase complete 1', tmpDir);
-    assert.strictEqual(result.success, false);
-    assert.match(JSON.parse(result.output).error, /^SNAPSHOT_FAILED: state committed; snapshot failed: .*rerun gsd-tools state snapshot$/);
-    const roadmap = fs.readFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), 'utf-8');
-    assert.match(roadmap, /\[x\] Phase 1/);
   });
 
   test('a position held by an already completed phase moves on when another phase completes', () => {
@@ -1984,8 +1974,8 @@ describe('milestone complete command', () => {
     assert.strictEqual(output.phases, 1);
     assert.ok(output.archived.roadmap, 'roadmap should be archived');
     assert.ok(output.archived.requirements, 'requirements should be archived');
-    assert.strictEqual(output.snapshot, '.planning/gsd-state.db');
-    assert.ok(fs.existsSync(path.join(tmpDir, '.planning', 'gsd-state.db')), 'snapshot file written');
+    assert.strictEqual(output.snapshot, undefined);
+    assert.ok(!fs.existsSync(path.join(tmpDir, '.planning', 'gsd-state.db')), 'no snapshot file');
 
     // Verify archive files exist
     assert.ok(
@@ -3480,7 +3470,7 @@ Plans:
     const parsed = JSON.parse(result.output);
     assert.ok(parsed.validation_errors, 'Should return validation_errors');
     assert.ok(parsed.validation_errors.some(e => e.includes('VERIFICATION.md not found')), 'Should report missing VERIFICATION.md');
-    assert.ok(!fs.existsSync(path.join(tmpDir, '.planning', 'gsd-state.db')), 'a refusal writes no snapshot');
+    assert.ok(!fs.existsSync(path.join(tmpDir, '.planning', 'gsd-state.db')), 'no snapshot file');
   });
 
   test('phase complete fails when VERIFICATION.md status is gaps_found', () => {
@@ -4273,8 +4263,8 @@ describe('atomicWriteFileSync helper (Phase 44-02)', () => {
     // created there. Read access (needed earlier in the command) is untouched.
     const planningDir = path.join(tmpDir, '.planning');
     fs.mkdirSync(path.join(planningDir, 'state')); // the dump directory and the git files stay writable; the views are what must fail
-    fs.writeFileSync(path.join(planningDir, '.gitattributes'), 'gsd-state.db binary\nstate/*.jsonl text eol=lf\n');
-    fs.writeFileSync(path.join(planningDir, '.gitignore'), '!gsd-state.db\n!state/\ngsd-state.db.*.tmp\n');
+    fs.writeFileSync(path.join(planningDir, '.gitattributes'), 'state/*.jsonl text eol=lf\n');
+    fs.writeFileSync(path.join(planningDir, '.gitignore'), '!state/\ngsd-state.db*\n');
     fs.chmodSync(planningDir, 0o555);
 
     try {

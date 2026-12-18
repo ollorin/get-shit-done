@@ -13,7 +13,7 @@ const rowsOf = (db) => db.prepare('SELECT * FROM worktrees ORDER BY created_at, 
 const info = (r) => ({ path: r.path, branch: r.branch, phase: r.phase_id, plan: r.plan_id });
 
 // Written by every store write from the shared store, so they never make a lane dirty.
-const STORE_GENERATED = ['.planning/state', '.planning/gsd-state.db', '.planning/STATE.md', '.planning/ROADMAP.md', '.planning/DECISIONS.md'];
+const STORE_GENERATED = ['.planning/state', '.planning/STATE.md', '.planning/ROADMAP.md', '.planning/DECISIONS.md'];
 const notGenerated = ['.', ...STORE_GENERATED.map((p) => `:(exclude)${p}`)];
 
 // dirty (or unreadable) beats unmerged; a missing directory holds no uncommitted work; an unresolvable base is unmerged.

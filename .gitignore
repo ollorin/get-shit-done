@@ -28,7 +28,6 @@ animation/
 # Project planning/state (local only)
 .planning/*
 !.planning/state/
-!.planning/gsd-state.db
 !.planning/.gitignore
 !.planning/.gitattributes
 get-shit-done/.planning/

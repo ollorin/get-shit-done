@@ -1763,10 +1763,8 @@ function withStore(cwd, raw, fn) {
 }
 
 // One write: fn(db) and the re-render of the listed views share a transaction. A refusal, or a call that changed no row, renders nothing.
-const SNAPSHOT_AFTER = new Set(['phase complete', 'milestone complete']);
-
 function withStateWrite(cwd, raw, command, fn, views = ['STATE.md']) {
-  return withStore(cwd, raw, (db, store) => withSnapshot(db, store, SNAPSHOT_AFTER.has(command), () => store.tx(db, () => {
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
     if (views.every((v) => viewTemplate(db, v) === null)) return STATE_NOT_MIGRATED;
     const before = totalChanges(db);
     const answer = fn(db);
@@ -1777,18 +1775,7 @@ function withStateWrite(cwd, raw, command, fn, views = ['STATE.md']) {
       renderViews(db, cwd, views);
     }
     return answer;
-  })));
-}
-
-// A snapshot failure after the committed write is exit 1, never swallowed; `state snapshot` is the rerun.
-function withSnapshot(db, store, wanted, write) {
-  const answer = write();
-  if (!wanted || !answer.out || answer.exitCode) return answer;
-  try {
-    return { ...answer, out: { ...answer.out, snapshot: store.snapshot(db) } };
-  } catch (e) {
-    return { out: { error: `SNAPSHOT_FAILED: state committed; snapshot failed: ${e.message}; rerun gsd-tools state snapshot` }, exitCode: 1 };
-  }
+  }));
 }
 
 const totalChanges = (db) => db.prepare('SELECT total_changes() AS n').get().n;
@@ -3205,7 +3192,7 @@ function adoptState(cwd) {
   const known = runStore(cwd, (db) => ({ out: stateTemplate(db) !== null }));
   if (known.exitCode) return known;
   const migrated = known.out ? known : migrateState(cwd);
-  return migrated.exitCode ? migrated : runStore(cwd, (db, store) => withSnapshot(db, store, true, () => store.tx(db, () => ({ out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } }))));
+  return migrated.exitCode ? migrated : runStore(cwd, (db, store) => store.tx(db, () => ({ out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } })));
 }
 
 function cmdStateSnapshot(cwd, raw) {
@@ -13582,8 +13569,6 @@ async function main() {
       const subcommand = args[1];
       if (subcommand === 'migrate') {
         cmdStateMigrate(cwd, raw);
-      } else if (subcommand === 'snapshot') {
-        withStore(cwd, raw, (db, store) => (viewTemplate(db, 'STATE.md') === null ? STATE_NOT_MIGRATED : { out: { snapshot: store.snapshot(db) } }));
       } else if (subcommand === 'render') {
         cmdStateRender(cwd, raw);
       } else if (subcommand === 'update') {

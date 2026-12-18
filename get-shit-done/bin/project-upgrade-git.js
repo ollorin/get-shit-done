@@ -29,7 +29,7 @@ function dirtyLines(root, paths) {
 const committable = (root, paths) => paths.filter((p) => !git(root, ['check-ignore', '--no-index', '-q', '--', p]).ok
   && (fs.existsSync(path.join(root, p)) || git(root, ['ls-files', '--', p]).out.length > 0));
 
-const BACKUP_FIX = 'ignore .planning/* instead of .planning/ and add !.planning/state/ and !.planning/gsd-state.db, or set commit_docs: true';
+const BACKUP_FIX = 'ignore .planning/* instead of .planning/ and add !.planning/state/, or set commit_docs: true';
 
 // The one-line warning when the store backup cannot reach git (commit_docs false, or its paths ignored); null when it can.
 function backupUntracked(root, backupPaths, commitDocs) {

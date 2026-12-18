@@ -182,12 +182,12 @@ function dumpText(db, table) {
 // The worktree registry holds this clone's paths and pids; it is neither dumped nor restored.
 const dumpTables = (db) => tableNames(db).filter((t) => t !== 'worktrees')
 
-const STATE_BACKUP_PATHS = ['.planning/state', '.planning/gsd-state.db', '.planning/.gitattributes', '.planning/.gitignore']
+const STATE_BACKUP_PATHS = ['.planning/state', '.planning/.gitattributes', '.planning/.gitignore']
 
 // Lines the backup needs in the nested git files; a project's own lines stay, missing ones are appended.
 const GIT_FILES = {
-  '.gitattributes': ['gsd-state.db binary', 'state/*.jsonl text eol=lf'],
-  '.gitignore': ['!gsd-state.db', '!state/', 'gsd-state.db.*.tmp', 'state/*.tmp']
+  '.gitattributes': ['state/*.jsonl text eol=lf'],
+  '.gitignore': ['!state/', 'gsd-state.db*', 'state/*.tmp']
 }
 
 function ensureGitFiles(planning) {
@@ -236,18 +236,6 @@ function restoreDump(db, dir) {
   if (db.pragma('foreign_key_check').length > 0) throw fail('DUMP_TORN', 'foreign key violation')
 }
 
-// Consistent copy of the live store (rows still in the WAL included); call outside a transaction. Never read by code.
-function snapshot(db) {
-  const planning = planningOf.get(db)
-  if (!planning || !fs.existsSync(planning)) throw fail('NO_PLANNING', 'no .planning directory')
-  const out = path.join(planning, 'gsd-state.db')
-  const tmp = `${out}.${process.pid}.tmp`
-  fs.rmSync(tmp, { force: true })
-  db.prepare('VACUUM INTO ?').run(tmp)
-  fs.renameSync(tmp, out)
-  return '.planning/gsd-state.db'
-}
-
 // An empty store over a dump that holds rows refuses a write, so the dump is not overwritten before `state migrate` restores it.
 function refuseEmptyOverDump(db) {
   const dir = path.join(planningOf.get(db) ?? '', 'state')
@@ -266,4 +254,4 @@ function tx(db, fn, { restoring = false } = {}) {
   }).immediate()
 }
 
-module.exports = { VIEW_MARKER, STATE_BACKUP_PATHS, snapshot, resolveStorePath, openStore, tx, dumpTables, restoreDump }
+module.exports = { VIEW_MARKER, STATE_BACKUP_PATHS, resolveStorePath, openStore, tx, dumpTables, restoreDump }

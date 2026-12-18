@@ -370,13 +370,13 @@ test('gsd-tools commit reports backup_untracked with the fix when .planning is i
   assert.equal(migrate(dir).status, 0)
   const ignored = JSON.parse(spawnSync(process.execPath, [TOOLS, 'commit', 'x', '--files', '.planning/STATE.md'], { cwd: dir, encoding: 'utf-8' }).stdout)
   assert.equal(ignored.reason, 'skipped_gitignored')
-  assert.ok(ignored.backup_untracked.includes('.planning/gsd-state.db'))
+  assert.ok(!ignored.backup_untracked.some((f) => f.endsWith('.db')))
   assert.match(ignored.fix, /!\.planning\/state\//)
   const free = writeFixture(makeRepo('docsoff'))
   fs.writeFileSync(path.join(free, '.planning', 'config.json'), JSON.stringify({ commit_docs: false }))
   const off = JSON.parse(spawnSync(process.execPath, [TOOLS, 'commit', 'x', '--files', '.planning/STATE.md'], { cwd: free, encoding: 'utf-8' }).stdout)
   assert.equal(off.reason, 'skipped_commit_docs_false')
-  assert.deepEqual(off.backup_untracked, ['.planning/state', '.planning/gsd-state.db', '.planning/.gitattributes', '.planning/.gitignore'])
+  assert.deepEqual(off.backup_untracked, ['.planning/state', '.planning/.gitattributes', '.planning/.gitignore'])
 })
 
 test('a plain file in .planning/phases does not stop the migrate (ENOTDIR)', () => {

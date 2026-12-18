@@ -330,14 +330,15 @@ describe('project upgrade: review fixes', () => {
     assert.strictEqual(git(a.root, 'status', '--porcelain'), '');
     assert.deepStrictEqual(fs.readdirSync(path.join(a.root, '.planning/state')), []);
     fs.rmSync(hook);
-    writeAt(a.root, '.planning/gsd-state.db', 'snapshot-bytes');
+    writeAt(a.root, '.planning/gsd-state.db', 'db-bytes');
     assert.strictEqual(run(fx).exitCode, 0);
     const committed = git(a.root, 'show', '--name-only', '--format=', 'HEAD');
-    ['.planning/state/kv.jsonl', '.planning/gsd-state.db', '.planning/.gitattributes', '.planning/.gitignore'].forEach((f) => assert.ok(committed.split('\n').includes(f), `${f} committed`));
+    ['.planning/state/kv.jsonl', '.planning/.gitattributes', '.planning/.gitignore'].forEach((f) => assert.ok(committed.split('\n').includes(f), `${f} committed`));
+    assert.ok(!committed.split('\n').some((f) => f.endsWith('.db')), 'no .db staged');
     assert.strictEqual(git(a.root, 'status', '--porcelain'), '');
   });
 
-  test('adopting a project takes the snapshot and commits it', () => {
+  test('adopting a project commits no .db', () => {
     const fx = fixture();
     const [a] = fx.roots;
     writeAt(a.root, '.planning/STATE.md', '# Project State\n\n## Current Position\n\nPhase: 07 of 07 (Alpha)\nStatus: executing\n');
@@ -345,8 +346,8 @@ describe('project upgrade: review fixes', () => {
     git(a.root, 'add', '-A'); git(a.root, 'commit', '-q', '-m', 'planning');
     assert.strictEqual(run(fx).exitCode, 0);
     const committed = git(a.root, 'show', '--name-only', '--format=', 'HEAD').split('\n');
-    assert.ok(committed.includes('.planning/gsd-state.db'));
-    assert.ok(fs.readFileSync(path.join(a.root, '.planning/gsd-state.db')).subarray(0, 15).toString() === 'SQLite format 3');
+    assert.ok(!committed.some((f) => f.endsWith('.db')));
+    assert.ok(!fs.existsSync(path.join(a.root, '.planning/gsd-state.db')));
   });
 
   test('a detached HEAD refuses in the plan, before any write', () => {
