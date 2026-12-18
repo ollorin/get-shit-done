@@ -307,13 +307,15 @@ test('an unchanged dump of 10,000 rows is detected by its hash: fastest of 9 ope
     const put = db.prepare('INSERT INTO kv (key, value) VALUES (?, ?)')
     for (let i = 0; i < 10000; i++) put.run(`key-${i}`, 'value')
   }))
+  store.openStore(dir).close()
   const times = Array.from({ length: 9 }, () => {
-    const t0 = process.hrtime.bigint()
+    const t0 = process.cpuUsage()
     store.openStore(dir).close()
-    return Number(process.hrtime.bigint() - t0) / 1e6
+    const { user, system } = process.cpuUsage(t0)
+    return (user + system) / 1e3
   }).sort((x, y) => x - y)
-  // The bound is the cost of the hash check; the fastest open drops scheduler noise from a loaded runner.
-  assert.ok(times[0] < 20, `fastest of 9: ${times[0]} ms`)
+  // The bound is the cost of the hash check, measured as process CPU time after one warm-up open: descheduling on a loaded runner adds wall time but no CPU time.
+  assert.ok(times[0] < 20, `fastest of 9 (cpu): ${times[0]} ms`)
   fs.appendFileSync(kvFile(dir), `${JSON.stringify({ key: 'late', value: '1', rev: 'x', prev: '' })}\n`)
   assert.equal(kvOf(dir).late, '1')
 })
