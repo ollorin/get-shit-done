@@ -59,7 +59,7 @@ test('openStore sets WAL, foreign keys and user_version; a worktree sees the mai
   const a = store.openStore(repo)
   assert.equal(a.pragma('journal_mode', { simple: true }), 'wal')
   assert.equal(a.pragma('foreign_keys', { simple: true }), 1)
-  assert.equal(a.pragma('user_version', { simple: true }), 4)
+  assert.equal(a.pragma('user_version', { simple: true }), 6)
   a.prepare("INSERT INTO kv (key, value) VALUES ('k', 'v')").run()
   const b = store.openStore(wt)
   assert.equal(b.prepare("SELECT value FROM kv WHERE key = 'k'").get().value, 'v')
@@ -110,11 +110,12 @@ test('phases and plans: dependencies, natural keys, foreign keys, cascade', () =
   assert.equal(db.prepare('SELECT phase_id FROM run_events').get().phase_id, null)
 })
 
-test('only one milestone can be active', () => {
+test('no unique index on a dumped table besides its primary key: two active milestones, a repeated name and version insert', () => {
   const db = openWithPhase('active')
-  assert.throws(() => db.prepare("INSERT INTO milestones (name, version, status) VALUES ('m2', 'v2', 'active')").run(), /UNIQUE/)
-  db.prepare("UPDATE milestones SET status = 'archived'").run()
-  assert.equal(db.prepare("SELECT COUNT(*) c FROM milestones WHERE status = 'active'").get().c, 0)
+  db.prepare("INSERT INTO milestones (name, version, status) VALUES ('m2', 'v2', 'active'), ('m2', 'v2', 'active')").run()
+  assert.ok(db.prepare("SELECT COUNT(*) c FROM milestones WHERE status = 'active'").get().c >= 2)
+  const unique = store.dumpTables(db).flatMap((t) => db.pragma(`index_list("${t}")`).filter((i) => i.unique && i.origin !== 'pk').map((i) => `${t}.${i.name}`))
+  assert.deepEqual(unique, [])
 })
 
 test('8 concurrent processes x 50 writes lose no row and hit no SQLITE_BUSY', async () => {
@@ -155,6 +156,16 @@ test('get-shit-done/bin writes no state view or former state file outside render
   assert.deepEqual(hits, [])
 })
 
+test('no product code deletes a row of a dumped table or rewrites a dumped key', () => {
+  const binDir = path.resolve(__dirname, '../../get-shit-done/bin')
+  const forbidden = /DELETE FROM (milestones|phases|plans|decisions|run_events|state_items|kv)\b|UPDATE (phases|plans) SET (id|phase_id)\b|UPDATE (run_events|decisions) SET/
+  const cut = (text, from, to) => text.slice(0, text.indexOf(from)) + text.slice(text.indexOf(to, text.indexOf(from)))
+  const cutMigrations = (f, text) => (f === 'state-store.js' ? cut(cut(cut(text, 'const MIGRATIONS', '\n]\n'), 'function migrateV5', '\n}\n'), 'function migrateV6', '\n}\n') : text)
+  const hits = fs.readdirSync(binDir).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js'))
+    .filter((f) => forbidden.test(cutMigrations(f, fs.readFileSync(path.join(binDir, f), 'utf8'))))
+  assert.deepEqual(hits, [])
+})
+
 function dumpRepo(name) {
   const repo = makeRepo(name)
   fs.mkdirSync(path.join(repo, '.planning'))
@@ -171,7 +182,8 @@ test('dump: every table has a file, rows sorted by primary key, byte-identical w
   putKv(dbA, 'k2', 'k1')
   putKv(dbB, 'k1', 'k2')
   const text = fs.readFileSync(path.join(stateFiles(a), 'kv.jsonl'), 'utf-8')
-  assert.equal(text, fs.readFileSync(path.join(stateFiles(b), 'kv.jsonl'), 'utf-8'))
+  const withoutRev = (t) => t.trimEnd().split('\n').map((l) => ({ ...JSON.parse(l), rev: '' }))
+  assert.deepEqual(withoutRev(text), withoutRev(fs.readFileSync(path.join(stateFiles(b), 'kv.jsonl'), 'utf-8')))
   assert.deepEqual(text.trimEnd().split('\n').map((l) => JSON.parse(l).key), ['k1', 'k2'])
   assert.deepEqual(fs.readdirSync(stateFiles(a)).sort(), store.dumpTables(dbA).map((t) => `${t}.jsonl`).sort())
   dbA.close()

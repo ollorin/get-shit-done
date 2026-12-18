@@ -1,6 +1,6 @@
-{"id":1,"name":"✅ v1.9.0 GSD Enhancements (Phases 1-14) — SHIPPED 2026-02-19","version":"v1.9.0","status":"completed","created_at":"2026-12-17 22:53:43","updated_at":"2026-12-18 00:01:24"}
-{"id":2,"name":"✅ v1.10.0 Autonomous Phase Discussion (Phases 21-25, 33) — SHIPPED 2026-02-21","version":"v1.10.0","status":"completed","created_at":"2026-12-17 22:53:43","updated_at":"2026-12-18 00:01:24"}
-{"id":3,"name":"✅ v1.14.0 Enforcement & Integration (Phases 44-53) — SHIPPED 2026-07-06","version":"v1.14.0","status":"completed","created_at":"2026-12-17 22:53:43","updated_at":"2026-12-18 00:01:24"}
-{"id":4,"name":"✅ v1.16.0 SQLite Project State (Complete)","version":"v1.16.0","status":"completed","created_at":"2026-12-17 22:53:43","updated_at":"2026-12-18 00:01:24"}
-{"id":5,"name":"✅ v1.15.0 Self-Improving Quality Loop (Phases 54-61) — SHIPPED 2026-07-06","version":"v1.15.0","status":"completed","created_at":"2026-12-17 22:53:43","updated_at":"2026-12-18 00:01:24"}
-{"id":6,"name":"🚧 v1.17.0 Multi-User Project State (In Progress)","version":"v1.17.0","status":"active","created_at":"2026-12-18 13:13:04","updated_at":"2026-12-18 13:13:04"}
+{"id":1,"name":"✅ v1.9.0 GSD Enhancements (Phases 1-14) — SHIPPED 2026-02-19","version":"v1.9.0","status":"completed","created_at":"2026-12-17 22:53:43","updated_at":"2026-12-18 00:01:24","rev":"000000000000259a9982426b","prev":""}
+{"id":2,"name":"✅ v1.10.0 Autonomous Phase Discussion (Phases 21-25, 33) — SHIPPED 2026-02-21","version":"v1.10.0","status":"completed","created_at":"2026-12-17 22:53:43","updated_at":"2026-12-18 00:01:24","rev":"000000000000638115ca36e6","prev":""}
+{"id":3,"name":"✅ v1.14.0 Enforcement & Integration (Phases 44-53) — SHIPPED 2026-07-06","version":"v1.14.0","status":"completed","created_at":"2026-12-17 22:53:43","updated_at":"2026-12-18 00:01:24","rev":"00000000000016689f912c6f","prev":""}
+{"id":4,"name":"✅ v1.16.0 SQLite Project State (Complete)","version":"v1.16.0","status":"completed","created_at":"2026-12-17 22:53:43","updated_at":"2026-12-18 00:01:24","rev":"000000000000fe0e54e1ac57","prev":""}
+{"id":5,"name":"✅ v1.15.0 Self-Improving Quality Loop (Phases 54-61) — SHIPPED 2026-07-06","version":"v1.15.0","status":"completed","created_at":"2026-12-17 22:53:43","updated_at":"2026-12-18 00:01:24","rev":"000000000000d0250bf82254","prev":""}
+{"id":6,"name":"🚧 v1.17.0 Multi-User Project State (In Progress)","version":"v1.17.0","status":"active","created_at":"2026-12-18 13:13:04","updated_at":"2026-12-18 13:13:04","rev":"00000000000061e22ed092fe","prev":""}

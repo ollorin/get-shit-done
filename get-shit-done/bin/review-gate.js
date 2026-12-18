@@ -8,8 +8,9 @@
 // frontmatter open_critical_high, ruled_by), so phases already in flight are not refused on parse.
 const fs = require('fs');
 const path = require('path');
+const { ID_SUFFIX } = require('./decisions.js');
 
-const RULING_ID = /^D-\d+$/;
+const RULING_ID = new RegExp(`^D-${ID_SUFFIX}$`);
 const rulings = (data) => (Array.isArray(data.ruled_by) ? data.ruled_by : data.ruled_by ? [data.ruled_by] : []).map((x) => String(x).trim()).filter(Boolean);
 // null: absent; a number only for a whole count ("2 high", 1.5 and -1 are invalid)
 const countOf = (v) => (v === undefined || v === null || v === '' ? undefined : typeof v === 'number' ? v : /^\d+$/.test(String(v).trim()) ? Number(String(v).trim()) : NaN);
@@ -59,8 +60,8 @@ function findingErrors(file, rows, { ledger, phaseSection } = {}) {
   const unrefuted = [];
   for (const r of rows.filter((x) => x.id && SEVERITY[x.sev] && isOpen(x))) {
     const owner = r.owner.replace(/`/g, '').trim();
-    const d = /^D-\d+$/.test(owner);
-    const a = /^A-\d+$/.test(owner);
+    const d = RULING_ID.test(owner);
+    const a = new RegExp(`^A-${ID_SUFFIX}$`).test(owner);
     const inLedger = ledger instanceof Map ? ledger.has(owner) && (!d || ledger.get(owner) === 'decision') : true;
     if (SEVERITY[r.sev] === 'ch' && !(d && inLedger)) { unruled.push(r.id); continue; }
     if (/^refuted\b/.test(r.state) && !(d && inLedger)) { unrefuted.push(r.id); continue; }

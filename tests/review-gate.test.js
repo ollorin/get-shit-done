@@ -48,6 +48,14 @@ describe('findings table: the open count is computed from rows', () => {
     assert.deepStrictEqual(errorsFor('| F-7 | MED | open | 406 |\n', { header: '| id | sev | state | owner | what |\n|---|---|---|---|---|\n' }), []);
     assert.strictEqual(errorsFor('| F-1 | HIGH | open \\| partial | D-99 |\n').length, 1, 'the bar did not shift owner into another column');
   });
+  test('an owner of the new D- shape is accepted when in the ledger; a D- id of neither shape or absent from it is not', () => {
+    const ledgerNew = new Map([['D-7', 'decision'], ['D-k3f9xq', 'decision']]);
+    assert.deepStrictEqual(errorsFor('| F-1 | HIGH | open | D-k3f9xq |\n', { ledger: ledgerNew }), []);
+    assert.deepStrictEqual(errorsFor('| F-2 | MED | open | D-k3f9xq |\n', { ledger: ledgerNew }), []);
+    assert.deepStrictEqual(errorsFor('| F-2 | MED | open | D-7 |\n', { ledger: ledgerNew }), []);
+    assert.strictEqual(errorsFor('| F-2 | MED | open | D-xyz |\n', { ledger: ledgerNew }).length, 1);
+    assert.strictEqual(errorsFor('| F-2 | MED | open | D-k3f9xq |\n').length, 1, 'absent from the default ledger');
+  });
   test('CRITICAL/HIGH needs a D- ruling that is a decision row; A- ids and phase owners do not rule', () => {
     assert.deepStrictEqual(errorsFor('| F-1 | HIGH | open | D-12 |\n'), []);
     assert.strictEqual(errorsFor('| F-1 | HIGH | open | D-99 |\n').length, 1);

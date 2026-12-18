@@ -290,6 +290,13 @@ describe('selection record and run plan', () => {
     assert.deepStrictEqual(r.value.run, ['e2e/a.spec.ts', 'e2e/c.spec.ts']);
   });
 
+  test('a scope line cites a new-shape D- id as its decision; a numbered id still parses; a non-id is refused', async () => {
+    const { parseSelectionRecord } = await load();
+    assert.deepStrictEqual(parseSelectionRecord('base: main\nreview: ok\nscope: e2e/c*.spec.ts # D-k3f9xq\n').value.scope, { patterns: ['e2e/c*.spec.ts'], decision: 'D-k3f9xq' });
+    assert.strictEqual(parseSelectionRecord('base: main\nreview: ok\nscope: e2e/c*.spec.ts # D-7\n').value.scope.decision, 'D-7');
+    assert.strictEqual(parseSelectionRecord('base: main\nreview: ok\nscope: e2e/c*.spec.ts # D-xyz\n').ok, false);
+  });
+
   test('a scope decision that is unknown, inactive, an assumption, not the owner\'s or names another record is an error', async () => {
     const { ownerDecision, parseSelectionRecord } = await load();
     for (const rows of [[], [OWNER, { ...OWNER, status: 'superseded' }], [{ ...OWNER, kind: 'assumption' }], [{ ...OWNER, source: 'opus-ruling' }], [{ ...OWNER, id: 'D-8' }], [{ ...OWNER, answer: 'phases/45/captures/ui-selection.txt' }]]) {

@@ -11,6 +11,8 @@ const label = (r) => `${r.path} (${r.phase_id}${r.plan_id ? `/${r.plan_id}` : ''
 const isOrphan = (r) => r.owner_pid !== null && ownerGone({ pid: r.owner_pid, start: r.owner_start });
 const rowsOf = (db) => db.prepare('SELECT * FROM worktrees ORDER BY created_at, path').all();
 const info = (r) => ({ path: r.path, branch: r.branch, phase: r.phase_id, plan: r.plan_id });
+// Run events are dumped into git: they name the lane, never the machine path.
+const eventOf = (type, { path: _path, ...lane }) => ({ type, ...lane });
 
 // Written by every store write from the shared store, so they never make a lane dirty.
 const STORE_GENERATED = ['.planning/state', '.planning/STATE.md', '.planning/ROADMAP.md', '.planning/DECISIONS.md'];
@@ -68,7 +70,7 @@ function add(ctx, { phase, plan, lease, ownerPid }) {
       .run(wtPath, branch, base, phase, plan || null, ...own);
   }
   const out = { path: wtPath, branch, created: !row, reused: Boolean(row) };
-  return { out, events: [{ type: 'worktree_add', path: wtPath, branch, phase, plan: plan || null }] };
+  return { out, events: [{ type: 'worktree_add', branch, phase, plan: plan || null }] };
 }
 
 function remove(ctx, { phase, plan, force }) {
@@ -81,7 +83,7 @@ function remove(ctx, { phase, plan, force }) {
   if (why) return { error: `worktree remove refused: ${label(row)} is ${why}; merge it, or pass --force` };
   const d = drop(ctx, row);
   if (d.error) return d;
-  return { out: { removed: true, path: row.path, branch: row.branch }, events: [{ type: 'worktree_remove', ...info(row) }] };
+  return { out: { removed: true, path: row.path, branch: row.branch }, events: [eventOf('worktree_remove', info(row))] };
 }
 
 function reap(ctx) {
@@ -99,7 +101,7 @@ function reap(ctx) {
       else removed.push(info(row));
     }
   }
-  return { out: { removed, kept, live }, events: removed.map((e) => ({ type: 'worktree_reaped', ...e })) };
+  return { out: { removed, kept, live }, events: removed.map((e) => eventOf('worktree_reaped', e)) };
 }
 
 module.exports = { add, remove, reap };

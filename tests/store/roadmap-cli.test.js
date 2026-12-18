@@ -99,26 +99,43 @@ test('phase insert numbers the decimal from the rows and adds a row', () => {
   assert.deepEqual(phaseIds(dir), ['01', '02', '02.1', '02.2', '03', '04'])
 })
 
-test('phase remove renumbers rows, plan ids and the STATE total', () => {
+const storeFile = (dir) => path.join(fs.realpathSync(path.resolve(dir, execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: dir, encoding: 'utf-8' }).trim())), 'gsd-state.db')
+function exec(dir, sql) {
+  const db = new Database(storeFile(dir))
+  try { db.exec(sql) } finally { db.close() }
+}
+const phaseRows = (dir) => query(dir, 'SELECT id, name, status FROM phases ORDER BY id')
+
+test('phase remove shifts content down onto the lower keys and marks the highest key removed', () => {
   const dir = project('remove')
   fs.mkdirSync(path.join(dir, '.planning', 'phases', '03-name3'))
   fs.writeFileSync(path.join(dir, '.planning', 'phases', '03-name3', '03-01-PLAN.md'), '---\nwave: 1\n---\n# p\n')
   assert.equal(run(dir, 'state', 'migrate').status, 0)
-  assert.deepEqual(query(dir, 'SELECT id, phase_id FROM plans'), [{ id: '03-01', phase_id: '03' }])
+  exec(dir, "INSERT INTO run_events (event_type, phase_id) VALUES ('probe', '03')")
   const r = run(dir, 'phase', 'remove', '2')
   assert.equal(r.status, 0, r.stderr)
-  assert.deepEqual(phaseIds(dir), ['01', '02', '03'])
-  assert.deepEqual(query(dir, 'SELECT id, phase_id FROM plans'), [{ id: '02-01', phase_id: '02' }])
+  assert.deepEqual(phaseRows(dir), [
+    { id: '01', name: 'Name1', status: 'pending' }, { id: '02', name: 'Name3', status: 'pending' },
+    { id: '03', name: 'Name4', status: 'pending' }, { id: '04', name: 'Name4', status: 'removed' },
+  ])
+  assert.deepEqual(query(dir, 'SELECT id, phase_id, status FROM plans ORDER BY id'), [
+    { id: '02-01', phase_id: '02', status: 'pending' }, { id: '03-01', phase_id: '03', status: 'removed' },
+  ])
+  assert.deepEqual(query(dir, "SELECT phase_id FROM run_events WHERE event_type = 'probe'"), [{ phase_id: '03' }])
   assert.match(read(dir, 'STATE.md'), /^Phase: 2 of 3 \(Name2\)$/m)
   assert.match(read(dir, 'STATE.md'), /^\*\*Total Phases:\*\* 3$/m)
   assert.match(read(dir, 'ROADMAP.md'), /### Phase 2: Name3/)
   assert.ok(fs.existsSync(path.join(dir, '.planning', 'phases', '02-name3', '02-01-PLAN.md')))
 })
 
-test('removing the last phase renumbers nothing', () => {
+test('removing the last phase marks only it removed; phase add then revives that key', () => {
   const dir = project('remove-last')
   assert.equal(run(dir, 'phase', 'remove', '4').status, 0)
-  assert.deepEqual(phaseIds(dir), ['01', '02', '03'])
+  assert.deepEqual(phaseRows(dir).map((r) => [r.id, r.status]), [['01', 'pending'], ['02', 'pending'], ['03', 'pending'], ['04', 'removed']])
+  const added = run(dir, 'phase', 'add', 'Xray')
+  assert.equal(added.status, 0, added.stderr)
+  assert.deepEqual(phaseRows(dir).slice(3), [{ id: '04', name: 'Xray', status: 'pending' }])
+  assert.equal(run(dir, 'phase', 'add', 'Yankee').json.padded, '05')
 })
 
 test('a state update after phase add does not revert the new phase (63-R03)', () => {
