@@ -1,3 +1,5 @@
+const { newId } = require('./state-store.js');
+
 const EVENT_TYPES = {
   ROADMAP_START: 'roadmap_start',
   ROADMAP_COMPLETE: 'roadmap_complete',
@@ -22,8 +24,8 @@ function insertEvent(db, event) {
     throw new Error('Event must have a type field');
   }
   const timestamp = new Date().toISOString();
-  db.prepare('INSERT INTO run_events (event_type, data) VALUES (?, ?)')
-    .run(event.type, JSON.stringify({ timestamp, ...event }));
+  db.prepare('INSERT INTO run_events (id, event_type, data) VALUES (?, ?, ?)')
+    .run(newId(), event.type, JSON.stringify({ timestamp, ...event }));
   return { success: true, event_id: timestamp };
 }
 

@@ -124,6 +124,8 @@
  *     [--phase N] [--rationale "..."]
  *   state add-blocker --text "..."     Add blocker
  *   state resolve-blocker --text "..." Remove blocker
+ *   state conflicts                    List same-row edits kept from two clones
+ *   state resolve <table> <key> <rev>  Settle one by choosing a version
  *   state record-session               Update session continuity
  *     --stopped-at "..."
  *     [--resume-file path]
@@ -192,7 +194,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
-const { VIEW_MARKER } = require('./state-store.js');
+const { VIEW_MARKER, newId } = require('./state-store.js');
 const { EVENT_TYPES, appendEvent, insertEvent, readEvents, getHistory, getCurrentPhase, getExecutionStats } = require('./execution-log.js');
 const { parseRoadmap, buildDAG, getExecutionOrder, detectParallelOpportunities } = require('./roadmap-parser.js');
 const { TokenBudgetMonitor } = require('./token-monitor.js');
@@ -1762,7 +1764,7 @@ function withStore(cwd, raw, fn) {
   return output(answer.out, raw, answer.rawValue, answer.exitCode ?? 0);
 }
 
-// One write: fn(db) and the re-render of the listed views share a transaction. A refusal, or a call that changed no row, renders nothing.
+// One write: fn(db) and the re-render of the listed views share a transaction. A refusal, or a call that changed no row, renders nothing; after an import of a changed dump every view renders.
 function withStateWrite(cwd, raw, command, fn, views = ['STATE.md']) {
   return withStore(cwd, raw, (db, store) => store.tx(db, () => {
     if (views.every((v) => viewTemplate(db, v) === null)) return STATE_NOT_MIGRATED;
@@ -1770,10 +1772,10 @@ function withStateWrite(cwd, raw, command, fn, views = ['STATE.md']) {
     const answer = fn(db);
     const changed = totalChanges(db) !== before;
     if (answer.event) insertEvent(db, answer.event);
-    if (changed) {
-      insertEvent(db, { type: 'state_write', command });
-      renderViews(db, cwd, views);
-    }
+    if (changed) insertEvent(db, { type: 'state_write', command });
+    const stale = store.viewsStale(db);
+    if (changed || stale) renderViews(db, cwd, stale ? ['STATE.md', 'ROADMAP.md', 'DECISIONS.md'] : views);
+    if (stale) store.clearViewsStale(db);
     return answer;
   }));
 }
@@ -1785,13 +1787,17 @@ const roadmapTemplate = (db) => viewTemplate(db, 'ROADMAP.md');
 const setRoadmapTemplate = (db, text) => db.prepare(`UPDATE kv SET value = ? WHERE key = 'view:ROADMAP.md'`).run(text);
 const hasPlaceholder = (db, list) => (stateTemplate(db) ?? '').includes(`{{list:${list}}}`);
 
+// Removal is a status (dumped rows are never deleted); readers of rows in effect select by allow-list.
+const LIVE_PHASE = "status IN ('pending','in_progress','completed','blocked','failed','gaps_found','human_needed')";
+const LIVE_PLAN = "status IN ('pending','in_progress','completed','blocked','failed')";
+
 // The STATE.md file text the store renders now (marker first), or null when the project is not migrated.
 function stateFileText(db) {
   const template = stateTemplate(db);
   if (template === null) return null;
   const fields = db.prepare(`SELECT key, value FROM kv WHERE key LIKE 'field:%'`).all()
     .map((r) => ({ name: r.key.slice('field:'.length), value: r.value }));
-  const items = db.prepare(`SELECT list, text FROM state_items ORDER BY id`).all();
+  const items = db.prepare(`SELECT list, text FROM state_items WHERE status = 'open' ORDER BY id`).all();
   return `${VIEW_MARKER}\n${renderStateText(template, fields, items)}`;
 }
 
@@ -1810,7 +1816,7 @@ function fieldWrite(db, name, value) {
 // A phase the project knows: a phase directory on disk or a phases row.
 function knownPhase(cwd, db, phase) {
   return findPhaseInternal(cwd, phase) !== null
-    || db.prepare(`SELECT 1 FROM phases WHERE id = ?`).get(normalizePhaseName(phase)) !== undefined;
+    || db.prepare(`SELECT 1 FROM phases WHERE id = ? AND ${LIVE_PHASE}`).get(normalizePhaseName(phase)) !== undefined;
 }
 
 // A plan the project knows: a PLAN.md in the phase directory or a plans row.
@@ -1821,7 +1827,7 @@ function knownPlan(cwd, db, phase, plan) {
     const num = planOverlap.planNumOf(f);
     return num !== null && Number(num) === planNo;
   });
-  const row = db.prepare(`SELECT 1 FROM plans WHERE id = ?`).get(`${normalizePhaseName(phase)}-${String(plan).padStart(2, '0')}`);
+  const row = db.prepare(`SELECT 1 FROM plans WHERE id = ? AND ${LIVE_PLAN}`).get(`${normalizePhaseName(phase)}-${String(plan).padStart(2, '0')}`);
   return onDisk || row !== undefined;
 }
 
@@ -2040,7 +2046,7 @@ function cmdStateRecordMetric(cwd, options, raw) {
   return withStateWrite(cwd, raw, 'record-metric', (db) => {
     if (!knownPhase(cwd, db, phase)) return refusal(`Phase not found: ${phase}`);
     if (!knownPlan(cwd, db, phase, plan)) return refusal(`Plan not found: ${phase}-${plan}`);
-    db.prepare(`INSERT INTO state_items (list, text) VALUES ('metrics', ?)`).run(row);
+    db.prepare(`INSERT INTO state_items (id, list, text) VALUES (?, 'metrics', ?)`).run(newId(), row);
     const total = fieldRead(db, 'Total plans completed');
     if (total !== null) fieldWrite(db, 'Total plans completed', total.replace(/^(\s*)(\d+)/, (_m, lead, n) => `${lead}${Number(n) + 1}`));
     const createdTable = !hasPlaceholder(db, 'metrics');
@@ -2117,7 +2123,7 @@ function cmdStateAddDecision(cwd, options, raw) {
   return withStateWrite(cwd, raw, 'add-decision', (db) => {
     if (phase && !knownPhase(cwd, db, phase)) return refusal(`Phase not found: ${phase}`);
     if (!hasPlaceholder(db, 'decisions')) return { out: { added: false, reason: 'Decisions section not found in STATE.md' }, rawValue: 'false' };
-    db.prepare(`INSERT INTO state_items (list, text) VALUES ('decisions', ?)`).run(text);
+    db.prepare(`INSERT INTO state_items (id, list, text) VALUES (?, 'decisions', ?)`).run(newId(), text);
     return { out: { added: true, decision: `- ${text}` }, rawValue: 'true' };
   });
 }
@@ -2126,7 +2132,7 @@ function cmdStateAddBlocker(cwd, text, raw) {
   if (!text) return output({ error: 'text required' }, raw);
   return withStateWrite(cwd, raw, 'add-blocker', (db) => {
     if (!hasPlaceholder(db, 'blockers')) return { out: { added: false, reason: 'Blockers section not found in STATE.md' }, rawValue: 'false' };
-    db.prepare(`INSERT INTO state_items (list, text) VALUES ('blockers', ?)`).run(text);
+    db.prepare(`INSERT INTO state_items (id, list, text) VALUES (?, 'blockers', ?)`).run(newId(), text);
     return { out: { added: true, blocker: text }, rawValue: 'true' };
   });
 }
@@ -2136,12 +2142,49 @@ function cmdStateResolveBlocker(cwd, text, raw) {
   return withStateWrite(cwd, raw, 'resolve-blocker', (db) => {
     if (!hasPlaceholder(db, 'blockers')) return { out: { resolved: false, reason: 'Blockers section not found in STATE.md' }, rawValue: 'false' };
     const needle = text.toLowerCase();
-    const doomed = db.prepare(`SELECT id, text FROM state_items WHERE list = 'blockers'`).all()
+    const doomed = db.prepare(`SELECT id, text FROM state_items WHERE list = 'blockers' AND status = 'open'`).all()
       .filter((r) => r.text.toLowerCase().includes(needle));
-    const del = db.prepare(`DELETE FROM state_items WHERE id = ?`);
-    doomed.forEach((r) => del.run(r.id));
+    const drop = db.prepare(`UPDATE state_items SET status = 'removed' WHERE id = ?`);
+    doomed.forEach((r) => drop.run(r.id));
     return { out: { resolved: true, blocker: text }, rawValue: 'true' };
   });
+}
+
+// Who wrote a version: the author of the commit that added its rev to the table's dump file.
+function revAuthor(cwd, table, rev) {
+  try {
+    const who = execFileSync('git', ['log', '-1', '--format=%an <%ae>', `-S${rev}`, '--', `.planning/state/${table}.jsonl`], { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return who === '' ? 'uncommitted' : who;
+  } catch {
+    return 'unknown';
+  }
+}
+
+function cmdStateConflicts(cwd, raw) {
+  return withStore(cwd, raw, (db, store) => {
+    const conflicts = store.listConflicts(db).map(({ table, key, versions }) => ({
+      table, key,
+      versions: versions.map(({ rev, row }) => {
+        const { rev: _rev, prev: _prev, ...value } = row;
+        return {
+          rev, value, who: revAuthor(cwd, table, rev),
+          when: rev.startsWith('000000000000') ? 'before v1.17' : new Date(parseInt(rev.slice(0, 12), 16)).toISOString(),
+          resolve: `gsd-tools state resolve ${table} ${key} ${rev}`,
+        };
+      }),
+    }));
+    if (conflicts.length === 0) return { out: { count: 0, conflicts: [], message: 'no conflicts' }, rawValue: 'no conflicts' };
+    const block = (c) => `${c.table} ${c.key}\n${c.versions.map((v) => `  ${v.when} ${v.who} ${JSON.stringify(v.value)}\n  ${v.resolve}`).join('\n')}`;
+    return { out: { count: conflicts.length, conflicts }, rawValue: conflicts.map(block).join('\n\n') };
+  });
+}
+
+function cmdStateResolve(cwd, table, key, rev, raw) {
+  if (!table || !key || !rev) return output({ error: 'usage: state resolve <table> <key> <rev>' }, raw, undefined, 1);
+  return withStateWrite(cwd, raw, 'resolve', (db) => {
+    const answer = require('./state-store.js').resolveConflict(db, table, key, rev);
+    return answer.error ? refusal(answer.error) : { out: answer };
+  }, ['STATE.md', 'ROADMAP.md']);
 }
 
 function cmdStateRecordSession(cwd, options, raw) {
@@ -2990,6 +3033,9 @@ function legacyOutcomeRows(phasesDir) {
   });
 }
 
+// A milestone id derived from its version, so clones that import the same ROADMAP agree on it (never max+1).
+const milestoneId = (version) => parseInt(require('crypto').createHash('sha1').update(version).digest('hex').slice(0, 12), 16);
+
 function cmdStateMigrate(cwd, raw) {
   const answer = migrateState(cwd);
   return output(answer.out, raw, undefined, answer.exitCode ?? 0);
@@ -3001,10 +3047,6 @@ function migrateState(cwd) {
   const planningDir = path.join(cwd, '.planning');
   const dumpDir = path.join(planningDir, 'state');
   const hasRows = (f) => fs.existsSync(path.join(dumpDir, f)) && fs.statSync(path.join(dumpDir, f)).size > 0;
-  if (fs.existsSync(dumpDir) && fs.readdirSync(dumpDir).some((f) => f.endsWith('.jsonl') && hasRows(f))) {
-    const restored = restoreFromDump(cwd, dumpDir);
-    if (!restored.proceed) return restored;
-  }
   const readOpt = (name) => {
     const p = path.join(planningDir, name);
     return fs.existsSync(p) ? fs.readFileSync(p, 'utf-8') : null;
@@ -3053,22 +3095,29 @@ function migrateState(cwd) {
 
   const answer = runStore(cwd, (db, store) => {
     store.tx(db, () => {
-      const putKv = db.prepare(`INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+      const putKv = db.prepare(`INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE kv.value IS NOT excluded.value`);
       if (state) {
-        db.prepare(`DELETE FROM kv WHERE key LIKE 'field:%' OR key = 'view:STATE.md'`).run();
-        db.prepare(`DELETE FROM state_items`).run();
         putKv.run('view:STATE.md', state.template);
         state.fields.forEach((f) => putKv.run(`field:${f.name}`, f.value));
-        const putItem = db.prepare(`INSERT INTO state_items (list, text) VALUES (?, ?)`);
-        state.items.forEach((it) => putItem.run(it.list, it.text));
+        const pairs = (rows) => JSON.stringify(rows.map((r) => [r.list, r.text]));
+        const open = db.prepare(`SELECT list, text FROM state_items WHERE status = 'open' ORDER BY id`).all();
+        if (pairs(open) !== pairs(state.items)) {
+          db.prepare(`UPDATE state_items SET status = 'removed' WHERE status = 'open'`).run();
+          const putItem = db.prepare(`INSERT INTO state_items (id, list, text) VALUES (?, ?, ?)`);
+          state.items.forEach((it) => putItem.run(newId(), it.list, it.text));
+        }
       }
       if (roadmap) {
         putKv.run('view:ROADMAP.md', roadmapText);
         db.prepare(`UPDATE milestones SET status = 'draft' WHERE status = 'active' AND version IS NOT ?`).run(activeLast.find((m) => m.status === 'active')?.version ?? null);
-        const putMilestone = db.prepare(`INSERT INTO milestones (name, version, status) VALUES (?, ?, ?)
-          ON CONFLICT(version) DO UPDATE SET name = excluded.name, status = excluded.status, updated_at = datetime('now')
-          WHERE name IS NOT excluded.name OR status IS NOT excluded.status`);
-        activeLast.forEach((m) => putMilestone.run(m.name, m.version, m.status));
+        const updateMilestone = db.prepare(`UPDATE milestones SET name = ?, status = ?, updated_at = datetime('now')
+          WHERE version = ? AND (name IS NOT ? OR status IS NOT ?)`);
+        const insertMilestone = db.prepare(`INSERT INTO milestones (id, name, version, status)
+          SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM milestones WHERE version = ?)`);
+        activeLast.forEach((m) => {
+          updateMilestone.run(m.name, m.status, m.version, m.name, m.status);
+          insertMilestone.run(milestoneId(m.version), m.name, m.version, m.status, m.version);
+        });
         const milestoneIdOf = db.prepare(`SELECT id FROM milestones WHERE version = ?`);
         const putPhase = db.prepare(`INSERT INTO phases (id, milestone_id, name, goal, status, depends_on) VALUES (?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET milestone_id = excluded.milestone_id, name = excluded.name, goal = excluded.goal,
@@ -3101,26 +3150,6 @@ const countsOf = (db) => db.prepare(`SELECT
   (SELECT COUNT(*) FROM run_events) AS events,
   (SELECT COUNT(*) FROM kv WHERE key LIKE 'waivers:%') AS waivers,
   (SELECT COUNT(*) FROM kv WHERE key LIKE 'verdict:%' OR key LIKE 'plan-outcome:%') AS outcomes`).get();
-
-// An empty store takes the dump as it is (open leases closed so nothing restored blocks a new dispatch);
-// a store with rows and no STATE view refuses when the dump holds one (a project's backup, not a dispatch-only dump); otherwise `{ proceed: true }` and the markdown import runs.
-function restoreFromDump(cwd, dumpDir) {
-  return runStore(cwd, (db, store) => {
-    const empty = store.dumpTables(db).every((t) => db.prepare(`SELECT 1 FROM "${t}" LIMIT 1`).get() === undefined);
-    if (!empty) {
-      const kvDump = path.join(dumpDir, 'kv.jsonl');
-      const dumpHasView = fs.existsSync(kvDump) && fs.readFileSync(kvDump, 'utf-8').includes('"key":"view:STATE.md"');
-      return stateTemplate(db) === null && dumpHasView
-        ? refusal(`store: has rows but no STATE view while .planning/state holds a dump; move ${store.resolveStorePath(cwd)} aside and rerun gsd-tools state migrate`)
-        : { proceed: true };
-    }
-    return store.tx(db, () => {
-      store.restoreDump(db, dumpDir);
-      dispatchLease.closeOpen(db, 'store restored from dump', Date.now());
-      return stateTemplate(db) === null ? { proceed: true } : { out: { migrated: true, restored: true, counts: countsOf(db) } };
-    }, { restoring: true });
-  });
-}
 
 // Pure: template + store rows -> STATE.md body (marker added by the caller). Values are inserted once, never re-scanned.
 function renderStateText(template, fields, items) {
@@ -8554,8 +8583,13 @@ function insertPhaseRow(db, id, name, afterId) {
   const milestone = (afterId && db.prepare(`SELECT milestone_id AS m FROM phases WHERE id = ?`).get(afterId)?.m)
     ?? db.prepare(`SELECT id AS m FROM milestones WHERE status = 'active'`).get()?.m;
   if (milestone === undefined) return;
-  db.prepare(`INSERT INTO phases (id, milestone_id, name, goal, status, depends_on) VALUES (?, ?, ?, '[To be planned]', 'pending', ?)`)
-    .run(id, milestone, name, JSON.stringify(afterId ? [afterId] : []));
+  const dependsOn = JSON.stringify(afterId ? [afterId] : []);
+  const revived = db.prepare(`UPDATE phases SET milestone_id = ?, name = ?, goal = '[To be planned]', status = 'pending', depends_on = ? WHERE id = ? AND status = 'removed'`)
+    .run(milestone, name, dependsOn, id).changes === 1;
+  if (!revived) {
+    db.prepare(`INSERT INTO phases (id, milestone_id, name, goal, status, depends_on) VALUES (?, ?, ?, '[To be planned]', 'pending', ?)`)
+      .run(id, milestone, name, dependsOn);
+  }
 }
 
 const ROADMAP_NOT_FOUND = { errorText: 'ROADMAP.md not found' };
@@ -8569,7 +8603,7 @@ function cmdPhaseAdd(cwd, description, raw) {
   return withStateWrite(cwd, raw, 'phase add', (db) => {
     const template = roadmapTemplate(db);
     if (template === null) return ROADMAP_NOT_FOUND;
-    const maxPhase = Math.max(0, ...db.prepare(`SELECT id FROM phases`).all().map((r) => parseInt(r.id, 10) || 0));
+    const maxPhase = Math.max(0, ...db.prepare(`SELECT id FROM phases WHERE ${LIVE_PHASE}`).all().map((r) => parseInt(r.id, 10) || 0));
     const newPhaseNum = maxPhase + 1;
     const paddedNum = String(newPhaseNum).padStart(2, '0');
     const dirName = `${paddedNum}-${slug.slice(0, 60).replace(/-+$/, '')}`;
@@ -8603,7 +8637,7 @@ function cmdPhaseInsert(cwd, afterPhase, description, raw) {
     const normalizedBase = normalizePhaseName(afterPhase);
     const decimalOf = new RegExp(`^${normalizedBase}\\.(\\d+)`);
     const dirs = fs.existsSync(path.join(cwd, '.planning', 'phases')) ? fs.readdirSync(path.join(cwd, '.planning', 'phases')) : [];
-    const known = [...dirs, ...db.prepare(`SELECT id FROM phases`).all().map((r) => r.id)];
+    const known = [...dirs, ...db.prepare(`SELECT id FROM phases WHERE ${LIVE_PHASE}`).all().map((r) => r.id)];
     const decimals = known.flatMap((n) => { const dm = n.match(decimalOf); return dm ? [parseInt(dm[1], 10)] : []; });
     const decimalPhase = `${normalizedBase}.${Math.max(0, ...decimals) + 1}`;
     const dirName = `${decimalPhase}-${slug.slice(0, 60).replace(/-+$/, '')}`;
@@ -8833,24 +8867,40 @@ function removePhaseFromRoadmap(content, targetPhase, normalized, isDecimal) {
   return roadmapContent;
 }
 
-// Renumbering after a removal: every phases row after the removed one moves down by one, plans and events with it.
+// Removal and renumbering without a key change (A-14): later phases' content shifts down onto the lower keys and the highest key
+// is marked removed. Events and decisions keep the phase id they were written under.
 function renumberPhaseRows(db, normalized, isDecimal) {
   const [removedInt, removedDec] = normalized.split('.').map(Number);
-  const moves = db.prepare(`SELECT id FROM phases`).all().flatMap((r) => {
+  const moves = db.prepare(`SELECT id FROM phases WHERE ${LIVE_PHASE}`).all().flatMap((r) => {
     const m = r.id.match(/^(\d+)(?:\.(\d+))?$/);
     if (!m) return [];
     const [int, dec] = [Number(m[1]), m[2] === undefined ? null : Number(m[2])];
     if (isDecimal) return int === removedInt && dec > removedDec ? [{ from: r.id, int, dec, to: `${m[1]}.${dec - 1}` }] : [];
     return int > removedInt ? [{ from: r.id, int, dec, to: `${String(int - 1).padStart(2, '0')}${dec === null ? '' : `.${dec}`}` }] : [];
   }).sort((a, b) => a.int - b.int || (a.dec ?? 0) - (b.dec ?? 0));
-  db.pragma('defer_foreign_keys = ON');
-  moves.forEach(({ from, to }) => {
-    db.prepare(`UPDATE phases SET id = ? WHERE id = ?`).run(to, from);
-    db.prepare(`UPDATE plans SET phase_id = ?, id = ? || substr(id, ?) WHERE phase_id = ?`).run(to, to, from.length + 1, from);
-    db.prepare(`UPDATE run_events SET phase_id = ? WHERE phase_id = ?`).run(to, from);
-    db.prepare(`UPDATE run_events SET plan_id = ? || substr(plan_id, ?) WHERE plan_id LIKE ? || '-%'`).run(to, from.length + 1, from);
-    db.prepare(`UPDATE decisions SET phase_id = ? WHERE phase_id = ?`).run(to, from);
-  });
+  const markRemoved = (id) => {
+    db.prepare(`UPDATE phases SET status = 'removed' WHERE id = ?`).run(id);
+    db.prepare(`UPDATE plans SET status = 'removed' WHERE phase_id = ?`).run(id);
+  };
+  const putPlan = db.prepare(`INSERT INTO plans (id, phase_id, name, objective, wave, status, depends_on, files_modified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET name = excluded.name, objective = excluded.objective, wave = excluded.wave, status = excluded.status,
+    depends_on = excluded.depends_on, files_modified = excluded.files_modified, updated_at = datetime('now')`);
+  const shiftPhase = (from, to) => {
+    const row = db.prepare(`SELECT * FROM phases WHERE id = ?`).get(from);
+    db.prepare(`UPDATE phases SET milestone_id = ?, name = ?, goal = ?, status = ?, depends_on = ?, risk_domains = ?, rigour = ?, updated_at = datetime('now') WHERE id = ?`)
+      .run(row.milestone_id, row.name, row.goal, row.status, row.depends_on, row.risk_domains, row.rigour, to);
+    const plans = db.prepare(`SELECT * FROM plans WHERE phase_id = ?`).all(from);
+    const suffixes = new Set(plans.map((p) => p.id.slice(from.length)));
+    plans.forEach((p) => {
+      const id = to + p.id.slice(from.length);
+      putPlan.run(id, to, p.name === p.id ? id : p.name, p.objective, p.wave, p.status, p.depends_on, p.files_modified);
+    });
+    db.prepare(`SELECT id FROM plans WHERE phase_id = ?`).all(to).filter((p) => !suffixes.has(p.id.slice(to.length)))
+      .forEach((p) => db.prepare(`UPDATE plans SET status = 'removed' WHERE id = ?`).run(p.id));
+  };
+  markRemoved(normalized);
+  moves.forEach(({ from, to }) => shiftPhase(from, to));
+  if (moves.length > 0) markRemoved(moves[moves.length - 1].from);
 }
 
 function cmdPhaseRemove(cwd, targetPhase, options, raw) {
@@ -8867,7 +8917,6 @@ function cmdPhaseRemove(cwd, targetPhase, options, raw) {
     if (disk.errorText) return disk;
 
     setRoadmapTemplate(db, removePhaseFromRoadmap(template, targetPhase, normalized, isDecimal));
-    db.prepare(`DELETE FROM phases WHERE id = ?`).run(normalized);
     renumberPhaseRows(db, normalized, isDecimal);
     const total = fieldRead(db, 'Total Phases');
     if (total !== null) fieldWrite(db, 'Total Phases', total.replace(/\d+/, (n) => String(Number(n) - 1)));
@@ -13614,6 +13663,10 @@ async function main() {
         cmdStateAddBlocker(cwd, stateArgText(args, 'text'), raw);
       } else if (subcommand === 'resolve-blocker') {
         cmdStateResolveBlocker(cwd, stateArgText(args, 'text'), raw);
+      } else if (subcommand === 'conflicts') {
+        cmdStateConflicts(cwd, raw);
+      } else if (subcommand === 'resolve') {
+        cmdStateResolve(cwd, args[2], args[3], args[4], raw);
       } else if (subcommand === 'record-session') {
         const stoppedIdx = args.indexOf('--stopped-at');
         const resumeIdx = args.indexOf('--resume-file');

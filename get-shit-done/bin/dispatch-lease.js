@@ -1,6 +1,6 @@
 'use strict';
 // Dispatch leases: `dispatch begin|end` (references/rigour.md rule 7). One lease per spawned agent, kept in
-// the store row `leases` (shared by worktrees). A phase that never calls `dispatch` has no leases: its spend is unknown.
+// the local_kv row `leases` (shared by worktrees of one clone, never dumped). A phase that never calls `dispatch` has no leases: its spend is unknown.
 // Owner (executor leases): `begin` records { pid, start } of the process that owns the session. The tool's own pid is useless (it exits at once)
 // and so is its parent (the per-command shell), so the owner is `--owner-pid`, else the nearest ancestor whose command is not a shell
 // (normally the agent runtime), found with `ps`; `start` (ps lstart) guards against pid reuse. LIMITS: it proves the SESSION is gone, never that one
@@ -24,10 +24,10 @@ const ROLE_RE = /^[a-z][a-z0-9-]*$/;
 
 const ms = (iso) => Date.parse(iso);
 
-// Leases are one kv row `leases` (a JSON array) in the store, shared by worktrees. begin, end and reapDead run inside the
+// Leases are one local_kv row `leases` (a JSON array) in the store, shared by worktrees. begin, end and reapDead run inside the
 // caller's store transaction; a read-only user calls load(cwd).
-const readLeases = (db) => JSON.parse(db.prepare(`SELECT value FROM kv WHERE key = 'leases'`).get()?.value ?? '[]');
-const writeLeases = (db, leases) => db.prepare(`INSERT INTO kv (key, value) VALUES ('leases', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(JSON.stringify(leases));
+const readLeases = (db) => JSON.parse(db.prepare(`SELECT value FROM local_kv WHERE key = 'leases'`).get()?.value ?? '[]');
+const writeLeases = (db, leases) => db.prepare(`INSERT INTO local_kv (key, value) VALUES ('leases', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(JSON.stringify(leases));
 function load(cwd) {
   const db = require('./state-store.js').openStore(cwd);
   try { return readLeases(db); } finally { db.close(); }
@@ -130,11 +130,6 @@ function begin({ db, cwd, phase, role, id, events, now = Date.now(), ttlMin = DE
   return { lease, auto_closed: r.closed.map(closeEvent) };
 }
 
-// Closes every open lease: a lease restored from a dump has no live owner and must not block `begin`.
-function closeOpen(db, reason, now) {
-  writeLeases(db, readLeases(db).map((l) => (l.end ? l : { ...l, end: new Date(now).toISOString(), closed: 'stale', reason })));
-}
-
 function end({ db, id, stale, reason, events, now = Date.now() }) {
   if (!id) return { error: 'dispatch end: --id <agent> (or --stale <agent>) required' };
   if (stale && !reason) return { error: 'dispatch end --stale: --reason "<text>" required' };
@@ -208,4 +203,4 @@ function windows(cwd, events, phase) {
 // Earliest lease begin (ms) of the phase, or null.
 const firstBegin = (cwd, phase) => { const b = load(cwd).filter((l) => l.phase === phaseKey(phase)).map((l) => ms(l.begin)).filter((t) => !Number.isNaN(t)); return b.length ? Math.min(...b) : null; };
 
-module.exports = { closeOpen, windows, unleasedSpawns, firstBegin, begin, end, reapDead, spend, load, closeEvent, DEFAULT_TTL_MIN, WINDOW_CLOSE, ownerOf, detectOwner, ownerGone, MAX_EXECUTORS };
+module.exports = { windows, unleasedSpawns, firstBegin, begin, end, reapDead, spend, load, closeEvent, DEFAULT_TTL_MIN, WINDOW_CLOSE, ownerOf, detectOwner, ownerGone, MAX_EXECUTORS };

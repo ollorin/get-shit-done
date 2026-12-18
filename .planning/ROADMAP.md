@@ -163,7 +163,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 
 **Milestone Goal:** Two or more people work on one GSD project through ordinary git (pull, merge, push) without losing or duplicating project state and without a server: the committed dump is the source of truth, ids are clone-unique, machine-local rows stay local, phases are claimed through git, and `roadmap next` is fast and read-only. Design: simple, elegant, no over-engineering. Decisions: A-08 to A-12 of the PRD (D-02 supersedes A-09: no tombstones, no merge base).
 
-- [ ] Phase 67: Dump-as-truth sync core
+- [x] Phase 67: Dump-as-truth sync core (completed 2026-12-18)
 - [ ] Phase 68: Fast read-only roadmap next
 - [ ] Phase 69: Git phase claims
 
@@ -178,7 +178,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 3. A two-head row is applied (newer wins), kept and reported: each command that imported a conflict prints one line, a listing shows table, key, both values, who and when and one resolve command per conflict, resolving writes a normal change that merges onward, conflicts never block a run, and an empty listing says so with exit 0. Integration tests cover: both sides edit one phase, edit vs remove, same phase number with different content, resolve both ways and re-pull, empty listing.
 4. Run events and other store-allocated keys get random time-ordered ids and new D-/A-/R- ids a short random suffix; old numbered ids still pass `decisions list`, `check-plan` and `gate`; nothing dumped is allocated as max+1. Integration tests cover: two clones allocate 50 decisions and 500 events offline then merge with all distinct, old and new ids cited in one plan.
 5. Leases leave the dumped `kv` table and live beside the worktree registry; the upgrade moves an existing `leases` row out; a test greps the dump after leases and worktrees and finds no pid, path or lease.
-**Plans:** TBD
+**Plans:** 4/4 plans complete
 
 #### Phase 68: Fast read-only roadmap next
 **Goal:** `roadmap next` answers in about a second on a large project and writes nothing unless the caller starts the phase through one explicit start form.
@@ -211,7 +211,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 | 64 | v1.16.0 | 5/5 | Complete (5/5 plans) | - |
 | 65 | v1.16.0 | 2/2 | Complete (2/2 plans) | - |
 | 66 | v1.16.0 | 2/2 | Complete (2/2 plans) | - |
-| 67 | v1.17.0 | 0/0 | Not started | - |
+| 67 | v1.17.0 | 4/4 | (completed 2026-12-18) | - |
 | 68 | v1.17.0 | 0/0 | Not started | - |
 | 69 | v1.17.0 | 0/0 | Not started | - |
 

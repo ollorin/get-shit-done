@@ -1,0 +1,1429 @@
+TAP version 13
+# Subtest: decisions survive a lost store
+    # Subtest: add, delete the db, migrate: the row is back from the dump; no DECISIONS.jsonl is written
+    ok 1 - add, delete the db, migrate: the row is back from the dump; no DECISIONS.jsonl is written
+      ---
+      duration_ms: 816.085417
+      type: 'test'
+      ...
+    1..1
+ok 1 - decisions survive a lost store
+  ---
+  duration_ms: 816.7235
+  type: 'suite'
+  ...
+# Subtest: decisions ledger format
+    # Subtest: the fixture ledger validates, including --mapped
+    ok 1 - the fixture ledger validates, including --mapped
+      ---
+      duration_ms: 0.987041
+      type: 'test'
+      ...
+    # Subtest: an assumption without default, reversibility or consuming phase is rejected
+    ok 2 - an assumption without default, reversibility or consuming phase is rejected
+      ---
+      duration_ms: 0.507667
+      type: 'test'
+      ...
+    # Subtest: wrong id prefix, bad status and a corrupt line are rejected: validate on rows, parseLedger on text
+    ok 3 - wrong id prefix, bad status and a corrupt line are rejected: validate on rows, parseLedger on text
+      ---
+      duration_ms: 0.24525
+      type: 'test'
+      ...
+    # Subtest: H1: a repeated id with a different ts is a parse error; a same-ts update is a legitimate update
+    ok 4 - H1: a repeated id with a different ts is a parse error; a same-ts update is a legitimate update
+      ---
+      duration_ms: 0.166958
+      type: 'test'
+      ...
+    1..4
+ok 2 - decisions ledger format
+  ---
+  duration_ms: 2.203083
+  type: 'suite'
+  ...
+# Subtest: planner must cite decision ids
+    # Subtest: good plan cites every id that names phase 12
+    ok 1 - good plan cites every id that names phase 12
+      ---
+      duration_ms: 0.989625
+      type: 'test'
+      ...
+    # Subtest: rows logged from plan-check leftovers are not required citations (A-NN scoped to the phase)
+    ok 2 - rows logged from plan-check leftovers are not required citations (A-NN scoped to the phase)
+      ---
+      duration_ms: 0.396541
+      type: 'test'
+      ...
+    # Subtest: bad plan fails: missing D-01 and A-01, unknown D-09; exit code 1
+    ok 3 - bad plan fails: missing D-01 and A-01, unknown D-09; exit code 1
+      ---
+      duration_ms: 406.030875
+      type: 'test'
+      ...
+    # Subtest: a global decision is listed for the phase but citation is not required
+    ok 4 - a global decision is listed for the phase but citation is not required
+      ---
+      duration_ms: 378.205
+      type: 'test'
+      ...
+    # Subtest: citing an overridden assumption is stale and names the replacement
+    ok 5 - citing an overridden assumption is stale and names the replacement
+      ---
+      duration_ms: 332.868792
+      type: 'test'
+      ...
+    1..5
+ok 3 - planner must cite decision ids
+  ---
+  duration_ms: 1118.936291
+  type: 'suite'
+  ...
+# Subtest: answers and the late-answer rule
+    # Subtest: answer equal to the default confirms, no decision or rework written
+    ok 1 - answer equal to the default confirms, no decision or rework written
+      ---
+      duration_ms: 350.122
+      type: 'test'
+      ...
+    # Subtest: different answer while the consumer is being planned -> replan
+    ok 2 - different answer while the consumer is being planned -> replan
+      ---
+      duration_ms: 277.897792
+      type: 'test'
+      ...
+    # Subtest: different answer after a consumer completed -> rework ticket for the built phases only
+    ok 3 - different answer after a consumer completed -> rework ticket for the built phases only
+      ---
+      duration_ms: 308.477625
+      type: 'test'
+      ...
+    # Subtest: --accept-as-built records an accepted ticket instead of rework
+    ok 4 - --accept-as-built records an accepted ticket instead of rework
+      ---
+      duration_ms: 392.16025
+      type: 'test'
+      ...
+    # Subtest: phase state is read from disk when no flag is given
+    ok 5 - phase state is read from disk when no flag is given
+      ---
+      duration_ms: 421.251666
+      type: 'test'
+      ...
+    # Subtest: reworks lists open tickets; close marks one done
+    ok 6 - reworks lists open tickets; close marks one done
+      ---
+      duration_ms: 580.211834
+      type: 'test'
+      ...
+    # Subtest: answering twice is refused
+    ok 7 - answering twice is refused
+      ---
+      duration_ms: 329.250583
+      type: 'test'
+      ...
+    1..7
+ok 4 - answers and the late-answer rule
+  ---
+  duration_ms: 2660.537875
+  type: 'suite'
+  ...
+# Subtest: non-blocking queue
+    # Subtest: gate parks only a phase consuming an open irreversible assumption (exit 2)
+    ok 1 - gate parks only a phase consuming an open irreversible assumption (exit 2)
+      ---
+      duration_ms: 548.980708
+      type: 'test'
+      ...
+    # Subtest: digest lists open questions once: --mark suppresses the repeat
+    ok 2 - digest lists open questions once: --mark suppresses the repeat
+      ---
+      duration_ms: 420.80025
+      type: 'test'
+      ...
+    # Subtest: add assigns the next id and refuses an invalid record without writing
+    ok 3 - add assigns the next id and refuses an invalid record without writing
+      ---
+      duration_ms: 615.108625
+      type: 'test'
+      ...
+    # Subtest: add accepts a lettered phase id and list --phase returns it
+    ok 4 - add accepts a lettered phase id and list --phase returns it
+      ---
+      duration_ms: 596.473125
+      type: 'test'
+      ...
+    # Subtest: every mutating command rewrites DECISIONS.md from the store; render writes it on demand
+    ok 5 - every mutating command rewrites DECISIONS.md from the store; render writes it on demand
+      ---
+      duration_ms: 574.064417
+      type: 'test'
+      ...
+    1..5
+ok 5 - non-blocking queue
+  ---
+  duration_ms: 2755.828625
+  type: 'suite'
+  ...
+# Subtest: owner title (agnostic-M-06 6.5)
+    # Subtest: render names the owner_title from the profile, and "owner" when there is none
+    ok 1 - render names the owner_title from the profile, and "owner" when there is none
+      ---
+      duration_ms: 315.638875
+      type: 'test'
+      ...
+    # Subtest: answer records source owner-answer
+    ok 2 - answer records source owner-answer
+      ---
+      duration_ms: 185.359917
+      type: 'test'
+      ...
+    1..2
+ok 6 - owner title (agnostic-M-06 6.5)
+  ---
+  duration_ms: 501.161208
+  type: 'suite'
+  ...
+# Subtest: ids come from the store inside the writing transaction
+    # Subtest: 6 concurrent decision adds give six distinct ids D-01 to D-06, all in DECISIONS.md
+    ok 1 - 6 concurrent decision adds give six distinct ids D-01 to D-06, all in DECISIONS.md
+      ---
+      duration_ms: 448.216833
+      type: 'test'
+      ...
+    # Subtest: one add on an empty ledger gives number 01
+    ok 2 - one add on an empty ledger gives number 01
+      ---
+      duration_ms: 134.894042
+      type: 'test'
+      ...
+    # Subtest: L1/L2: digest --mark-only marks without printing; empty answer is refused
+    ok 3 - L1/L2: digest --mark-only marks without printing; empty answer is refused
+      ---
+      duration_ms: 699.307042
+      type: 'test'
+      ...
+    # Subtest: an answer for an unknown id is refused and leaves the ledger unchanged
+    ok 4 - an answer for an unknown id is refused and leaves the ledger unchanged
+      ---
+      duration_ms: 457.604709
+      type: 'test'
+      ...
+    # Subtest: worktree sharing: a decision added in worktree B is listed in the main checkout
+    ok 5 - worktree sharing: a decision added in worktree B is listed in the main checkout
+      ---
+      duration_ms: 297.336291
+      type: 'test'
+      ...
+    # Subtest: state migrate imports the legacy ledger once; an amend survives a second migrate; a corrupt legacy line refuses when no dump exists
+    ok 6 - state migrate imports the legacy ledger once; an amend survives a second migrate; a corrupt legacy line refuses when no dump exists
+      ---
+      duration_ms: 747.52225
+      type: 'test'
+      ...
+    1..6
+ok 7 - ids come from the store inside the writing transaction
+  ---
+  duration_ms: 2785.243209
+  type: 'suite'
+  ...
+# Subtest: milestone-scoped mapped check and validates role
+    # Subtest: validate --mapped --milestone ignores records of other or no milestone
+    ok 1 - validate --mapped --milestone ignores records of other or no milestone
+      ---
+      duration_ms: 480.908917
+      type: 'test'
+      ...
+    # Subtest: map --milestone tags the record so the scoped check covers it
+    ok 2 - map --milestone tags the record so the scoped check covers it
+      ---
+      duration_ms: 499.750209
+      type: 'test'
+      ...
+    # Subtest: gate: an irreversible assumption a phase validates does not park it, other phases still park
+    ok 3 - gate: an irreversible assumption a phase validates does not park it, other phases still park
+      ---
+      duration_ms: 600.67
+      type: 'test'
+      ...
+    # Subtest: validates outside phases is refused
+    ok 4 - validates outside phases is refused
+      ---
+      duration_ms: 462.350708
+      type: 'test'
+      ...
+    1..4
+ok 8 - milestone-scoped mapped check and validates role
+  ---
+  duration_ms: 2043.945583
+  type: 'suite'
+  ...
+# Subtest: decisions CLI strictness, amend/supersede, gate and check-plan output
+    # Subtest: unknown flags exit non-zero and name the accepted ones (--phase is not --phases); --file is gone
+    ok 1 - unknown flags exit non-zero and name the accepted ones (--phase is not --phases); --file is gone
+      ---
+      duration_ms: 186.290958
+      type: 'test'
+      ...
+    # Subtest: amend rewrites a D- row in place; supersede adds a new binding row and retires the old one
+    ok 2 - amend rewrites a D- row in place; supersede adds a new binding row and retires the old one
+      ---
+      duration_ms: 630.278584
+      type: 'test'
+      ...
+    # Subtest: amend --default rewrites an assumption default and is refused on a decision
+    ok 3 - amend --default rewrites an assumption default and is refused on a decision
+      ---
+      duration_ms: 503.20175
+      type: 'test'
+      ...
+    # Subtest: an A- row amends in place and supersedes into a D- row that overrides it
+    ok 4 - an A- row amends in place and supersedes into a D- row that overrides it
+      ---
+      duration_ms: 572.241084
+      type: 'test'
+      ...
+    # Subtest: gate without --phase is an error, not phase "undefined"
+    ok 5 - gate without --phase is an error, not phase "undefined"
+      ---
+      duration_ms: 204.006125
+      type: 'test'
+      ...
+    # Subtest: check-plan reports only phase-scoped rows: unscoped open assumptions are not listed
+    ok 6 - check-plan reports only phase-scoped rows: unscoped open assumptions are not listed
+      ---
+      duration_ms: 1238.903541
+      type: 'test'
+      ...
+    # Subtest: check-plan is phase-wide: a single plan fails on ids its sibling cites (with a hint), all plans together pass
+    ok 7 - check-plan is phase-wide: a single plan fails on ids its sibling cites (with a hint), all plans together pass
+      ---
+      duration_ms: 596.535833
+      type: 'test'
+      ...
+    # Subtest: --cwd runs a command against that project directory
+    ok 8 - --cwd runs a command against that project directory
+      ---
+      duration_ms: 154.996708
+      type: 'test'
+      ...
+    # Subtest: usage shows the positional plan files of check-plan and the flags of each command
+    ok 9 - usage shows the positional plan files of check-plan and the flags of each command
+      ---
+      duration_ms: 68.498792
+      type: 'test'
+      ...
+    1..9
+ok 9 - decisions CLI strictness, amend/supersede, gate and check-plan output
+  ---
+  duration_ms: 4155.49325
+  type: 'suite'
+  ...
+# Subtest: random ids: six-character suffix, numbered ids stay valid
+    # Subtest: add gives D- and A- ids of the new shape, and two decision adds differ
+    not ok 1 - add gives D- and A- ids of the new shape, and two decision adds differ
+      ---
+      duration_ms: 416.571209
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/decisions.test.js:472:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        The input did not match the regular expression /^[DAR]-[a-z]\d[a-z0-9]{4}$/. Input:
+        
+        'D-01'
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual: 'D-01'
+      operator: 'match'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/decisions.test.js:478:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:483:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:451:29)
+        node:internal/per_context/primordials:483:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: an existing numbered ledger stays valid and its ids are still listed
+    ok 2 - an existing numbered ledger stays valid and its ids are still listed
+      ---
+      duration_ms: 539.079959
+      type: 'test'
+      ...
+    # Subtest: a suffix that already exists locally is redrawn before the id is returned
+    not ok 3 - a suffix that already exists locally is redrawn before the id is returned
+      ---
+      duration_ms: 0.87225
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/decisions.test.js:493:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+        
+        'D-01' !== 'D-b2bbbb'
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 'D-b2bbbb'
+      actual: 'D-01'
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/decisions.test.js:494:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: answer that issues an R- rework id gives it the new shape
+    not ok 4 - answer that issues an R- rework id gives it the new shape
+      ---
+      duration_ms: 341.619042
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/decisions.test.js:498:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        The input did not match the regular expression /^[DAR]-[a-z]\d[a-z0-9]{4}$/. Input:
+        
+        'R-01'
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual: 'R-01'
+      operator: 'match'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/decisions.test.js:503:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: a plan citing a numbered and a new-shape id passes; citing only the numbered one names the new id as missing
+    not ok 5 - a plan citing a numbered and a new-shape id passes; citing only the numbered one names the new id as missing
+      ---
+      duration_ms: 286.927708
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/decisions.test.js:507:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   'D-k3f9xq: id does not match D-NN for kind decision'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: 'D-k3f9xq: id does not match D-NN for kind decision'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/decisions.test.js:509:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: list and gate take the new-shape ids; an open irreversible A- of the phase still parks it (exit 2)
+    ok 6 - list and gate take the new-shape ids; an open irreversible A- of the phase still parks it (exit 2)
+      ---
+      duration_ms: 898.733958
+      type: 'test'
+      ...
+    # Subtest: plan text that only starts like an id is not a citation; a new-shape lookalike is unknown
+    not ok 7 - plan text that only starts like an id is not a citation; a new-shape lookalike is unknown
+      ---
+      duration_ms: 0.780083
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/decisions.test.js:528:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + []
+        - [
+        -   'A-a1bbbb'
+        - ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0: 'A-a1bbbb'
+      actual:
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/decisions.test.js:530:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..7
+not ok 10 - random ids: six-character suffix, numbered ids stay valid
+  ---
+  duration_ms: 2484.991209
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/decisions.test.js:458:1'
+  failureType: 'subtestsFailed'
+  error: '5 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: affected-specs selection
+    # Subtest: a changed spec selects itself and the always-run set
+    ok 1 - a changed spec selects itself and the always-run set
+      ---
+      duration_ms: 78.200834
+      type: 'test'
+      ...
+    # Subtest: a route pattern maps a changed page to its spec; a path that expands to no known file, or matches nothing, is full: true with only the always-run set
+    ok 2 - a route pattern maps a changed page to its spec; a path that expands to no known file, or matches nothing, is full: true with only the always-run set
+      ---
+      duration_ms: 2.048417
+      type: 'test'
+      ...
+    # Subtest: a deleted candidate (in no file list) is a candidate itself, not an unmapped path
+    ok 3 - a deleted candidate (in no file list) is a candidate itself, not an unmapped path
+      ---
+      duration_ms: 0.501916
+      type: 'test'
+      ...
+    # Subtest: no changes returns the always-run set
+    ok 4 - no changes returns the always-run set
+      ---
+      duration_ms: 3.1835
+      type: 'test'
+      ...
+    # Subtest: every fallback path marks full: true and keeps the mapped selection
+    ok 5 - every fallback path marks full: true and keeps the mapped selection
+      ---
+      duration_ms: 3.487708
+      type: 'test'
+      ...
+    1..5
+ok 11 - affected-specs selection
+  ---
+  duration_ms: 88.693416
+  type: 'suite'
+  ...
+# Subtest: derived spec selection, widening buckets and the empty-selection error
+    # Subtest: a changed component selects the spec that names the route of a page importing it; an alias import is followed
+    ok 1 - a changed component selects the spec that names the route of a page importing it; an alias import is followed
+      ---
+      duration_ms: 8.037333
+      type: 'test'
+      ...
+    # Subtest: a route named only in an imported harness file selects no spec
+    ok 2 - a route named only in an imported harness file selects no spec
+      ---
+      duration_ms: 3.935208
+      type: 'test'
+      ...
+    # Subtest: a route named only in an application file the spec imports selects no spec
+    ok 3 - a route named only in an application file the spec imports selects no spec
+      ---
+      duration_ms: 1.8465
+      type: 'test'
+      ...
+    # Subtest: route prefixes drop groups and leading dynamics, and truncate at a later dynamic segment
+    ok 4 - route prefixes drop groups and leading dynamics, and truncate at a later dynamic segment
+      ---
+      duration_ms: 1.75225
+      type: 'test'
+      ...
+    # Subtest: a changed helper selects every spec that imports it
+    ok 5 - a changed helper selects every spec that imports it
+      ---
+      duration_ms: 0.527375
+      type: 'test'
+      ...
+    # Subtest: the adapter split changes no selection: every fixture path selects what it selected before
+    ok 6 - the adapter split changes no selection: every fixture path selects what it selected before
+      ---
+      duration_ms: 5.937875
+      type: 'test'
+      ...
+    # Subtest: a path no spec reaches widens to its named buckets through an importer; one reached by nothing widens to every named bucket
+    ok 7 - a path no spec reaches widens to its named buckets through an importer; one reached by nothing widens to every named bucket
+      ---
+      duration_ms: 3.380625
+      type: 'test'
+      ...
+    # Subtest: a harness change widens to every named bucket, never the whole suite; a file the harness imports selects its importing specs
+    ok 8 - a harness change widens to every named bucket, never the whole suite; a file the harness imports selects its importing specs
+      ---
+      duration_ms: 1.476625
+      type: 'test'
+      ...
+    # Subtest: a migration selects through the files naming its objects plus the rule buckets of each object; an unparsed statement widens
+    ok 9 - a migration selects through the files naming its objects plus the rule buckets of each object; an unparsed statement widens
+      ---
+      duration_ms: 7.646209
+      type: 'test'
+      ...
+    # Subtest: a config with empty always_run and fallback and no map, bucket_files or migration objects is valid
+    ok 10 - a config with empty always_run and fallback and no map, bucket_files or migration objects is valid
+      ---
+      duration_ms: 0.510041
+      type: 'test'
+      ...
+    # Subtest: sqlObjects reads top-level statements only; an unqualified object is an error value
+    ok 11 - sqlObjects reads top-level statements only; an unqualified object is an error value
+      ---
+      duration_ms: 0.405958
+      type: 'test'
+      ...
+    # Subtest: a source change whose buckets match no spec is an error value, not a pass
+    ok 12 - a source change whose buckets match no spec is an error value, not a pass
+      ---
+      duration_ms: 3.298333
+      type: 'test'
+      ...
+    # Subtest: a map bucket without a bucket_files entry, and a malformed derive block, are config errors
+    ok 13 - a map bucket without a bucket_files entry, and a malformed derive block, are config errors
+      ---
+      duration_ms: 0.408125
+      type: 'test'
+      ...
+    1..13
+ok 12 - derived spec selection, widening buckets and the empty-selection error
+  ---
+  duration_ms: 40.327
+  type: 'suite'
+  ...
+# Subtest: selection record and run plan
+    # Subtest: the review only adds; NOT RUN lists the rest; full: true runs the selection as it is; an empty run has no arguments
+    ok 1 - the review only adds; NOT RUN lists the rest; full: true runs the selection as it is; an empty run has no arguments
+      ---
+      duration_ms: 0.385125
+      type: 'test'
+      ...
+    # Subtest: a record without one base, without a review verdict, or with a reasonless addition is an error
+    ok 2 - a record without one base, without a review verdict, or with a reasonless addition is an error
+      ---
+      duration_ms: 0.46525
+      type: 'test'
+      ...
+    # Subtest: a scope line naming an active owner decision replaces the derived set; the review still adds
+    ok 3 - a scope line naming an active owner decision replaces the derived set; the review still adds
+      ---
+      duration_ms: 3.25475
+      type: 'test'
+      ...
+    # Subtest: a scope line cites a new-shape D- id as its decision; a numbered id still parses; a non-id is refused
+    not ok 4 - a scope line cites a new-shape D- id as its decision; a numbered id still parses; a non-id is refused
+      ---
+      duration_ms: 0.537209
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/preset-affected.test.js:293:3'
+      failureType: 'testCodeFailure'
+      error: "Cannot read properties of undefined (reading 'scope')"
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/preset-affected.test.js:295:116)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: a scope decision that is unknown, inactive, an assumption, not the owner's or names another record is an error
+    ok 5 - a scope decision that is unknown, inactive, an assumption, not the owner's or names another record is an error
+      ---
+      duration_ms: 0.796167
+      type: 'test'
+      ...
+    # Subtest: NOT RUN lists the selected specs a scope drops apart from those never selected; a pattern matching nothing is an error
+    ok 6 - NOT RUN lists the selected specs a scope drops apart from those never selected; a pattern matching nothing is an error
+      ---
+      duration_ms: 0.544417
+      type: 'test'
+      ...
+    1..6
+not ok 13 - selection record and run plan
+  ---
+  duration_ms: 6.319208
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/get-shit-done/bin/preset-affected.test.js:258:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: affected-tests selection
+    # Subtest: no-diff base returns the always-run set
+    ok 1 - no-diff base returns the always-run set
+      ---
+      duration_ms: 0.380208
+      type: 'test'
+      ...
+    # Subtest: a fallback path marks full: true but selects only the always-run, changed and mapped files
+    ok 2 - a fallback path marks full: true but selects only the always-run, changed and mapped files
+      ---
+      duration_ms: 0.330875
+      type: 'test'
+      ...
+    # Subtest: a changed migration selects the cycle test
+    ok 3 - a changed migration selects the cycle test
+      ---
+      duration_ms: 0.283458
+      type: 'test'
+      ...
+    # Subtest: a changed source-scanning test selects itself
+    ok 4 - a changed source-scanning test selects itself
+      ---
+      duration_ms: 0.465
+      type: 'test'
+      ...
+    1..4
+ok 14 - affected-tests selection
+  ---
+  duration_ms: 1.682125
+  type: 'suite'
+  ...
+# Subtest: affected buckets
+    # Subtest: buckets are the sorted unique union over the entries the changed paths match
+    ok 1 - buckets are the sorted unique union over the entries the changed paths match
+      ---
+      duration_ms: 0.669
+      type: 'test'
+      ...
+    # Subtest: a path matched only by a buckets entry counts as mapped
+    ok 2 - a path matched only by a buckets entry counts as mapped
+      ---
+      duration_ms: 0.5655
+      type: 'test'
+      ...
+    # Subtest: full: true keeps the mapped buckets
+    ok 3 - full: true keeps the mapped buckets
+      ---
+      duration_ms: 0.184625
+      type: 'test'
+      ...
+    # Subtest: a shell-shaped, empty or overlong bucket name, and an entry with neither files nor buckets, are error values
+    ok 4 - a shell-shaped, empty or overlong bucket name, and an entry with neither files nor buckets, are error values
+      ---
+      duration_ms: 0.17975
+      type: 'test'
+      ...
+    1..4
+ok 15 - affected buckets
+  ---
+  duration_ms: 1.751167
+  type: 'suite'
+  ...
+# Subtest: ignore list
+    # Subtest: an ignored path affects no test and does not force a full run
+    ok 1 - an ignored path affects no test and does not force a full run
+      ---
+      duration_ms: 0.322875
+      type: 'test'
+      ...
+    # Subtest: a fallback match beats ignore, and a non-ignored unmapped path is still full
+    ok 2 - a fallback match beats ignore, and a non-ignored unmapped path is still full
+      ---
+      duration_ms: 0.2115
+      type: 'test'
+      ...
+    # Subtest: a malformed ignore list is a config error
+    ok 3 - a malformed ignore list is a config error
+      ---
+      duration_ms: 0.117459
+      type: 'test'
+      ...
+    1..3
+ok 16 - ignore list
+  ---
+  duration_ms: 0.720542
+  type: 'suite'
+  ...
+# Subtest: selector config validation
+    # Subtest: missing config, a bad regex and a malformed map are error values
+    ok 1 - missing config, a bad regex and a malformed map are error values
+      ---
+      duration_ms: 0.141584
+      type: 'test'
+      ...
+    1..1
+ok 17 - selector config validation
+  ---
+  duration_ms: 0.178417
+  type: 'suite'
+  ...
+# Subtest: selector CLIs on a temp git repo
+    # Subtest: clean tree prints the always-run set; an edited spec and an untracked spec are selected
+    ok 1 - clean tree prints the always-run set; an edited spec and an untracked spec are selected
+      ---
+      duration_ms: 1222.550792
+      type: 'test'
+      ...
+    # Subtest: run-selected-specs runs the selection plus the review additions and lists what it does not run
+    ok 2 - run-selected-specs runs the selection plus the review additions and lists what it does not run
+      ---
+      duration_ms: 439.323042
+      type: 'test'
+      ...
+    # Subtest: a run over the budget needs one keep line per extra spec naming a changed path and a behaviour; review: ok alone is refused; the saved record is written either way
+    ok 3 - a run over the budget needs one keep line per extra spec naming a changed path and a behaviour; review: ok alone is refused; the saved record is written either way
+      ---
+      duration_ms: 870.868584
+      type: 'test'
+      ...
+    # Subtest: run-selected-specs honours a scope only on an active owner decision in the ledger and prints what it drops
+    ok 4 - run-selected-specs honours a scope only on an active owner decision in the ledger and prints what it drops
+      ---
+      duration_ms: 907.888125
+      type: 'test'
+      ...
+    # Subtest: run-selected-specs with nothing selected starts no UI command and exits 0
+    ok 5 - run-selected-specs with nothing selected starts no UI command and exits 0
+      ---
+      duration_ms: 308.632041
+      type: 'test'
+      ...
+    # Subtest: the base argument is required
+    ok 6 - the base argument is required
+      ---
+      duration_ms: 259.474208
+      type: 'test'
+      ...
+    # Subtest: a committed branch change is seen through the merge-base, and an unknown base exits 2
+    ok 7 - a committed branch change is seen through the merge-base, and an unknown base exits 2
+      ---
+      duration_ms: 490.423375
+      type: 'test'
+      ...
+    # Subtest: a package.json change confined to devDependencies is no fallback path unless a candidate imports the package; dependencies, overrides and other keys are
+    ok 8 - a package.json change confined to devDependencies is no fallback path unless a candidate imports the package; dependencies, overrides and other keys are
+      ---
+      duration_ms: 1253.2335
+      type: 'test'
+      ...
+    # Subtest: a renamed file counts both its old and new path as changed
+    ok 9 - a renamed file counts both its old and new path as changed
+      ---
+      duration_ms: 531.339584
+      type: 'test'
+      ...
+    # Subtest: non-ASCII and spaced paths arrive unquoted
+    ok 10 - non-ASCII and spaced paths arrive unquoted
+      ---
+      duration_ms: 317.993792
+      type: 'test'
+      ...
+    # Subtest: an option-shaped base exits 2 and creates nothing
+    ok 11 - an option-shaped base exits 2 and creates nothing
+      ---
+      duration_ms: 245.789583
+      type: 'test'
+      ...
+    # Subtest: the config is found from a subdirectory
+    ok 12 - the config is found from a subdirectory
+      ---
+      duration_ms: 282.8305
+      type: 'test'
+      ...
+    # Subtest: an always_run entry that is absolute, climbs out, or names no known file exits 2
+    ok 13 - an always_run entry that is absolute, climbs out, or names no known file exits 2
+      ---
+      duration_ms: 1066.487334
+      type: 'test'
+      ...
+    # Subtest: an always_run glob without groups prints the files it matches, never the pattern
+    ok 14 - an always_run glob without groups prints the files it matches, never the pattern
+      ---
+      duration_ms: 305.688792
+      type: 'test'
+      ...
+    # Subtest: absent selector config exits 2 with a message and no stdout
+    ok 15 - absent selector config exits 2 with a message and no stdout
+      ---
+      duration_ms: 201.959583
+      type: 'test'
+      ...
+    1..15
+ok 18 - selector CLIs on a temp git repo
+  ---
+  duration_ms: 8705.076375
+  type: 'suite'
+  ...
+# Subtest: stack.affected profile shape
+    # Subtest: is registered, accepts a valid block and reports a malformed selector as an error
+    ok 1 - is registered, accepts a valid block and reports a malformed selector as an error
+      ---
+      duration_ms: 0.7325
+      type: 'test'
+      ...
+    1..1
+ok 19 - stack.affected profile shape
+  ---
+  duration_ms: 0.793875
+  type: 'suite'
+  ...
+# Subtest: selection defects: ignore, harness_text and type-only imports
+    # Subtest: an ignored changed path selects nothing through its importers
+    ok 1 - an ignored changed path selects nothing through its importers
+      ---
+      duration_ms: 0.528458
+      type: 'test'
+      ...
+    # Subtest: a harness_text file naming a route does not select its importers; without it the importer is selected
+    ok 2 - a harness_text file naming a route does not select its importers; without it the importer is selected
+      ---
+      duration_ms: 0.524917
+      type: 'test'
+      ...
+    # Subtest: a type-only import is not an edge; a value import of the same file is
+    ok 3 - a type-only import is not an edge; a value import of the same file is
+      ---
+      duration_ms: 3.713125
+      type: 'test'
+      ...
+    1..3
+ok 20 - selection defects: ignore, harness_text and type-only imports
+  ---
+  duration_ms: 4.865
+  type: 'suite'
+  ...
+# Subtest: type-only changed file
+    # Subtest: a source file only ever type-imported selects nothing and does not widen
+    ok 1 - a source file only ever type-imported selects nothing and does not widen
+      ---
+      duration_ms: 0.347542
+      type: 'test'
+      ...
+    1..1
+ok 21 - type-only changed file
+  ---
+  duration_ms: 0.390667
+  type: 'suite'
+  ...
+# Subtest: Dart adapter
+    # Subtest: package: imports resolve to lib/, a part file reaches its library, and a route declared in text selects the test naming it
+    ok 1 - package: imports resolve to lib/, a part file reaches its library, and a route declared in text selects the test naming it
+      ---
+      duration_ms: 1.390833
+      type: 'test'
+      ...
+    # Subtest: a conditional import gives an edge to every URI
+    ok 2 - a conditional import gives an edge to every URI
+      ---
+      duration_ms: 0.203708
+      type: 'test'
+      ...
+    # Subtest: pubspec: a dev_dependencies change is pin-only unless a test imports the package; any other key is not
+    ok 3 - pubspec: a dev_dependencies change is pin-only unless a test imports the package; any other key is not
+      ---
+      duration_ms: 0.555125
+      type: 'test'
+      ...
+    1..3
+ok 22 - Dart adapter
+  ---
+  duration_ms: 2.219834
+  type: 'suite'
+  ...
+# Subtest: edge kinds, depth cap and hubs
+    # Subtest: a test_support change selects only the specs that import it directly
+    ok 1 - a test_support change selects only the specs that import it directly
+      ---
+      duration_ms: 0.509375
+      type: 'test'
+      ...
+    # Subtest: max_depth cuts the importer walk; a Dart part edge costs no hop
+    ok 2 - max_depth cuts the importer walk; a Dart part edge costs no hop
+      ---
+      duration_ms: 0.512791
+      type: 'test'
+      ...
+    # Subtest: a hub by percent selects its tier plus its direct users; a declared hub does so below the percent
+    ok 3 - a hub by percent selects its tier plus its direct users; a declared hub does so below the percent
+      ---
+      duration_ms: 4.59225
+      type: 'test'
+      ...
+    # Subtest: a migration object named only by test support selects no spec
+    ok 4 - a migration object named only by test support selects no spec
+      ---
+      duration_ms: 0.456542
+      type: 'test'
+      ...
+    1..4
+ok 23 - edge kinds, depth cap and hubs
+  ---
+  duration_ms: 6.189875
+  type: 'suite'
+  ...
+# Subtest: review fixes: barrels, statements, aliases, cuts, ignored candidates, widened budget
+    # Subtest: a hub keeps the changed file own test that imports it through a barrel, and the record lists what the hub cut
+    ok 1 - a hub keeps the changed file own test that imports it through a barrel, and the record lists what the hub cut
+      ---
+      duration_ms: 0.765875
+      type: 'test'
+      ...
+    # Subtest: a semicolon-less type alias does not turn the next value re-export into a type-only edge
+    ok 2 - a semicolon-less type alias does not turn the next value re-export into a type-only edge
+      ---
+      duration_ms: 0.198125
+      type: 'test'
+      ...
+    # Subtest: an import-map alias resolves on its longest prefix whatever the order
+    ok 3 - an import-map alias resolves on its longest prefix whatever the order
+      ---
+      duration_ms: 0.196666
+      type: 'test'
+      ...
+    # Subtest: a changed test matching ignore still selects itself
+    ok 4 - a changed test matching ignore still selects itself
+      ---
+      duration_ms: 0.299875
+      type: 'test'
+      ...
+    # Subtest: a selection widened by one harness path needs one keep line naming it, not one per spec
+    ok 5 - a selection widened by one harness path needs one keep line naming it, not one per spec
+      ---
+      duration_ms: 0.694
+      type: 'test'
+      ...
+    1..5
+ok 24 - review fixes: barrels, statements, aliases, cuts, ignored candidates, widened budget
+  ---
+  duration_ms: 2.302083
+  type: 'suite'
+  ...
+# Subtest: final review fixes: every widening path, budget-only explain, config digest
+    # Subtest: a run widened by two harness paths needs a keep line for each
+    ok 1 - a run widened by two harness paths needs a keep line for each
+      ---
+      duration_ms: 0.691
+      type: 'test'
+      ...
+    # Subtest: selection names every path that widens it
+    ok 2 - selection names every path that widens it
+      ---
+      duration_ms: 0.622083
+      type: 'test'
+      ...
+    # Subtest: a budget-only profile still reports paths, hubs and cuts
+    ok 3 - a budget-only profile still reports paths, hubs and cuts
+      ---
+      duration_ms: 0.581833
+      type: 'test'
+      ...
+    # Subtest: the config digest does not change with JSON key order
+    ok 4 - the config digest does not change with JSON key order
+      ---
+      duration_ms: 1.034458
+      type: 'test'
+      ...
+    # Subtest: an empty widenedBy list does not pass an over-budget run
+    ok 5 - an empty widenedBy list does not pass an over-budget run
+      ---
+      duration_ms: 0.535792
+      type: 'test'
+      ...
+    # Subtest: the config digest follows the selector config and is a hex sha256
+    ok 6 - the config digest follows the selector config and is a hex sha256
+      ---
+      duration_ms: 0.503333
+      type: 'test'
+      ...
+    1..6
+ok 25 - final review fixes: every widening path, budget-only explain, config digest
+  ---
+  duration_ms: 4.454
+  type: 'suite'
+  ...
+# Subtest: delta review fixes: command path, type-only runtime files, Dart split imports, cut volume
+    # Subtest: through the command: a hub keeps the own test that imports it through a barrel
+    ok 1 - through the command: a hub keeps the own test that imports it through a barrel
+      ---
+      duration_ms: 328.557125
+      type: 'test'
+      ...
+    # Subtest: a runtime file whose only importers use import type stays unmapped (full: true); a .d.ts file selects nothing
+    ok 2 - a runtime file whose only importers use import type stays unmapped (full: true); a .d.ts file selects nothing
+      ---
+      duration_ms: 547.603625
+      type: 'test'
+      ...
+    # Subtest: a type-only imported file with any runtime statement stays unmapped (full: true), whatever its shape
+    ok 3 - a type-only imported file with any runtime statement stays unmapped (full: true), whatever its shape
+      ---
+      duration_ms: 1610.364083
+      type: 'test'
+      ...
+    # Subtest: through the command: an ignored path with its own map entry selects the mapped test; an ignored path without one selects nothing
+    ok 4 - through the command: an ignored path with its own map entry selects the mapped test; an ignored path without one selects nothing
+      ---
+      duration_ms: 260.862208
+      type: 'test'
+      ...
+    # Subtest: only a .d.ts, .d.mts or .d.cts file selects nothing; its text is never read
+    ok 5 - only a .d.ts, .d.mts or .d.cts file selects nothing; its text is never read
+      ---
+      duration_ms: 835.172125
+      type: 'test'
+      ...
+    # Subtest: every adversarial input of the type-only review is runtime: a type-importable .ts file never selects nothing
+    ok 6 - every adversarial input of the type-only review is runtime: a type-importable .ts file never selects nothing
+      ---
+      duration_ms: 6.719
+      type: 'test'
+      ...
+    # Subtest: a 5 MB type-importable file classifies in well under a second
+    ok 7 - a 5 MB type-importable file classifies in well under a second
+      ---
+      duration_ms: 18.704541
+      type: 'test'
+      ...
+    # Subtest: a Dart conditional import split over lines gives an edge to every URI
+    ok 8 - a Dart conditional import split over lines gives an edge to every URI
+      ---
+      duration_ms: 0.245042
+      type: 'test'
+      ...
+    # Subtest: the saved cuts keep a bounded file list per path and the full count
+    ok 9 - the saved cuts keep a bounded file list per path and the full count
+      ---
+      duration_ms: 0.207458
+      type: 'test'
+      ...
+    1..9
+ok 26 - delta review fixes: command path, type-only runtime files, Dart split imports, cut volume
+  ---
+  duration_ms: 3608.947958
+  type: 'suite'
+  ...
+# Subtest: import aliases read from the project (deno.json, import map, tsconfig, workspaces)
+    # Subtest: a Deno import map named by deno.json: a prefix entry resolves @scope/pkg, and a scope overrides it for files under it
+    ok 1 - a Deno import map named by deno.json: a prefix entry resolves @scope/pkg, and a scope overrides it for files under it
+      ---
+      duration_ms: 584.851
+      type: 'test'
+      ...
+    # Subtest: the longest matching prefix wins
+    ok 2 - the longest matching prefix wins
+      ---
+      duration_ms: 301.487292
+      type: 'test'
+      ...
+    # Subtest: the nearest deno.json wins over a root one
+    ok 3 - the nearest deno.json wins over a root one
+      ---
+      duration_ms: 620.952209
+      type: 'test'
+      ...
+    # Subtest: tsconfig paths with baseUrl through a commented extends parent
+    ok 4 - tsconfig paths with baseUrl through a commented extends parent
+      ---
+      duration_ms: 336.83925
+      type: 'test'
+      ...
+    # Subtest: package.json workspaces map the package name to its directory
+    ok 5 - package.json workspaces map the package name to its directory
+      ---
+      duration_ms: 308.61725
+      type: 'test'
+      ...
+    # Subtest: a Deno workspace member inherits the root imports under its own, and members resolve each other by name
+    ok 6 - a Deno workspace member inherits the root imports under its own, and members resolve each other by name
+      ---
+      duration_ms: 1013.729375
+      type: 'test'
+      ...
+    # Subtest: a workspace of the igaming shape gives every file the 11 hand-listed @igaming aliases, the prefix keeping its trailing slash
+    ok 7 - a workspace of the igaming shape gives every file the 11 hand-listed @igaming aliases, the prefix keeping its trailing slash
+      ---
+      duration_ms: 2.361083
+      type: 'test'
+      ...
+    # Subtest: an invalid deno.json or a missing extends target is one warning line and the old selection
+    ok 8 - an invalid deno.json or a missing extends target is one warning line and the old selection
+      ---
+      duration_ms: 610.5525
+      type: 'test'
+      ...
+    # Subtest: the workspace part of a member's aliases is built once per run, not once per importing file or specifier
+    ok 9 - the workspace part of a member's aliases is built once per run, not once per importing file or specifier
+      ---
+      duration_ms: 0.73975
+      type: 'test'
+      ...
+    # Subtest: derive.aliases in the selector config wins over an auto-read entry for the same prefix
+    ok 10 - derive.aliases in the selector config wins over an auto-read entry for the same prefix
+      ---
+      duration_ms: 653.120834
+      type: 'test'
+      ...
+    # Subtest: without a derive key an alias is not read: the change stays unmapped (full: true)
+    ok 11 - without a derive key an alias is not read: the change stays unmapped (full: true)
+      ---
+      duration_ms: 351.66625
+      type: 'test'
+      ...
+    # Subtest: a deno.json with a byte order mark is read; a scope naming one file applies to that file only
+    ok 12 - a deno.json with a byte order mark is read; a scope naming one file applies to that file only
+      ---
+      duration_ms: 694.051417
+      type: 'test'
+      ...
+    # Subtest: an extends cycle is one warning, and an unterminated block comment is invalid in linear time
+    ok 13 - an extends cycle is one warning, and an unterminated block comment is invalid in linear time
+      ---
+      duration_ms: 15.522625
+      type: 'test'
+      ...
+    1..13
+ok 27 - import aliases read from the project (deno.json, import map, tsconfig, workspaces)
+  ---
+  duration_ms: 5494.959791
+  type: 'suite'
+  ...
+# Subtest: findings table: the open count is computed from rows
+    # Subtest: a typed open_critical_high: 0 cannot hide an open HIGH row
+    ok 1 - a typed open_critical_high: 0 cannot hide an open HIGH row
+      ---
+      duration_ms: 49.159542
+      type: 'test'
+      ...
+    # Subtest: no findings table is an error; the header alone (zero findings) passes
+    ok 2 - no findings table is an error; the header alone (zero findings) passes
+      ---
+      duration_ms: 8.283792
+      type: 'test'
+      ...
+    # Subtest: closed rows pass in any severity when each names its proof: a commit sha or a captures/ path in the fix cell
+    ok 3 - closed rows pass in any severity when each names its proof: a commit sha or a captures/ path in the fix cell
+      ---
+      duration_ms: 3.702291
+      type: 'test'
+      ...
+    # Subtest: a closed row with no evidence cell, prose only, or no fix column is an error
+    ok 4 - a closed row with no evidence cell, prose only, or no fix column is an error
+      ---
+      duration_ms: 5.752791
+      type: 'test'
+      ...
+    # Subtest: a ROADMAP line inside a code fence does not name a finding, and an escaped bar stays in its cell
+    ok 5 - a ROADMAP line inside a code fence does not name a finding, and an escaped bar stays in its cell
+      ---
+      duration_ms: 8.028583
+      type: 'test'
+      ...
+    # Subtest: an owner of the new D- shape is accepted when in the ledger; a D- id of neither shape or absent from it is not
+    not ok 6 - an owner of the new D- shape is accepted when in the ledger; a D- id of neither shape or absent from it is not
+      ---
+      duration_ms: 3.683709
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/tests/review-gate.test.js:51:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + [
+        +   '01-REVIEW.md open CRITICAL/HIGH findings without a D-NN ruling in the decisions ledger as owner: F-1'
+        + ]
+        - []
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual:
+        0: '01-REVIEW.md open CRITICAL/HIGH findings without a D-NN ruling in the decisions ledger as owner: F-1'
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/tests/review-gate.test.js:53:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: CRITICAL/HIGH needs a D- ruling that is a decision row; A- ids and phase owners do not rule
+    ok 7 - CRITICAL/HIGH needs a D- ruling that is a decision row; A- ids and phase owners do not rule
+      ---
+      duration_ms: 14.238084
+      type: 'test'
+      ...
+    # Subtest: MED/LOW non-closed needs an owner: ledger D-/A- id, or a phase whose ROADMAP section names the finding id
+    ok 8 - MED/LOW non-closed needs an owner: ledger D-/A- id, or a phase whose ROADMAP section names the finding id
+      ---
+      duration_ms: 13.83625
+      type: 'test'
+      ...
+    # Subtest: refuted needs a D- ruling; unknown severity and a row with no id are errors
+    ok 9 - refuted needs a D- ruling; unknown severity and a row with no id are errors
+      ---
+      duration_ms: 2.828458
+      type: 'test'
+      ...
+    # Subtest: passes still required; risk add-ons still need pass 2
+    ok 10 - passes still required; risk add-ons still need pass 2
+      ---
+      duration_ms: 1.974375
+      type: 'test'
+      ...
+    1..10
+not ok 28 - findings table: the open count is computed from rows
+  ---
+  duration_ms: 113.218875
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-67/tests/review-gate.test.js:24:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: grandfathering: a record without `format: v2` is judged by the legacy rule
+    # Subtest: legacy frontmatter count passes with an open HIGH row in an unmarked table; v2 refuses the same body
+    ok 1 - legacy frontmatter count passes with an open HIGH row in an unmarked table; v2 refuses the same body
+      ---
+      duration_ms: 1.2825
+      type: 'test'
+      ...
+    # Subtest: legacy rules still bite: an open count without ruled_by, a missing count, a count differing from VERIFICATION
+    ok 2 - legacy rules still bite: an open count without ruled_by, a missing count, a count differing from VERIFICATION
+      ---
+      duration_ms: 12.795041
+      type: 'test'
+      ...
+    1..2
+ok 29 - grandfathering: a record without `format: v2` is judged by the legacy rule
+  ---
+  duration_ms: 14.1855
+  type: 'suite'
+  ...
+# Subtest: head stamps: freshness is git diff <head>..HEAD on the proven paths
+    # Subtest: a stamped record is stale only when a proven path changed after its head; re-stamping clears it
+    ok 1 - a stamped record is stale only when a proven path changed after its head; re-stamping clears it
+      ---
+      duration_ms: 970.852584
+      type: 'test'
+      ...
+    # Subtest: an untagged commit on a path a plan declares in files_modified stales a stamped record; an undeclared path still does not
+    ok 2 - an untagged commit on a path a plan declares in files_modified stales a stamped record; an undeclared path still does not
+      ---
+      duration_ms: 491.006167
+      type: 'test'
+      ...
+    # Subtest: declared-path proof ignores commits tagged for another phase and merge commits; untagged and own-phase commits still count
+    ok 3 - declared-path proof ignores commits tagged for another phase and merge commits; untagged and own-phase commits still count
+      ---
+      duration_ms: 1168.2205
+      type: 'test'
+      ...
+    # Subtest: a plan's commits exclude those of its letter-suffixed sibling (01 vs 01b)
+    ok 4 - a plan's commits exclude those of its letter-suffixed sibling (01 vs 01b)
+      ---
+      duration_ms: 172.346583
+      type: 'test'
+      ...
+    # Subtest: a merge commit counts only through its own conflict resolution of a declared path
+    ok 5 - a merge commit counts only through its own conflict resolution of a declared path
+      ---
+      duration_ms: 574.326292
+      type: 'test'
+      ...
+    # Subtest: a file first added by a fix(N-review) commit makes the record stale though no plan commit touched it
+    ok 6 - a file first added by a fix(N-review) commit makes the record stale though no plan commit touched it
+      ---
+      duration_ms: 620.743834
+      type: 'test'
+      ...
+    # Subtest: a renamed proven file is drift under both names; a stamp refuses untracked source; a CRLF record keeps one frontmatter block
+    ok 7 - a renamed proven file is drift under both names; a stamp refuses untracked source; a CRLF record keeps one frontmatter block
+      ---
+      duration_ms: 438.87625
+      type: 'test'
+      ...
+    # Subtest: the stamp is not file time: touching the record does not refresh a stale one
+    ok 8 - the stamp is not file time: touching the record does not refresh a stale one
+      ---
+      duration_ms: 358.819958
+      type: 'test'
+      ...
+    # Subtest: stamp refuses while tracked source is dirty and a bad head is an error
+    ok 9 - stamp refuses while tracked source is dirty and a bad head is an error
+      ---
+      duration_ms: 253.967583
+      type: 'test'
+      ...
+    # Subtest: an eval candidate written by the real from-verification CLI under .planning/eval-queue/ does not block a stamp (WP19)
+    ok 10 - an eval candidate written by the real from-verification CLI under .planning/eval-queue/ does not block a stamp (WP19)
+      ---
+      duration_ms: 383.343125
+      type: 'test'
+      ...
+    # Subtest: gates.txt: each section is stale only for the paths it declares; the newest section per gate counts; unstamped is not checked
+    ok 11 - gates.txt: each section is stale only for the paths it declares; the newest section per gate counts; unstamped is not checked
+      ---
+      duration_ms: 1143.615084
+      type: 'test'
+      ...
+    # Subtest: gates.txt: after a fix, a narrow section of the same gate (paths = the fixed file) clears a stale whole-bucket section
+    ok 12 - gates.txt: after a fix, a narrow section of the same gate (paths = the fixed file) clears a stale whole-bucket section
+      ---
+      duration_ms: 425.803042
+      type: 'test'
+      ...
+    # Subtest: gates.txt: a section stamped paths=src,docs is not staled by a docs-only commit
+    ok 13 - gates.txt: a section stamped paths=src,docs is not staled by a docs-only commit
+      ---
+      duration_ms: 309.58475
+      type: 'test'
+      ...
+    # Subtest: gates.txt paths= section: another phase's commit on a path only it changed does not stale it; on this phase's file, or untagged, it does
+    ok 14 - gates.txt paths= section: another phase's commit on a path only it changed does not stale it; on this phase's file, or untagged, it does
+      ---
+      duration_ms: 697.2465
+      type: 'test'
+      ...
+    # Subtest: a "\# gate=" line with spaces in paths is superseded by a newer parsable section of the same gate; capture stamp refuses to write one
+    ok 15 - a "\# gate=" line with spaces in paths is superseded by a newer parsable section of the same gate; capture stamp refuses to write one
+      ---
+      duration_ms: 200.701291
+      type: 'test'
+      ...
+    # Subtest: a "\# gate=" line that does not parse is an error, not a silently unchecked section
+    ok 16 - a "\# gate=" line that does not parse is an error, not a silently unchecked section
+      ---
+      duration_ms: 234.432917
+      type: 'test'
+      ...
+    # Subtest: an unstamped record keeps the file-time rule
+    ok 17 - an unstamped record keeps the file-time rule
+      ---
+      duration_ms: 206.931
+      type: 'test'
+      ...
+    1..17
+ok 30 - head stamps: freshness is git diff <head>..HEAD on the proven paths
+  ---
+  duration_ms: 8651.473583
+  type: 'suite'
+  ...
+1..30
+# tests 175
+# suites 30
+# pass 168
+# fail 7
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 19467.236125

@@ -185,6 +185,22 @@ test('add-blocker and resolve-blocker: an added item renders; resolving by subst
   assert.deepEqual(run(dir, 'state', 'resolve-blocker', '--text', 'api FLAKY').json, { resolved: true, blocker: 'api FLAKY' })
   assert.doesNotMatch(stateFile(dir), /^- API flaky$/m)
   assert.match(stateFile(dir), /^## Blockers\n\nNone$/m)
+  const db = require('../../get-shit-done/bin/state-store.js').openStore(dir)
+  try {
+    assert.deepEqual(db.prepare("SELECT status FROM state_items WHERE list = 'blockers'").all(), [{ status: 'removed' }])
+  } finally { db.close() }
+})
+
+test('add-blocker ids are 24-char text and render in call order', () => {
+  const dir = project('blocker-ids')
+  migrate(dir)
+  ;['b1', 'b2'].forEach((t) => run(dir, 'state', 'add-blocker', '--text', t))
+  const db = require('../../get-shit-done/bin/state-store.js').openStore(dir)
+  try {
+    const rows = db.prepare("SELECT id FROM state_items WHERE list = 'blockers'").all()
+    rows.forEach((r) => assert.match(r.id, /^.{24}$/))
+  } finally { db.close() }
+  assert.match(stateFile(dir), /^- b1\n- b2$/m)
 })
 
 test('advance-plan mid-phase moves the counter forward from the phase directory', () => {
