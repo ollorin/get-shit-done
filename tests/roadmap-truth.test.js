@@ -2,6 +2,7 @@
 const { test, describe, afterEach } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow, events, append, git } = require('./helpers/roadmap-fixture.js');
 
@@ -224,5 +225,43 @@ describe('U7 doctor fallbacks', () => {
     const r = gsd(dir, ['doctor'], { HOME: home });
     assert.strictEqual(r.json.reason, 'no_manifest');
     assert.strictEqual(r.json.skipped, true);
+  });
+});
+
+// Git spawns of one `roadmap next`: a `git` shim on PATH logs `$1 $2` per call, then runs the real git.
+const REAL_GIT = process.env.PATH.split(path.delimiter).map((d) => path.join(d, 'git')).find((p) => fs.existsSync(p));
+function gitSpawns(dir, args) {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-gitbin-'));
+  dirs.push(bin);
+  const log = path.join(bin, 'calls.log');
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho "$1 $2" >> "${log}"\nexec "${REAL_GIT}" "$@"\n`, { mode: 0o755 });
+  const json = gsd(dir, args, { PATH: `${bin}${path.delimiter}${process.env.PATH}` }).json;
+  const lines = fs.existsSync(log) ? fs.readFileSync(log, 'utf-8').split('\n').filter(Boolean) : [];
+  return { json, counts: lines.reduce((m, l) => ({ ...m, [l]: (m[l] || 0) + 1 }), {}) };
+}
+function bigProject(n) {
+  const phases = Array.from({ length: n }, (_, i) => ({ n: String(i + 1), name: `p${i + 1}`, deps: i === 0 ? 'None' : `Phase ${i}` }));
+  const dir = project(phases, { parallel: { max_phases: 2 } });
+  for (let i = 1; i <= n; i++) {
+    if (i <= 3) { writeEvidence(dir, i); completePhaseLikeWorkflow(dir, i); } else writeEvidence(dir, i, { verification: null, outcome: false });
+  }
+  return dir;
+}
+
+describe('roadmap next reads git history once per process', () => {
+  test('one git log HEAD feeds every phase; the answer is the same on 5 and 60 phases', (t) => {
+    const small = gitSpawns(bigProject(5), ['roadmap', 'next', '--start']);
+    const t0 = Date.now();
+    const large = gitSpawns(bigProject(60), ['roadmap', 'next', '--start']);
+    t.diagnostic(`60-phase roadmap next: ${Date.now() - t0} ms incl. fixture`);
+    assert.strictEqual(small.json.action, 'spawn_coordinator');
+    assert.strictEqual(small.json.phase, '4');
+    assert.deepStrictEqual(small.json.phases.map((p) => p.phase), ['4']);
+    assert.strictEqual(large.json.phase, small.json.phase);
+    assert.deepStrictEqual(large.json.phases.map((p) => p.phase), small.json.phases.map((p) => p.phase));
+    assert.strictEqual(small.counts['log HEAD'], 1);
+    assert.strictEqual(large.counts['log HEAD'], 1);
+    const rest = ({ 'rev-parse --git-common-dir': _r, ...others }) => others;
+    assert.deepStrictEqual(rest(large.counts), rest(small.counts));
   });
 });
