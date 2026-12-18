@@ -1,2 +1,1 @@
-gsd-state.db binary
 state/*.jsonl text eol=lf

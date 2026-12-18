@@ -148,14 +148,14 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 **Plans:** 2/2 plans complete
 
 #### Phase 66: Store backup in git
-**Goal:** The whole store is backed up in git (owner request 2026-12-17, option "both"): a sorted text dump that merges and fully restores the store, plus a consistent binary snapshot.
+**Goal:** The whole store is backed up in git (owner request 2026-12-17, option "both"): a sorted text dump that merges and fully restores the store. Owner decision 2026-12-18: no binary snapshot in git; the live store stays in the git common dir and the text dump is the only git backup.
 **Depends on:** Phase 65
 **Risk domains:** storage
 **Success Criteria** (what must be TRUE):
 1. Every store write also writes a deterministic text dump `.planning/state/<table>.jsonl` (one file per table, rows sorted by key, stable key order) in the same transaction as the views; two identical stores produce byte-identical dumps.
 2. `state migrate` on a project with no store restores every table from the dump (leases, waivers, checkpoints, run events included); a test deletes the db, migrates, and compares a full table dump before and after. The dump replaces `.planning/DECISIONS.jsonl` (owner decision 2026-12-17): decisions live in the dump's decisions table, `decisions.js` stops writing DECISIONS.jsonl, migrate still imports a legacy DECISIONS.jsonl once when no dump exists, and the old file is removed in the same commit.
-3. A consistent binary snapshot `.planning/gsd-state.db` is produced with `VACUUM INTO` (never a copy of the live file or WAL) at phase and milestone completion and by `gsd-tools state snapshot`; `.gitattributes` marks it binary with a merge strategy that keeps the text dump authoritative; restore prefers the dump.
-4. `project upgrade` and new-project put the dump and snapshot paths under git (not ignored); npm test green; net lines kept small (no new module unless 2+ callers).
+3. The binary `gsd-state.db` is never put in git (owner decision 2026-12-18): `.planning/.gitignore` ignores `gsd-state.db*`, nothing stages a `.db`, and restore reads the dump.
+4. `project upgrade` and new-project put the dump path under git (not ignored); npm test green; net lines kept small (no new module unless 2+ callers).
 **Plans:** 2/2 plans complete
 
 
