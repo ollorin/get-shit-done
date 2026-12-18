@@ -1,13 +1,27 @@
-{"id":1,"list":"metrics","text":"| 54    | 4/4   | ~70 min | 17.5 min |","status":"open","rev":"00000000000059a7b97bd179","prev":""}
-{"id":2,"list":"metrics","text":"| 55    | 3/3   | ~110 min | 36.7 min |","status":"open","rev":"0000000000002dd8d9c72202","prev":""}
-{"id":3,"list":"metrics","text":"| 56    | 3/3   | ~45 min | 15.0 min |","status":"open","rev":"0000000000004d485b3be03f","prev":""}
-{"id":4,"list":"metrics","text":"| 57    | 4/4   | ~80 min | 20.0 min |","status":"open","rev":"000000000000f1b8c7dce4f2","prev":""}
-{"id":5,"list":"metrics","text":"| 58    | 3/3   | ~35 min | 11.7 min |","status":"open","rev":"000000000000c3acf536d2d3","prev":""}
-{"id":6,"list":"metrics","text":"| 59    | 4/4   | ~70 min | 17.5 min |","status":"open","rev":"00000000000093322fd44a08","prev":""}
-{"id":7,"list":"metrics","text":"| 60    | 3/3   | ~60 min | 20.0 min |","status":"open","rev":"0000000000001bec76eb2257","prev":""}
-{"id":8,"list":"metrics","text":"| 61    | 3/3   | ~30 min | 10.0 min |","status":"open","rev":"00000000000020b3d2846299","prev":""}
-{"id":9,"list":"metrics","text":"| 62    | 1/~5  | ~30 min | ~30 min |","status":"open","rev":"000000000000a3c3293efcd0","prev":""}
-{"id":10,"list":"decisions","text":"[v1.15.0 roadmap]: Requirement IDs continue the shared MILE- prefix (not a new US- prefix) — MILE-32..41 map 1:1 to the PRD's US-1..US-10, consistent with how v1.13.0/v1.14.0 PRDs both fed the MILE- numbering space","status":"open","rev":"0000000000004ad4fb65dfc3","prev":""}
-{"id":11,"list":"decisions","text":"[v1.15.0 roadmap]: Phase 54 (structured handoffs + invariant re-injection) ordered first — its coordinator/executor/verifier return-contract plumbing is the foundation Phases 55, 57, and 60 all build on","status":"open","rev":"000000000000f47b2a9a70e9","prev":""}
-{"id":12,"list":"decisions","text":"[v1.15.0 roadmap]: Phase 61 (pre-PR gate) ordered last, depends on Phases 54-60 — it is the milestone's final quality gate and should self-host against the full milestone's surface area","status":"open","rev":"00000000000065d9756177f7","prev":""}
-{"id":13,"list":"decisions","text":"[v1.16.0 roadmap]: Rescoped 2026-12-17 to phases 63-66 (store, writer ports, parallel dispatch, git backup); phase 62 folded into the baseline","status":"open","rev":"0000000000004159a23f2145","prev":""}
+{"id":1,"list":"metrics","text":"| 54    | 4/4   | ~70 min | 17.5 min |","status":"removed","rev":"01a28b956db4da45ffc2487f","prev":"00000000000059a7b97bd179"}
+{"id":2,"list":"metrics","text":"| 55    | 3/3   | ~110 min | 36.7 min |","status":"removed","rev":"01a28b956db48ef299c1d81a","prev":"0000000000002dd8d9c72202"}
+{"id":3,"list":"metrics","text":"| 56    | 3/3   | ~45 min | 15.0 min |","status":"removed","rev":"01a28b956db4afb8309a78d0","prev":"0000000000004d485b3be03f"}
+{"id":4,"list":"metrics","text":"| 57    | 4/4   | ~80 min | 20.0 min |","status":"removed","rev":"01a28b956db4f2e48e3d91f5","prev":"000000000000f1b8c7dce4f2"}
+{"id":5,"list":"metrics","text":"| 58    | 3/3   | ~35 min | 11.7 min |","status":"removed","rev":"01a28b956db4a22982fb73f5","prev":"000000000000c3acf536d2d3"}
+{"id":6,"list":"metrics","text":"| 59    | 4/4   | ~70 min | 17.5 min |","status":"removed","rev":"01a28b956db4a5de478efcdf","prev":"00000000000093322fd44a08"}
+{"id":7,"list":"metrics","text":"| 60    | 3/3   | ~60 min | 20.0 min |","status":"removed","rev":"01a28b956db44f16b95b2839","prev":"0000000000001bec76eb2257"}
+{"id":8,"list":"metrics","text":"| 61    | 3/3   | ~30 min | 10.0 min |","status":"removed","rev":"01a28b956db481b10feec04c","prev":"00000000000020b3d2846299"}
+{"id":9,"list":"metrics","text":"| 62    | 1/~5  | ~30 min | ~30 min |","status":"removed","rev":"01a28b956db430d5849d16db","prev":"000000000000a3c3293efcd0"}
+{"id":10,"list":"decisions","text":"[v1.15.0 roadmap]: Requirement IDs continue the shared MILE- prefix (not a new US- prefix) — MILE-32..41 map 1:1 to the PRD's US-1..US-10, consistent with how v1.13.0/v1.14.0 PRDs both fed the MILE- numbering space","status":"removed","rev":"01a28b956db496f17d392d0c","prev":"0000000000004ad4fb65dfc3"}
+{"id":11,"list":"decisions","text":"[v1.15.0 roadmap]: Phase 54 (structured handoffs + invariant re-injection) ordered first — its coordinator/executor/verifier return-contract plumbing is the foundation Phases 55, 57, and 60 all build on","status":"removed","rev":"01a28b956db4ebea94cd1356","prev":"000000000000f47b2a9a70e9"}
+{"id":12,"list":"decisions","text":"[v1.15.0 roadmap]: Phase 61 (pre-PR gate) ordered last, depends on Phases 54-60 — it is the milestone's final quality gate and should self-host against the full milestone's surface area","status":"removed","rev":"01a28b956db4d7c072f06071","prev":"00000000000065d9756177f7"}
+{"id":13,"list":"decisions","text":"[v1.16.0 roadmap]: Rescoped 2026-12-17 to phases 63-66 (store, writer ports, parallel dispatch, git backup); phase 62 folded into the baseline","status":"removed","rev":"01a28b956db4674ef6ade489","prev":"0000000000004159a23f2145"}
+{"id":"01a28b956db50000a9690acd","list":"metrics","text":"| 54    | 4/4   | ~70 min | 17.5 min |","status":"open","rev":"01a28b956db53838685e1d13","prev":""}
+{"id":"01a28b956db60000ef9e5bd7","list":"metrics","text":"| 55    | 3/3   | ~110 min | 36.7 min |","status":"open","rev":"01a28b956db5339c748e8b23","prev":""}
+{"id":"01a28b956db60001814ec134","list":"metrics","text":"| 56    | 3/3   | ~45 min | 15.0 min |","status":"open","rev":"01a28b956db55a11e8b78b93","prev":""}
+{"id":"01a28b956db600021bf6b9b2","list":"metrics","text":"| 57    | 4/4   | ~80 min | 20.0 min |","status":"open","rev":"01a28b956db500395606db51","prev":""}
+{"id":"01a28b956db600036a060483","list":"metrics","text":"| 58    | 3/3   | ~35 min | 11.7 min |","status":"open","rev":"01a28b956db5f2ef655c3f21","prev":""}
+{"id":"01a28b956db60004c30eecf4","list":"metrics","text":"| 59    | 4/4   | ~70 min | 17.5 min |","status":"open","rev":"01a28b956db575fea74abe81","prev":""}
+{"id":"01a28b956db60005401aaf15","list":"metrics","text":"| 60    | 3/3   | ~60 min | 20.0 min |","status":"open","rev":"01a28b956db59e9855ebd983","prev":""}
+{"id":"01a28b956db60006b6299f25","list":"metrics","text":"| 61    | 3/3   | ~30 min | 10.0 min |","status":"open","rev":"01a28b956db567fa57e50e08","prev":""}
+{"id":"01a28b956db600073a00a7cc","list":"metrics","text":"| 62    | 1/~5  | ~30 min | ~30 min |","status":"open","rev":"01a28b956db59e44aaee2248","prev":""}
+{"id":"01a28b956db60008dd666a85","list":"decisions","text":"[v1.15.0 roadmap]: Requirement IDs continue the shared MILE- prefix (not a new US- prefix) — MILE-32..41 map 1:1 to the PRD's US-1..US-10, consistent with how v1.13.0/v1.14.0 PRDs both fed the MILE- numbering space","status":"open","rev":"01a28b956dc1e6de6e4e8843","prev":""}
+{"id":"01a28b956dc1000052d6b21e","list":"decisions","text":"[v1.15.0 roadmap]: Phase 54 (structured handoffs + invariant re-injection) ordered first — its coordinator/executor/verifier return-contract plumbing is the foundation Phases 55, 57, and 60 all build on","status":"open","rev":"01a28b956dc189154071f638","prev":""}
+{"id":"01a28b956dc10001afd2f007","list":"decisions","text":"[v1.15.0 roadmap]: Phase 61 (pre-PR gate) ordered last, depends on Phases 54-60 — it is the milestone's final quality gate and should self-host against the full milestone's surface area","status":"open","rev":"01a28b956dc10c0651b9b706","prev":""}
+{"id":"01a28b956dc10002b97ed594","list":"decisions","text":"[v1.16.0 roadmap]: Rescoped 2026-12-17 to phases 63-66 (store, writer ports, parallel dispatch, git backup); phase 62 folded into the baseline","status":"open","rev":"01a28b956dc1d09cb55f9ea0","prev":""}
+{"id":"01a28b956dc1000315e68662","list":"decisions","text":"[v1.18.0 roadmap]: 4 phases (owner: few phases, no over-engineering): 70 mode + reduced pipeline + risk-flow policy (US-1/6/7), 71 rules per stack + switch (US-5/9), 72 interview + stack fit + PRDs (US-2/4), 73 multi-PRD milestone + ready build (US-3/8); MILE-57..65 map US-1..US-9; rigour standard, no configured risk domain touched","status":"open","rev":"01a28b956dc1e6199c78c540","prev":""}

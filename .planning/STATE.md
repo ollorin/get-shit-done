@@ -6,16 +6,16 @@
 See: .planning/PROJECT.md (updated 2026-12-17)
 
 **Core value:** Claude learns to make autonomous decisions based on the user's reasoning patterns, only stopping for actions that are irreversible, external, or cost money — dramatically reducing interaction overhead while preserving safety
-**Current focus:** v1.18.0 MVP Mode: defining roadmap
+**Current focus:** v1.18.0 MVP Mode: Phase 70 (project mode and reduced MVP pipeline)
 
 ## Current Position
 
-Phase: Not started (defining requirements)
+Phase: 70 of 70-73 (Project mode and reduced MVP pipeline)
 Plan: —
-Status: Defining requirements
-Last activity: 2026-12-18 — Milestone v1.18.0 started
+Status: Ready to plan
+Last activity: 2026-12-19 — v1.18.0 roadmap created (phases 70-73, MILE-57..65)
 
-Progress: [██████████] 4 of 4 phases complete (63-66)
+Progress: [░░░░░░░░░░] 0 of 4 phases complete (70-73)
 
 ## Performance Metrics
 
@@ -55,6 +55,7 @@ Recent decisions affecting current work:
 - [v1.15.0 roadmap]: Phase 54 (structured handoffs + invariant re-injection) ordered first — its coordinator/executor/verifier return-contract plumbing is the foundation Phases 55, 57, and 60 all build on
 - [v1.15.0 roadmap]: Phase 61 (pre-PR gate) ordered last, depends on Phases 54-60 — it is the milestone's final quality gate and should self-host against the full milestone's surface area
 - [v1.16.0 roadmap]: Rescoped 2026-12-17 to phases 63-66 (store, writer ports, parallel dispatch, git backup); phase 62 folded into the baseline
+- [v1.18.0 roadmap]: 4 phases (owner: few phases, no over-engineering): 70 mode + reduced pipeline + risk-flow policy (US-1/6/7), 71 rules per stack + switch (US-5/9), 72 interview + stack fit + PRDs (US-2/4), 73 multi-PRD milestone + ready build (US-3/8); MILE-57..65 map US-1..US-9; rigour standard, no configured risk domain touched
 
 ### Pending Todos
 
@@ -67,11 +68,11 @@ None
 
 ### Next Steps
 
-- Owner gate: approve the v1.17.0 composition
+- Owner gate: approve the v1.18.0 roadmap (OG2), then `/gsd:plan-phase 70`
 
 ## Session Continuity
 
-Last session: 2026-12-18
-Stopped at: v1.18.0 milestone started
+Last session: 2026-12-19
+Stopped at: v1.18.0 roadmap created
 Current: Nothing in progress
 Resume file: None
