@@ -162,6 +162,9 @@ const legacyRev = (row) => `000000000000${sha1(canonOf(row)).slice(0, 12)}`
 const ID_SQL = `printf('%012x', CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)) || lower(hex(randomblob(6)))`
 const MUTABLE = ['milestones', 'phases', 'plans', 'decisions', 'state_items', 'kv']
 const LOCAL_TABLES = ['worktrees', 'local_kv', 'conflicts']
+// prev keeps the last PREV_KEEP replaced revs (24 hex chars each, space separated).
+const PREV_KEEP = 100
+const PREV_CHARS = 25 * PREV_KEEP - 1
 const REV_COLUMNS = `rev TEXT NOT NULL DEFAULT '', prev TEXT NOT NULL DEFAULT ''`
 
 function rebuild(db, name, ddl, tail = '') {
@@ -210,7 +213,7 @@ function revTriggers(db, t) {
   const changed = db.pragma(`table_info("${t}")`).map((c) => c.name).filter((n) => n !== 'rev' && n !== 'prev').map((n) => `NEW."${n}" IS NOT OLD."${n}"`).join(' OR ')
   db.exec(`CREATE TRIGGER "${t}_rev_ins" AFTER INSERT ON "${t}" WHEN NEW.rev = '' BEGIN UPDATE "${t}" SET rev = ${ID_SQL} WHERE rowid = NEW.rowid; END;
     CREATE TRIGGER "${t}_rev_upd" AFTER UPDATE ON "${t}" WHEN NEW.rev IS OLD.rev AND (${changed})
-    BEGIN UPDATE "${t}" SET prev = trim(NEW.prev || ' ' || OLD.rev), rev = ${ID_SQL} WHERE rowid = NEW.rowid; END`)
+    BEGIN UPDATE "${t}" SET prev = substr(trim(coalesce(NEW.prev, '') || ' ' || OLD.rev), -${PREV_CHARS}), rev = ${ID_SQL} WHERE rowid = NEW.rowid; END`)
 }
 
 // v6: no unique index on a dumped table other than its primary key (a pull must never refuse on one: two clones may each start a
@@ -380,7 +383,7 @@ function resolveKey(cands) {
   })
   const superseded = new Set(cands.flatMap((c) => c.prev.split(' ').filter(Boolean)))
   const byCanon = new Map(cands.filter((c) => !superseded.has(c.rev)).sort((a, b) => order(a.rev, b.rev) || order(a.canon, b.canon)).map((c) => [c.canon, c]))
-  const heads = [...(byCanon.size > 0 ? byCanon : new Map(cands.map((c) => [c.canon, c]))).values()].sort((a, b) => order(a.rev, b.rev) || order(a.canon, b.canon))
+  const heads = [...byCanon.values()].sort((a, b) => order(a.rev, b.rev) || order(a.canon, b.canon))
   return { win: heads[heads.length - 1], losers: heads.slice(0, -1) }
 }
 
@@ -413,8 +416,7 @@ function importTable(db, table, lines, locs) {
     return cur && JSON.stringify(cur) === JSON.stringify(win.row) ? [] : [{ ...win, key }]
   })
   const upsert = db.prepare(`INSERT INTO "${table}" (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')}) ON CONFLICT ("${pk}") DO UPDATE SET ${names.map((n) => `${n} = excluded.${n}`).join(', ')}`)
-  const isActive = (w) => (w.row.status === 'active' ? 1 : 0)
-  todo.sort((a, b) => isActive(a) - isActive(b)).forEach((w) => {
+  todo.forEach((w) => {
     try { upsert.run(...info.map((c) => w.row[c.name])) } catch { throw fail('DUMP_TORN', w.loc) }
     locs.set(`${table}\0${w.key}`, w.loc)
   })
@@ -486,7 +488,8 @@ function resolveConflict(db, table, key, rev) {
   const pk = pkOf(db, table)
   const cols = Object.keys(chosen.row).filter((c) => c !== pk && c !== 'rev' && c !== 'prev')
   const versioned = 'rev' in chosen.row
-  const prev = [...new Set(found.versions.flatMap((v) => [v.rev, ...(v.row.prev ?? '').split(' ')]).filter(Boolean))].join(' ')
+  const earlier = found.versions.flatMap((v) => (v.row.prev ?? '').split(' '))
+  const prev = [...new Set([...earlier, ...found.versions.map((v) => v.rev)].filter(Boolean))].slice(-PREV_KEEP).join(' ')
   const sets = versioned ? [...cols, 'rev', 'prev'] : cols
   db.prepare(`UPDATE "${table}" SET ${sets.map((c) => `"${c}" = ?`).join(', ')} WHERE ${pkIs(db, table)}`).run(...cols.map((c) => chosen.row[c]), ...(versioned ? [newId(), prev] : []), key, key)
   db.prepare('DELETE FROM conflicts WHERE tbl = ? AND key = ?').run(table, key)
