@@ -22,7 +22,7 @@ Findings are from `67-VERIFICATION.md` (pass 1, pass 2, re-check).
 | F-67-6 | LOW | accepted | A-k2sp0j | `prev` grows without bound on hot rows (T12) | accepted by design |
 | F-67-7 | LOW | accepted | A-f8d08b | coded throws and `lastId` in state-store.js | accepted, pre-existing module pattern |
 | F-67-8 | LOW | accepted | A-v1lma9 | review-gate.js imports ID_SUFFIX from decisions.js | accepted, no business value |
-| F-67-9 | INFO | closed | 67 | newer-GSD column refusal gives no upgrade hint | 6f05f761 |
+| F-67-9 | LOW | closed | 67 | newer-GSD column refusal gives no upgrade hint | 6f05f761 |
 | P2-1 | HIGH | closed | 67 | non-pk UNIQUE violation on import (`one_active_milestone`) refuses every command as DUMP_TORN | 79897135 |
 | P2-2 | MED | closed | 67 | stale views after a read-only first command post-pull | 79897135 |
 | P2-3 | LOW | closed | 67 | `SELECT rowid, *` left legacy milestone rev empty | 79897135 |
