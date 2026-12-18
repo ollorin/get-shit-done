@@ -101,22 +101,23 @@ Also found in the v1.16.0 rollout: `roadmap next` took about 2.5 minutes on a 61
 
 ### US-2 Union merge collapsed per row (A-09)
 - [ ] `.planning/.gitattributes` (written by `ensureGitFiles`) marks `state/*.jsonl` as `merge=union`, so a merge, rebase or cherry-pick of state files never stops on conflict markers.
-- [ ] Import collapses lines with the same key to one row: append-only tables (events, decisions history) keep every distinct row; a mutable row changed on one side only takes the changed side, regardless of line order or clock.
-- [ ] A deleted row stays in the dump as a tombstone; a union merge that brings back the old line does not bring back the row.
+- [ ] Append-only tables (events, decisions) are a plain union: rows have random ids, import keeps every distinct row, nothing is collapsed.
+- [ ] Every mutable row (phases, plans, milestones, state items, kv) carries `rev` (a random id of this version) and `prev` (the `rev` it replaced). Import collapses lines with the same key by this chain: a line whose `rev` is another line's `prev` is superseded; one remaining head is the row; two or more heads are a US-3 conflict. No clock and no merge base decide a one-sided change.
+- [ ] No row is ever deleted from a dumped table: removing a phase, plan, todo or decision sets its status (`removed`, `done`) as a normal change, so a merge has no deletion to lose or resurrect and there are no tombstones.
 - [ ] Line order in the merged file does not matter (git warns union leaves lines "in random order"); the next write rewrites the dump sorted.
 - [ ] Two clones each add decisions, events and phase or plan status changes, then push and pull in both orders: after both pulls both stores and both dumps are identical and contain every row.
 
 **API tests:** the probe case below (edit on one side, delete plus adjacent edit on the other); both orders of pull; rebase instead of merge; a merge committed without running GSD, then imported by a third clone.
 
 ### US-3 Conflict report (A-10)
-- [ ] A row changed or deleted on both sides since they last shared it is a conflict: the newer version is applied, the other is kept, and nothing is dropped.
+- [ ] A row with two heads (changed or removed on both sides) is a conflict: the newer version is applied, the other is kept, and nothing is dropped.
 - [ ] Every command that imported a conflict prints one line naming the conflict count and the command that lists them; the listing shows table, key, both values, who and when, and a one-line resolve command per conflict.
 - [ ] Resolving writes the chosen value as a normal change, so it merges to teammates like any other row.
 - [ ] Conflicts never block a command or an unattended run; the roadmap runner reports open conflicts at its end.
 - [ ] Two clones that each add a phase with the same number and different content get a reported conflict, never a silent overwrite.
 - [ ] Empty state: with no conflicts the listing says so and exits 0.
 
-**API tests:** both sides edit one phase status; edit vs delete; resolve each way and re-pull on the other clone; empty listing.
+**API tests:** both sides edit one phase status; edit vs remove; resolve each way and re-pull on the other clone; empty listing.
 
 ### US-4 Clone-unique ids (A-11)
 - [ ] Run events and every other row keyed by a store-allocated number get a random, time-ordered id; existing integer ids are kept as they are by the upgrade.
@@ -187,7 +188,7 @@ US-1, US-2, US-3, US-4, US-5, US-6, US-7, US-8.
 
 On top of `.planning/prds/BASELINE.md`:
 - **Correctness under merge:** import is idempotent and order-independent (importing the same dump twice, or two dumps in either order, gives the same store). This is the property the convergence test pins.
-- **Clocks:** a one-sided change is decided by comparison with the last shared version, never by clock; clocks only order the two sides of a true conflict, which is then reported, so a skewed clock cannot drop a row silently.
+- **Clocks:** a one-sided change is decided by the `rev`/`prev` chain, never by clock; clocks only order the two sides of a true conflict, which is then reported, so a skewed clock cannot drop a row silently.
 - **Performance:** store open with an unchanged dump stays within the baseline's well-under-100 ms; an import of a 10,000-row dump completes in under 1 s.
 - **Network:** the only network action is the claim push (US-6); it has a deadline and never runs inside a store transaction.
 - **Personal data:** the claim owner is the git user email, which is already in every commit; no new personal data.
@@ -214,7 +215,7 @@ Uses the product baseline (Node CLI, better-sqlite3, git). Additions:
 - git-appraise keeps one JSON item per line in git notes so notes merge with `cat_sort_uniq`; for duplicates the latest timestamp wins: https://github.com/google/git-appraise. The same line-per-record shape this PRD uses.
 - Fossil identifies every artifact by content hash; divergent work is a fork resolved by merge: https://fossil-scm.org/home/doc/trunk/www/concepts.wiki.
 - Jujutsu stores conflicts as data instead of markers and resolves them later; concurrent edits make a change "diverged", reported to the user: https://github.com/jj-vcs/jj/blob/main/docs/conflicts.md and https://github.com/jj-vcs/jj/blob/main/docs/operation-log.md. Jujutsu change ids are random: https://github.com/jj-vcs/jj/blob/main/docs/glossary.md. Supports A-10 (record the conflict, keep working, resolve later).
-- git `merge=union` takes lines from both versions instead of conflict markers and "tends to leave the added lines in the resulting file in random order and the user should verify the result": https://git-scm.com/docs/gitattributes. The docs say nothing about deletions; the scratch-repo probe (Acceptance Criteria, merge-rule evidence) shows a deleted row and a stale version both coming back. Supports A-09 (row collapse plus tombstones).
+- git `merge=union` takes lines from both versions instead of conflict markers and "tends to leave the added lines in the resulting file in random order and the user should verify the result": https://git-scm.com/docs/gitattributes. The docs say nothing about deletions; the scratch-repo probe (Acceptance Criteria, merge-rule evidence) shows a deleted row and a stale version both coming back. Supports A-09 (row collapse by the `rev`/`prev` chain; removal is a status, so a resurrected deletion becomes a reported two-head conflict).
 - UUIDv7: 48-bit millisecond timestamp plus random bits, sortable; RFC 9562 section 5.7: https://www.rfc-editor.org/rfc/rfc9562. ULID: same layout idea, 80 random bits: https://github.com/ulid/spec. Node lists `crypto.randomUUIDv7` in its docs (https://nodejs.org/api/crypto.html); the version that added it is unverified, and it is absent on v22.17.0 here.
 - None of the surveyed tools documents a scheme for readable sequential ids across clones; all use hash or random ids (unverified that no such scheme exists elsewhere).
 - Codebase evidence: `state-store.js` (`tx`, `writeDump`, `restoreDump`, `refuseEmptyOverDump`, `dumpTables`, MIGRATIONS v1-v2 integer ids); `decisions.js` `nextId`; `dispatch-lease.js` `readLeases`/`writeLeases` (leases in `kv`); `gsd-tools.js` `cmdRoadmapNext`, `closedPhaseKeys`, `makeTruthFn`, `phaseTruth`; `review-gate.js` `readLog`; 66-REVIEW F-66-5 and F-66-6; `references/resilience.md:136`.
@@ -230,7 +231,7 @@ None critical. The owner approved the direction (draft, 2026-12-18); every choic
 ## Assumptions
 
 - **A-08** The committed dump is the source of truth; the per-clone store is a cache that imports a changed dump before any read or write. (costly)
-- **A-09** Rows merge per key: a one-sided change wins by comparison with the last shared version, append-only rows are a union, deletions are tombstones. (costly)
+- **A-09** (superseded by the owner decision in the ledger) Append-only tables are a plain union by random id; mutable rows carry `rev`/`prev` and collapse along that chain (two heads = conflict); nothing is hard-deleted, removal is a status. Owner revision 2026-12-18: no tombstones, no merge-base comparison. (costly)
 - **A-10** A true same-row conflict applies the newer version, keeps the other and reports both with a resolve command; it never blocks. (costly)
 - **A-11** Random time-ordered ids for events and internal keys; new D-/A-/R- ids get a short random suffix; existing numbered ids stay and are never renumbered. Chosen over renumbering (breaks cites already committed by the other side) and author tags (needs a per-person setting and a uniqueness check). (costly)
 - **A-12** Starting a phase claims it by committing and pushing the owner at once; first push wins; no remote means a local claim; release on completion or by an explicit command. (costly)
