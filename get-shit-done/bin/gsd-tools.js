@@ -214,6 +214,7 @@ const projectPack = require('./project-pack.js');
 const projectContext = require('./project-context.js');
 const { resolveAutoMode } = require('./auto-mode.js');
 const dispatch = require('./roadmap-dispatch.js');
+const phaseClaims = require('./phase-claims.js');
 const ownerGates = require('./owner-gates.js');
 const autoModeFields = (cwd) => resolveAutoMode(cwd, process.argv.slice(2), process.env);
 const rigour = require('./rigour.js');
@@ -12006,16 +12007,42 @@ function roadmapInputs(cwd) {
 }
 
 // A bare `roadmap next` only reads; `--start` also appends the events the answer implies (phase_start, gap_cycle, gate_baseline).
+// Claims are read once; a store fault refuses the answer rather than offering a phase someone else may hold.
+function readClaimsOrFail(cwd) {
+  const r = runStore(cwd, (db) => ({ out: phaseClaims.readClaims(db) }));
+  if (r.exitCode) error(`roadmap next: ${r.out.error}`);
+  return r.out;
+}
+
+// Writes the claims in one store transaction, then commits the state files (never git inside the transaction).
+function claimPhases(cwd, config, me, keys) {
+  if (me === null) {
+    process.stderr.write('roadmap next: no git user.email, phases not claimed\n');
+    return { status: 'skipped', reason: 'no_git_user_email' };
+  }
+  const at = new Date().toISOString();
+  const written = runStore(cwd, (db, store) => { store.tx(db, () => keys.forEach((k) => phaseClaims.writeClaim(db, k, me, at))); return { out: {} }; });
+  if (written.exitCode) error(`roadmap next: claim write failed: ${written.out.error}`);
+  const committed = !config.commit_docs || isGitIgnored(cwd, '.planning/state')
+    ? { ok: false, reason: 'commit_skipped' }
+    : phaseClaims.commitState(cwd, `chore(gsd): claim phase ${keys.join(', ')}`);
+  const reason = committed.ok ? 'committed' : committed.reason;
+  return { phases: keys.map((k) => ({ phase: k, owner: me, status: 'local', reason })) };
+}
+
 function cmdRoadmapNext(cwd, args, raw) {
   const start = args.includes('--start');
   if (start) closedPhaseKeys(cwd, true);
   const { phases, events, truth } = roadmapInputs(cwd);
   const config = loadConfig(cwd);
   const gateView = ownerGateView(cwd, events);
+  const me = phaseClaims.gitUserEmail(cwd);
+  const claims = readClaimsOrFail(cwd);
   const result = dispatch.next({
     phases,
     events,
     truth,
+    claimed: new Map([...claims].filter(([, owner]) => owner !== me)),
     ownerGate: { blocked_by: gateView.blocked_by_owner_gate, status: gateView.blocked_by_owner_gate ? ((ownerGates.find(ownerGates.readAll(cwd), gateView.blocked_by_owner_gate, getMilestoneInfo(cwd).version) || {}).status || 'not_requested') : null, pr_waiting: gateView.pr_waiting },
     retryParked: args.includes('--retry-parked'),
     exclude: args.includes('--exclude') ? (args[args.indexOf('--exclude') + 1] || '').split(',').filter(Boolean).map((x) => x.replace(/^0+(?=\d)/, '')) : [],
@@ -12033,8 +12060,11 @@ function cmdRoadmapNext(cwd, args, raw) {
   });
   // A repeated look at a running phase is not a new start: a resumed phase_start right after another is not logged again.
   const repeat = (e) => e.type === 'phase_start' && e.resumed && (events.filter((x) => dispatch.evPhase(x) === e.phase).at(-1) || {}).type === 'phase_start';
+  const toClaim = start ? [...new Set(result.log.filter((x) => x.type === 'phase_start' && !repeat(x)).map((x) => dispatch.phaseKey(x.phase)))].filter((k) => claims.get(k) !== me) : [];
+  const claim = toClaim.length > 0 ? claimPhases(cwd, config, me, toClaim) : null;
   if (start) for (const e of result.log.filter((x) => !repeat(x))) appendEvent(cwd, e);
-  output(result.action === 'done' ? { ...result, form_debt: milestoneFormDebt(cwd) } : result, raw);
+  const answer = result.action === 'done' ? { ...result, form_debt: milestoneFormDebt(cwd) } : result;
+  output(claim ? { ...answer, claim } : answer, raw);
 }
 
 // roadmap record --phase N --result '<coordinator JSON or text>' | --kind pr --result '{"status":"created|skipped"}'
