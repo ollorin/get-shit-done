@@ -1764,7 +1764,7 @@ function withStore(cwd, raw, fn) {
   return output(answer.out, raw, answer.rawValue, answer.exitCode ?? 0);
 }
 
-// One write: fn(db) and the re-render of the listed views share a transaction. A refusal, or a call that changed no row, renders nothing.
+// One write: fn(db) and the re-render of the listed views share a transaction. A refusal, or a call that changed no row, renders nothing; after an import of a changed dump every view renders.
 function withStateWrite(cwd, raw, command, fn, views = ['STATE.md']) {
   return withStore(cwd, raw, (db, store) => store.tx(db, () => {
     if (views.every((v) => viewTemplate(db, v) === null)) return STATE_NOT_MIGRATED;
@@ -1772,10 +1772,8 @@ function withStateWrite(cwd, raw, command, fn, views = ['STATE.md']) {
     const answer = fn(db);
     const changed = totalChanges(db) !== before;
     if (answer.event) insertEvent(db, answer.event);
-    if (changed) {
-      insertEvent(db, { type: 'state_write', command });
-      renderViews(db, cwd, views);
-    }
+    if (changed) insertEvent(db, { type: 'state_write', command });
+    if (changed || store.imported(db)) renderViews(db, cwd, store.imported(db) ? ['STATE.md', 'ROADMAP.md', 'DECISIONS.md'] : views);
     return answer;
   }));
 }

@@ -225,6 +225,8 @@ function enableWal(db) {
 }
 
 const planningOf = new WeakMap()
+const importedDbs = new WeakSet()
+const imported = (db) => importedDbs.has(db)
 
 function openStore(cwd) {
   const db = new Database(resolveStorePath(cwd))
@@ -388,7 +390,7 @@ function importIfChanged(db) {
       try { row = JSON.parse(text) } catch { throw fail('DUMP_CORRUPT', loc) }
       const names = row && typeof row === 'object' && !Array.isArray(row) ? Object.keys(row) : []
       const legacyLease = table === 'kv' && row?.key === 'leases'
-      if (names.length === 0 || !names.every((n) => columns.has(n)) || !(pk in row)) throw fail('DUMP_CORRUPT', loc)
+      if (names.length === 0 || !names.every((n) => columns.has(n)) || !(pk in row)) throw fail('DUMP_CORRUPT', `${loc} (a column this GSD does not know: upgrade GSD)`)
       return legacyLease ? [] : [{ row, loc }]
     })
     importTable(db, table, lines, locs)
@@ -398,6 +400,7 @@ function importIfChanged(db) {
     throw fail('DUMP_TORN', locs.get(`${table}\0${key}`) ?? `${table}.jsonl`)
   })
   recordHash(db, files)
+  importedDbs.add(db)
   const n = db.prepare('SELECT COUNT(*) AS n FROM (SELECT DISTINCT tbl, key FROM conflicts)').get().n
   if (n > 0) process.stderr.write(`GSD: ${n} conflict(s) in .planning/state; list them with gsd-tools state conflicts\n`)
 }
@@ -435,4 +438,4 @@ function resolveConflict(db, table, key, rev) {
   return { resolved: { table, key, rev } }
 }
 
-module.exports = { VIEW_MARKER, STATE_BACKUP_PATHS, MIGRATIONS, resolveStorePath, openStore, tx, dumpTables, newId, listConflicts, resolveConflict }
+module.exports = { VIEW_MARKER, STATE_BACKUP_PATHS, MIGRATIONS, resolveStorePath, openStore, tx, dumpTables, newId, imported, listConflicts, resolveConflict }
