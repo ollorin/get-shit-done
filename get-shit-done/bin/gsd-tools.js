@@ -12067,6 +12067,27 @@ function cmdRoadmapNext(cwd, args, raw) {
   output(claim ? { ...answer, claim } : answer, raw);
 }
 
+// roadmap release <phase>: frees a claim held by anyone. The row and the audit event name who released it; no push.
+function cmdRoadmapRelease(cwd, phaseArg, raw) {
+  const k = dispatch.phaseKey(phaseArg);
+  if (!roadmapInputs(cwd).phases.some((p) => dispatch.phaseKey(p.number) === k)) error(`roadmap release: unknown phase ${phaseArg}`);
+  const me = phaseClaims.gitUserEmail(cwd);
+  if (me === null) error('roadmap release: set git config user.email (the release records who released)');
+  const at = new Date().toISOString();
+  return withStore(cwd, raw, (db, store) => {
+    const ended = store.tx(db, () => {
+      const r = phaseClaims.endClaim(db, k, { by: me, reason: 'released', at });
+      if (r.ended) insertEvent(db, { type: 'claim_released', phase: k, owner: r.was, by: me });
+      return r;
+    });
+    if (!ended.ended) return { out: { released: false, phase: k, reason: 'no_claim' } };
+    const committed = !loadConfig(cwd).commit_docs || isGitIgnored(cwd, '.planning/state')
+      ? { ok: false, reason: 'commit_skipped' }
+      : phaseClaims.commitState(cwd, `chore(gsd): release phase ${k} claim`);
+    return { out: { released: true, phase: k, was: ended.was, by: me, reason: committed.ok ? 'committed' : committed.reason } };
+  });
+}
+
 // roadmap record --phase N --result '<coordinator JSON or text>' | --kind pr --result '{"status":"created|skipped"}'
 function cmdRoadmapRecord(cwd, args, raw) {
   const flag = (name) => { const i = args.indexOf(name); return i !== -1 ? args[i + 1] : undefined; };
@@ -12120,6 +12141,7 @@ function cmdRoadmapRecord(cwd, args, raw) {
       out.events
         .filter((e) => e.type !== 'phase_complete' || !(lastOfPhase && lastOfPhase.type === 'phase_complete'))
         .forEach((e) => insertEvent(db, e.type === 'phase_complete' ? completion(e) : e));
+      if (['complete', 'park', 'fail'].includes(out.action)) phaseClaims.endClaim(db, k, { by: null, reason: out.action, at: new Date().toISOString() });
       return { out };
     });
     if (recorded.errorText) return recorded;
@@ -13986,6 +14008,8 @@ async function main() {
         cmdRoadmapUpdatePlanProgress(cwd, args[2], raw);
       } else if (subcommand === 'next') {
         cmdRoadmapNext(cwd, args.slice(2), raw);
+      } else if (subcommand === 'release') {
+        cmdRoadmapRelease(cwd, args[2], raw);
       } else if (subcommand === 'record') {
         cmdRoadmapRecord(cwd, args.slice(2), raw);
       } else {

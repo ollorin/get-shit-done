@@ -5,7 +5,7 @@ const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { makeProject, gsd, completePhaseLikeWorkflow } = require('../helpers/roadmap-fixture.js');
+const { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow } = require('../helpers/roadmap-fixture.js');
 const store = require('../../get-shit-done/bin/state-store.js');
 const { writeClaim, readClaims } = require('../../get-shit-done/bin/phase-claims.js');
 const { getHistory } = require('../../get-shit-done/bin/execution-log.js');
@@ -102,4 +102,59 @@ test('a malformed claim row is not a claim: the phase is offered and nothing thr
   assert.equal(r.rc, 0);
   assert.equal(r.json.phase, '1');
   assert.equal(withDb(dir, (db) => readClaims(db).size), 0);
+});
+
+test('a complete record ends the claim with reason complete and keeps it for a deferral', () => {
+  const dir = makeProject(PHASES);
+  gsd(dir, ['roadmap', 'next', '--start']);
+  const deferred = gsd(dir, ['roadmap', 'record', '--phase', '1', '--result', '{"status":"completed_with_deferrals","deferred":[]}']);
+  assert.equal(deferred.json.action, 'spawn_deferred');
+  assert.equal(kvValue(dir, 'claim:1').owner, 'gsd-test@example.com');
+  writeEvidence(dir, 1);
+  completePhaseLikeWorkflow(dir, 1);
+  const rec = gsd(dir, ['roadmap', 'record', '--phase', '1', '--result', '{"status":"completed"}']);
+  assert.equal(rec.json.action, 'complete');
+  assert.deepEqual([kvValue(dir, 'claim:1').owner, kvValue(dir, 'claim:1').reason], [null, 'complete']);
+});
+
+test('a park record ends the claim with reason park', () => {
+  const dir = makeProject(PHASES);
+  gsd(dir, ['roadmap', 'next', '--start']);
+  const rec = gsd(dir, ['roadmap', 'record', '--phase', '1', '--result', '{"status":"blocked","reason":"x"}']);
+  assert.equal(rec.json.action, 'park');
+  assert.deepEqual([kvValue(dir, 'claim:1').owner, kvValue(dir, 'claim:1').reason], [null, 'park']);
+});
+
+test('roadmap release frees a stale claim, names who released it, and is idempotent', () => {
+  const dir = makeProject(PHASES);
+  gsd(dir, ['roadmap', 'next']);
+  withDb(dir, (db) => writeClaim(db, '1', 'b@t', '2026-12-18T00:00:00.000Z'));
+  const count = commits(dir);
+  const first = gsd(dir, ['roadmap', 'release', '1']);
+  assert.equal(first.rc, 0);
+  assert.deepEqual([first.json.released, first.json.was, first.json.by], [true, 'b@t', 'gsd-test@example.com']);
+  assert.deepEqual([kvValue(dir, 'claim:1').owner, kvValue(dir, 'claim:1').was, kvValue(dir, 'claim:1').by], [null, 'b@t', 'gsd-test@example.com']);
+  assert.equal(commits(dir), count + 1);
+  const released = getHistory(dir).filter((e) => e.type === 'claim_released');
+  assert.deepEqual(released.map((e) => [e.phase, e.owner, e.by]), [['1', 'b@t', 'gsd-test@example.com']]);
+  assert.equal(gsd(dir, ['roadmap', 'next']).json.phase, '1');
+  const again = gsd(dir, ['roadmap', 'release', '1']);
+  assert.deepEqual([again.rc, again.json.released, again.json.reason], [0, false, 'no_claim']);
+  assert.equal(commits(dir), count + 1);
+  assert.equal(getHistory(dir).filter((e) => e.type === 'claim_released').length, 1);
+});
+
+test('roadmap release refuses an unknown phase and a missing git email, writing nothing', () => {
+  const dir = makeProject(PHASES);
+  gsd(dir, ['roadmap', 'next']);
+  withDb(dir, (db) => writeClaim(db, '1', 'b@t', '2026-12-18T00:00:00.000Z'));
+  const dump = fs.readFileSync(path.join(dir, '.planning', 'state', 'kv.jsonl'), 'utf-8');
+  const unknown = gsd(dir, ['roadmap', 'release', '99']);
+  assert.notEqual(unknown.rc, 0);
+  assert.match(unknown.err, /unknown phase 99/);
+  git(dir, 'config', '--unset', 'user.email');
+  const noEmail = gsd(dir, ['roadmap', 'release', '1'], NO_EMAIL_ENV);
+  assert.notEqual(noEmail.rc, 0);
+  assert.match(noEmail.err, /user\.email/);
+  assert.equal(fs.readFileSync(path.join(dir, '.planning', 'state', 'kv.jsonl'), 'utf-8'), dump);
 });
