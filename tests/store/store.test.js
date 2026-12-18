@@ -155,6 +155,16 @@ test('get-shit-done/bin writes no state view or former state file outside render
   assert.deepEqual(hits, [])
 })
 
+test('no product code deletes a row of a dumped table or rewrites a dumped key', () => {
+  const binDir = path.resolve(__dirname, '../../get-shit-done/bin')
+  const forbidden = /DELETE FROM (milestones|phases|plans|decisions|run_events|state_items|kv)\b|UPDATE (phases|plans) SET (id|phase_id)\b|UPDATE (run_events|decisions) SET/
+  const cut = (text, from, to) => text.slice(0, text.indexOf(from)) + text.slice(text.indexOf(to, text.indexOf(from)))
+  const cutMigrations = (f, text) => (f === 'state-store.js' ? cut(cut(text, 'const MIGRATIONS', '\n]\n'), 'function migrateV5', '\n}\n') : text)
+  const hits = fs.readdirSync(binDir).filter((f) => f.endsWith('.js') && !f.endsWith('.test.js'))
+    .filter((f) => forbidden.test(cutMigrations(f, fs.readFileSync(path.join(binDir, f), 'utf8'))))
+  assert.deepEqual(hits, [])
+})
+
 function dumpRepo(name) {
   const repo = makeRepo(name)
   fs.mkdirSync(path.join(repo, '.planning'))

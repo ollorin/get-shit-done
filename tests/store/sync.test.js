@@ -120,6 +120,8 @@ test('no dump file holds a lease, a worktree registry row or a pid; the lease si
   assert.equal(files['local_kv.jsonl'], undefined)
   const text = Object.values(files).join('\n')
   ;['leases', '"owner"', 'owner_pid'].forEach((needle) => assert.ok(!text.includes(needle), needle))
+  ;[dir, fs.realpathSync(dir)].forEach((machinePath) => assert.ok(!files['run_events.jsonl'].includes(machinePath), 'run_events.jsonl names a machine path'))
+  assert.match(files['run_events.jsonl'], /worktree_add/)
   assert.match(withDb(dir, (db) => db.prepare("SELECT value FROM local_kv WHERE key = 'leases'").get().value), /lease-probe/)
 })
 

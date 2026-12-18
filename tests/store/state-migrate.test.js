@@ -432,3 +432,37 @@ test('a re-import with identical inputs leaves every updated_at untouched; a cha
   const changed = Object.entries(stamps()).filter(([, v]) => v !== OLD).map(([k]) => k)
   assert.deepEqual(changed, ['phases:08'])
 })
+
+const itemsAndRevs = (dir) => {
+  const db = store.openStore(dir)
+  try {
+    return { items: db.prepare('SELECT id, list, text, status, rev FROM state_items ORDER BY id').all(), kv: db.prepare('SELECT key, rev FROM kv ORDER BY key').all() }
+  } finally { db.close() }
+}
+
+test('an identical re-import writes no version; a changed decision list removes the dropped item and adds the new one', () => {
+  const dir = writeFixture(makeRepo('reimport-items'))
+  assert.equal(migrate(dir).status, 0)
+  const first = itemsAndRevs(dir)
+  assert.equal(migrate(dir).status, 0)
+  assert.deepEqual(itemsAndRevs(dir), first)
+  fs.writeFileSync(path.join(dir, '.planning', 'STATE.md'), STATE_MD.replace('- Keep markdown views', '- Keep views'))
+  assert.equal(migrate(dir).status, 0)
+  const after = itemsAndRevs(dir).items
+  assert.deepEqual(after.filter((r) => r.status === 'open').map((r) => r.text), ['Use SQLite for state', 'Keep views', '| 07-01 | 3 min | 2 tasks | 4 files |'])
+  assert.equal(after.filter((r) => r.status === 'removed').length, first.items.length)
+})
+
+test('a milestone id derives from its version: equal across clones, not 1', () => {
+  const ids = ['mid-a', 'mid-b'].map((n) => {
+    const dir = writeFixture(makeRepo(n))
+    assert.equal(migrate(dir).status, 0)
+    const db = store.openStore(dir)
+    try { return db.prepare('SELECT id, version FROM milestones ORDER BY id').all() } finally { db.close() }
+  })
+  assert.deepEqual(ids[0], ids[1])
+  ids[0].forEach((m) => {
+    assert.equal(m.id, parseInt(require('crypto').createHash('sha1').update(m.version).digest('hex').slice(0, 12), 16))
+    assert.notEqual(m.id, 1)
+  })
+})
