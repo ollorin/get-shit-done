@@ -10,6 +10,8 @@ One ledger for everything the owner (title: `owner_title` in the init output) de
 | `A-NN` | assumption | nobody answered; a default was chosen and the question is queued | yes, while `open` or `confirmed` |
 | `R-NN` | rework | an answer arrived after a consuming phase was built on a different default | ticket |
 
+New ids are the prefix plus a 6-character random suffix (`D-k3f9xq`, `A-x9yyyy`, `R-...`); numbered ids stay valid and are never renumbered.
+
 Every `A-` carries `default`, `reversibility` (`cheap` = one plan or less to change, `costly` = rework inside shipped phases, `irreversible` = data loss, a risk-domain effect, a public contract, a legal/compliance position) and `phases` (the phases that consume it). `source` is where it arose: `prd:stage1|2|3`, `prd:approval`, `milestone-review`, `discuss-phase`, `escalation-timeout`, `owner-answer`. A record with no phase yet (PRD time) is mapped at milestone review: `decisions map <id> --phases 12,13 --milestone <v>` or `--global`. `milestone` is optional: `decisions validate --mapped --milestone <v>` checks only records tagged `<v>` (`add`/`map --milestone <v>`), so PRD-time records of other milestones do not fail the current one. A spike or validation phase that exists to test an assumption maps it with `--phases N,M --validates N`: `gate --phase N` does not park N for that record (every other phase in `phases` still parks); `validates` must be a subset of `phases`.
 
 ## Writing

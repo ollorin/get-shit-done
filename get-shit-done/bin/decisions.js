@@ -6,6 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { loadProfile, getProfileValue } = require('./project-profile.js');
 const store = require('./state-store.js');
 
@@ -37,9 +38,11 @@ const FLAGS = {
 for (const flags of Object.values(FLAGS)) flags.push('cwd');
 const USAGE = 'usage: decisions.js <command> [flags]\n'
   + Object.entries(FLAGS).map(([c, f]) => `  ${c} ${f.map((x) => `[--${x}]`).join(' ')}${c === 'check-plan' ? ' <PLAN.md>... (--phase N and at least one plan file are required)' : ''}`).join('\n')
-  + '\n  amend D-NN|A-NN: rewrite fields of a row in place; supersede D-NN|A-NN --answer A --source S: new D- row replaces it'
+  + '\n  amend D-NN|D-xxxxxx|A-NN|A-xxxxxx: rewrite fields of a row in place; supersede <same id> --answer A --source S: new D- row replaces it'
   + '\n  exit 2 = gate parks the phase, 64 = usage, 1 = error or unknown flag\n';
-const CITE_RE = /\b[DA]-\d{2,}\b/g;
+// One owner of the id suffix: numbered (legacy, never renumbered) or a random letter, digit and 4 of [a-z0-9].
+const ID_SUFFIX = '(?:\\d+|[a-z]\\d[a-z0-9]{4})';
+const CITE_RE = new RegExp(`\\b[DA]-${ID_SUFFIX}\\b`, 'g');
 
 const str = (v) => typeof v === 'string' && v.trim() !== '';
 
@@ -83,7 +86,7 @@ function validate(records, opts = {}) {
     const e = (m) => errors.push(`${r.id}: ${m}`);
     const prefix = PREFIX[r.kind];
     if (!prefix) { e(`unknown kind "${r.kind}"`); continue; }
-    if (!new RegExp(`^${prefix}-\\d{2,}$`).test(r.id)) e(`id does not match ${prefix}-NN for kind ${r.kind}`);
+    if (!new RegExp(`^${prefix}-${ID_SUFFIX}$`).test(r.id)) e(`id does not match ${prefix}-NN|${prefix}-xxxxxx for kind ${r.kind}`);
     if (!str(r.ts) || Number.isNaN(Date.parse(r.ts))) e('ts is not an ISO timestamp');
     if (!STATUS[r.kind].includes(r.status)) e(`status "${r.status}" not in ${STATUS[r.kind].join('|')}`);
     if (!Array.isArray(r.phases) || r.phases.some((p) => typeof p !== 'string' || !PHASE_RE.test(p))) {
@@ -123,11 +126,17 @@ function validate(records, opts = {}) {
   return errors;
 }
 
-function nextId(records, kind) {
-  const prefix = PREFIX[kind];
-  const max = records.filter((r) => r.kind === kind)
-    .reduce((m, r) => Math.max(m, parseInt(r.id.slice(prefix.length + 1), 10) || 0), 0);
-  return `${prefix}-${String(max + 1).padStart(2, '0')}`;
+// A random id, redrawn while the records already hold it (a local collision); a cross-clone one is a two-head conflict.
+function nextId(records, kind, rand = crypto.randomInt) {
+  const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
+  const DIGITS = '0123456789';
+  const ALNUM = LETTERS + DIGITS;
+  const pick = (chars) => chars[rand(chars.length)];
+  const draw = () => `${pick(LETTERS)}${pick(DIGITS)}${pick(ALNUM)}${pick(ALNUM)}${pick(ALNUM)}${pick(ALNUM)}`;
+  const taken = new Set(records.map((r) => r.id));
+  let id;
+  do { id = `${PREFIX[kind]}-${draw()}`; } while (taken.has(id));
+  return id;
 }
 
 const binding = (r) => (r.kind === 'decision' && r.status === 'active')
@@ -421,4 +430,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { ownerTitle, parseLedger, put, writeView, load, validate, answer, checkPlan, digest, render, forPhase, nextId, detectPhaseState, main };
+module.exports = { ownerTitle, parseLedger, put, writeView, load, validate, answer, checkPlan, digest, render, forPhase, nextId, ID_SUFFIX, detectPhaseState, main };

@@ -18,8 +18,8 @@ export function parseSelectionRecord(text) {
   if ((reviews[0] === 'add') !== (adds.length > 0)) return fail('"review: add" needs add lines and "review: ok" allows none');
   const keeps = values('keep').map((v) => /^(\S+)\s+#\s*(\S+):\s+(\S.*)$/.exec(v));
   if (keeps.some((m) => m === null)) return fail('every "keep:" line needs "<spec> # <changed path>: <behaviour>"');
-  const scopes = values('scope').map((v) => /^(\S.*?)\s+#\s*(D-\d+)$/.exec(v));
-  if (scopes.length > 1 || scopes.some((m) => m === null)) return fail('at most one "scope: <path or glob>... # D-NN" line');
+  const scopes = values('scope').map((v) => /^(\S.*?)\s+#\s*(D-(?:\d+|[a-z]\d[a-z0-9]{4}))$/.exec(v));
+  if (scopes.length > 1 || scopes.some((m) => m === null)) return fail('at most one "scope: <path or glob>... # D-NN|D-xxxxxx" line');
   const patterns = scopes[0]?.[1].split(/\s+/) ?? [];
   if (patterns.some(unsafeAlways)) return fail('every scope pattern must be a repo-relative path');
   const additions = adds.map((m) => ({ file: m[1], reason: m[2] }));
