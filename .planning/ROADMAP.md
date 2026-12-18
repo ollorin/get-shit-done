@@ -11,7 +11,7 @@
 - 🚧 **v1.13.0 Product Discovery & Docs Automation** — Phases 41-43 (unreconciled; scope present in codebase)
 - ✅ **v1.14.0 Enforcement & Integration** — Phases 44-53 (shipped 2026-07-06, PR #3)
 - ✅ **v1.15.0 Self-Improving Quality Loop** — Phases 54-61 (shipped 2026-07-06)
-- 🚧 **v1.16.0 SQLite Project State** — Phases 63-65 (in progress)
+- ✅ **v1.16.0 SQLite Project State** — Phases 63-66 (complete 2026-12-18)
 
 Full details for shipped milestones archived under `.planning/milestones/`.
 
@@ -84,15 +84,19 @@ Full details: `.planning/milestones/v1.14.0-ROADMAP.md`
 - [x] Phase 59: Dormant Quality Agents Wired In (4/4 plans)
 - [x] Phase 60: Adversarial Plan Review (3/3 plans)
 - [x] Phase 61: Project-Aware Pre-PR Gate (3/3 plans)
-- [x] Phase 66: Store backup in git (completed 2026-12-17)
 
 Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 
 </details>
 
-### 🚧 v1.16.0 SQLite Project State (In Progress)
+### ✅ v1.16.0 SQLite Project State (Complete)
 
 **Milestone Goal:** Move GSD project state into one SQLite store shared by all worktrees, port or delete the markdown-patching gsd-tools commands, make parallel phases/plans a reliably dispatched default with balance, and add a worktree reaper. Design: simple, elegant, no over-engineering; code deleted counts as progress.
+
+- [x] Phase 63: Store-backed state with migrate and render (3/3 plans)
+- [x] Phase 64: Port remaining state writers and clean prose (5/5 plans)
+- [x] Phase 65: Parallel dispatch and worktree reaper (2/2 plans)
+- [x] Phase 66: Store backup in git (2/2 plans)
 
 **Rescoped 2026-12-17 (owner):** the free-model run was stopped after Phase 62 and two plans of 63. Remaining work is 3 phases. Process is light: one planner pass, one executor per plan, one verifier per phase; no risk-domain paperwork.
 
@@ -159,10 +163,10 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
-| 63 | v1.16.0 | 3/2 | Complete (3/2 plans) | - |
+| 63 | v1.16.0 | 3/3 | Complete (3/3 plans) | - |
 | 64 | v1.16.0 | 5/5 | Complete (5/5 plans) | - |
 | 65 | v1.16.0 | 2/2 | Complete (2/2 plans) | - |
-| 66. Store backup in git | v1.16.0 | 2/2 | Complete  (completed 2026-12-17) | - |
+| 66 | v1.16.0 | 2/2 | Complete (2/2 plans) | - |
 
 ## Decision Points
 
@@ -176,4 +180,4 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 | 65 | Reaper TTL for "owner gone" — based on lease expiry or a separate heartbeat? | lease expiry / heartbeat | lease expiry (leases already shared, have TTL) | cheap | map A-05 |
 
 ---
-*Roadmap created: 2026-02-15 | Last updated: 2026-12-17 — v1.16.0 SQLite Project State started (phases 62-68, MILE-42..48 from sqlite-project-state PRD).*
+*Roadmap created: 2026-02-15 | Last updated: 2026-12-17 — v1.16.0 SQLite Project State complete (phases 63-66, MILE-42..48 from sqlite-project-state PRD; phase 62 folded into the baseline).*
