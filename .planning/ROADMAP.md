@@ -12,6 +12,7 @@
 - ✅ **v1.14.0 Enforcement & Integration** — Phases 44-53 (shipped 2026-07-06, PR #3)
 - ✅ **v1.15.0 Self-Improving Quality Loop** — Phases 54-61 (shipped 2026-07-06)
 - ✅ **v1.16.0 SQLite Project State** — Phases 63-66 (complete 2026-12-18)
+- 🚧 **v1.17.0 Multi-User Project State** — Phases 67-69 (in progress)
 
 Full details for shipped milestones archived under `.planning/milestones/`.
 
@@ -158,6 +159,49 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 4. `project upgrade` and new-project put the dump path under git (not ignored); npm test green; net lines kept small (no new module unless 2+ callers).
 **Plans:** 2/2 plans complete
 
+### 🚧 v1.17.0 Multi-User Project State (In Progress)
+
+**Milestone Goal:** Two or more people work on one GSD project through ordinary git (pull, merge, push) without losing or duplicating project state and without a server: the committed dump is the source of truth, ids are clone-unique, machine-local rows stay local, phases are claimed through git, and `roadmap next` is fast and read-only. Design: simple, elegant, no over-engineering. Decisions: A-08 to A-12 of the PRD (D-02 supersedes A-09: no tombstones, no merge base).
+
+- [ ] Phase 67: Dump-as-truth sync core
+- [ ] Phase 68: Fast read-only roadmap next
+- [ ] Phase 69: Git phase claims
+
+#### Phase 67: Dump-as-truth sync core
+**Goal:** Two clones that pull each other's work in either order hold the same state with every row of both sides, no id collisions, no machine-local rows in git, and every same-row conflict reported with a resolve command.
+**Depends on:** Nothing (first phase of this milestone)
+**Requirements:** MILE-49, MILE-50, MILE-51, MILE-52, MILE-53
+**Risk domains:** storage
+**Success Criteria** (what must be TRUE):
+1. Every store open imports a changed dump (pull, merge, checkout, rebase) in the same transaction before the command's own read or write; an empty store imports the dump automatically (`STORE_EMPTY` and the dump-restore branch of `state migrate` are gone); a corrupt, torn or unknown-column dump is refused with file and line and nothing is written; an unchanged dump costs under 20 ms on 10,000 rows. Integration tests cover: pull then write, checkout old commit and back, two worktrees with different dump ages, corrupt dump, empty-store import, upgrade from a v1.16.0 store and dump.
+2. `.planning/.gitattributes` marks `state/*.jsonl` `merge=union`; mutable rows carry `rev`/`prev` and import keeps one head per key; removal is a status, never a delete; after two clones each add decisions, events and phase/plan status changes and pull in both orders (merge and rebase), both stores and dumps are identical and hold every row. Integration tests cover: the edit-vs-delete-plus-edit probe case, both pull orders, rebase, a merge committed without GSD then imported by a third clone.
+3. A two-head row is applied (newer wins), kept and reported: each command that imported a conflict prints one line, a listing shows table, key, both values, who and when and one resolve command per conflict, resolving writes a normal change that merges onward, conflicts never block a run, and an empty listing says so with exit 0. Integration tests cover: both sides edit one phase, edit vs remove, same phase number with different content, resolve both ways and re-pull, empty listing.
+4. Run events and other store-allocated keys get random time-ordered ids and new D-/A-/R- ids a short random suffix; old numbered ids still pass `decisions list`, `check-plan` and `gate`; nothing dumped is allocated as max+1. Integration tests cover: two clones allocate 50 decisions and 500 events offline then merge with all distinct, old and new ids cited in one plan.
+5. Leases leave the dumped `kv` table and live beside the worktree registry; the upgrade moves an existing `leases` row out; a test greps the dump after leases and worktrees and finds no pid, path or lease.
+**Plans:** TBD
+
+#### Phase 68: Fast read-only roadmap next
+**Goal:** `roadmap next` answers in about a second on a large project and writes nothing unless the caller starts the phase through one explicit start form.
+**Depends on:** Nothing (independent of Phase 67; can run in parallel)
+**Requirements:** MILE-54, MILE-55
+**Risk domains:** none
+**Success Criteria** (what must be TRUE):
+1. Completion truth comes from the store or one `git log` for all phases; on a 60-phase fixture `roadmap next` answers in about 1 s and its git process count does not grow with the number of phases; the answer equals today's answer on the same fixture. Integration tests cover: spawn count on 5 and 60 phase fixtures, equality with the current answer.
+2. `roadmap next` without a start flag writes no `phase_start`, no `gate_baseline` and no dump change; the runner starts a phase through one explicit start form that logs `phase_start` once per phase start (a repeat logs nothing). Integration tests cover: probe twice leaves dump and events unchanged, start twice logs one `phase_start`.
+3. `execute-roadmap.md` uses the start form; a workflow grep test fails if it calls the probe and relies on a logged start.
+**Plans:** TBD
+
+#### Phase 69: Git phase claims
+**Goal:** Two people running roadmaps never build the same phase: starting a phase claims it through git and the loser is told and offered the next free phase.
+**Depends on:** Phase 67, Phase 68
+**Requirements:** MILE-56
+**Risk domains:** storage
+**Success Criteria** (what must be TRUE):
+1. The start form of Phase 68 records the owner (git user email) on the phase row, commits the dump and pushes at once when a remote exists; a rejected push pulls, imports and re-checks, and the loser does not start the phase and is offered the next free phase.
+2. A phase claimed by another person is never returned as startable and `roadmap next` names the owner; a claim ends on completion or a failed park, and an explicit release command, runnable by anyone, frees a stale claim and records who released it.
+3. With no remote or an unreachable remote the claim is local, the run continues and the failure is reported once without a retry loop; a solo project sees no change beyond the claim commit. Integration tests cover: two clones race one phase against a bare remote, stale claim release, no remote, unreachable remote.
+**Plans:** TBD
+
 
 ## Progress
 
@@ -167,6 +211,9 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 | 64 | v1.16.0 | 5/5 | Complete (5/5 plans) | - |
 | 65 | v1.16.0 | 2/2 | Complete (2/2 plans) | - |
 | 66 | v1.16.0 | 2/2 | Complete (2/2 plans) | - |
+| 67 | v1.17.0 | 0/0 | Not started | - |
+| 68 | v1.17.0 | 0/0 | Not started | - |
+| 69 | v1.17.0 | 0/0 | Not started | - |
 
 ## Decision Points
 
