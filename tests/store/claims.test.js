@@ -353,10 +353,10 @@ test('a pull that brings a completion of the phase re-decides: the stale clone d
   gsd(A, ['roadmap', 'next', '--start']);
   writeEvidence(A, 1);
   completePhaseLikeWorkflow(A, 1);
-  assert.equal(gsd(A, ['roadmap', 'record', '--phase', '1', '--result', '{"status":"completed"}']).json.action, 'complete');
-  git(A, 'add', '-A');
-  git(A, 'commit', '-q', '-m', 'phase 1 complete');
-  git(A, 'push', '-q', 'origin', 'HEAD');
+  const rec = gsd(A, ['roadmap', 'record', '--phase', '1', '--result', '{"status":"completed"}']);
+  assert.equal(rec.json.action, 'complete');
+  assert.equal(rec.json.claim.push, 'pushed', 'recording the completion publishes the ended claim');
+  assert.equal(remoteOwners(remote)['claim:1'], null);
   const b = gsd(B, ['roadmap', 'next', '--start']);
   assert.equal(b.rc, 0);
   assert.equal(b.json.phase, '2');

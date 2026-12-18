@@ -12118,6 +12118,14 @@ function cmdRoadmapRelease(cwd, phaseArg, raw) {
   });
 }
 
+function publishEndedClaim(cwd, k, reason) {
+  const committed = commitStateIfTracked(cwd, loadConfig(cwd), `chore(gsd): end phase ${k} claim (${reason})`);
+  if (!committed.ok) return { phase: k, push: committed.reason };
+  const { status } = phaseClaims.pushClaim(cwd, { baseBranch: resolveBaseBranch(cwd) });
+  if (status !== 'pushed' && status !== 'no_remote') process.stderr.write(`phase ${k} claim end is local only (${status}): git push to publish it\n`);
+  return { phase: k, push: status };
+}
+
 // roadmap record --phase N --result '<coordinator JSON or text>' | --kind pr --result '{"status":"created|skipped"}'
 function cmdRoadmapRecord(cwd, args, raw) {
   const flag = (name) => { const i = args.indexOf(name); return i !== -1 ? args[i + 1] : undefined; };
@@ -12171,11 +12179,14 @@ function cmdRoadmapRecord(cwd, args, raw) {
       out.events
         .filter((e) => e.type !== 'phase_complete' || !(lastOfPhase && lastOfPhase.type === 'phase_complete'))
         .forEach((e) => insertEvent(db, e.type === 'phase_complete' ? completion(e) : e));
-      if (['complete', 'park', 'fail'].includes(out.action)) phaseClaims.endClaim(db, k, { by: null, reason: out.action, at: new Date().toISOString() });
-      return { out };
+      const claimEnded = ['complete', 'park', 'fail'].includes(out.action)
+        && phaseClaims.endClaim(db, k, { by: null, reason: out.action, at: new Date().toISOString() }).ended;
+      return { out, claimEnded };
     });
     if (recorded.errorText) return recorded;
-    return { out: { ...recorded.out, windows: dispatchLease.windows(cwd, events, k), notices: dispatchLease.unleasedSpawns(cwd, events, k), truth: { complete: truth.complete, errors: truth.errors, work_errors: truth.work_errors, form_errors: truth.form_errors } } };
+    // An ended claim is published like a taken one, so other clones see the phase free.
+    const claim = recorded.claimEnded ? publishEndedClaim(cwd, k, recorded.out.action) : undefined;
+    return { out: { ...recorded.out, claim, windows: dispatchLease.windows(cwd, events, k), notices: dispatchLease.unleasedSpawns(cwd, events, k), truth: { complete: truth.complete, errors: truth.errors, work_errors: truth.work_errors, form_errors: truth.form_errors } } };
   });
 }
 
