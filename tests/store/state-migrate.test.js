@@ -438,3 +438,27 @@ test('the milestone-version migration merges existing duplicate-version rows int
   assert.equal(again.prepare("SELECT milestone_id FROM phases WHERE id = '01'").get().milestone_id, 1)
   again.close()
 })
+
+test('a re-import with identical inputs leaves every updated_at untouched; a changed phase name moves only that row', () => {
+  const dir = writeFixture(makeRepo('untouched'))
+  assert.equal(migrate(dir).status, 0)
+  const withDb = (fn) => {
+    const db = store.openStore(dir)
+    try { return fn(db) } finally { db.close() }
+  }
+  const OLD = '2000-01-01 00:00:00'
+  withDb((db) => ['milestones', 'phases', 'plans'].forEach((t) => db.prepare(`UPDATE ${t} SET updated_at = ?`).run(OLD)))
+  const stamps = () => withDb((db) => Object.fromEntries(
+    [['phases', 'id'], ['plans', 'id'], ['milestones', 'version']]
+      .flatMap(([t, k]) => db.prepare(`SELECT ${k} AS k, updated_at FROM ${t}`).all().map((r) => [`${t}:${r.k}`, r.updated_at]))))
+  assert.equal(migrate(dir).status, 0)
+  const same = stamps()
+  assert.equal(Object.keys(same).length, 7)
+  assert.ok(Object.values(same).every((v) => v === OLD), 'identical re-import rewrote a row')
+
+  const roadmap = path.join(dir, '.planning', 'ROADMAP.md')
+  fs.writeFileSync(roadmap, ROADMAP_MD.replaceAll('Beta', 'Betta'))
+  assert.equal(migrate(dir).status, 0)
+  const changed = Object.entries(stamps()).filter(([, v]) => v !== OLD).map(([k]) => k)
+  assert.deepEqual(changed, ['phases:08'])
+})

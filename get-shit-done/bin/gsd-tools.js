@@ -2967,7 +2967,9 @@ function upsertPlans(db, plans) {
   const putPlan = db.prepare(`INSERT INTO plans (id, phase_id, name, objective, wave, status, depends_on, files_modified)
     VALUES (?, ?, ?, '', ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET phase_id = excluded.phase_id, wave = excluded.wave, status = excluded.status,
-    depends_on = excluded.depends_on, files_modified = excluded.files_modified, updated_at = datetime('now')`);
+    depends_on = excluded.depends_on, files_modified = excluded.files_modified, updated_at = datetime('now')
+    WHERE phase_id IS NOT excluded.phase_id OR wave IS NOT excluded.wave OR status IS NOT excluded.status
+      OR depends_on IS NOT excluded.depends_on OR files_modified IS NOT excluded.files_modified`);
   plans.forEach((p) => putPlan.run(p.id, p.phaseId, p.id, p.wave, p.status, p.dependsOn, p.filesModified));
 }
 
@@ -3075,14 +3077,17 @@ function migrateState(cwd) {
       }
       if (roadmap) {
         putKv.run('view:ROADMAP.md', roadmapText);
-        db.prepare(`UPDATE milestones SET status = 'draft' WHERE status = 'active'`).run();
+        db.prepare(`UPDATE milestones SET status = 'draft' WHERE status = 'active' AND version IS NOT ?`).run(activeLast.find((m) => m.status === 'active')?.version ?? null);
         const putMilestone = db.prepare(`INSERT INTO milestones (name, version, status) VALUES (?, ?, ?)
-          ON CONFLICT(version) DO UPDATE SET name = excluded.name, status = excluded.status, updated_at = datetime('now')`);
+          ON CONFLICT(version) DO UPDATE SET name = excluded.name, status = excluded.status, updated_at = datetime('now')
+          WHERE name IS NOT excluded.name OR status IS NOT excluded.status`);
         activeLast.forEach((m) => putMilestone.run(m.name, m.version, m.status));
         const milestoneIdOf = db.prepare(`SELECT id FROM milestones WHERE version = ?`);
         const putPhase = db.prepare(`INSERT INTO phases (id, milestone_id, name, goal, status, depends_on) VALUES (?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET milestone_id = excluded.milestone_id, name = excluded.name, goal = excluded.goal,
-          status = excluded.status, depends_on = excluded.depends_on, updated_at = datetime('now')`);
+          status = excluded.status, depends_on = excluded.depends_on, updated_at = datetime('now')
+          WHERE milestone_id IS NOT excluded.milestone_id OR name IS NOT excluded.name OR goal IS NOT excluded.goal
+            OR status IS NOT excluded.status OR depends_on IS NOT excluded.depends_on`);
         phases.forEach((p) => putPhase.run(p.id, milestoneIdOf.get(p.milestone.version).id, p.name, p.goal, p.status, JSON.stringify(p.depends)));
         upsertPlans(db, plans);
       }
