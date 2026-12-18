@@ -122,22 +122,16 @@ test('a complete record ends the claim with reason complete and keeps it for a d
   assert.deepEqual([kvValue(dir, 'claim:1').owner, kvValue(dir, 'claim:1').reason], [null, 'complete']);
 });
 
-test('a park record ends the claim with reason park', () => {
+[
+  ['park', '{"status":"blocked","reason":"x"}', 1],
+  ['fail', '{"status":"failed","error":"boom"}', 8],
+].forEach(([action, result, attempts]) => test(`a ${action} record ends the claim with reason ${action}`, () => {
   const dir = makeProject(PHASES);
   gsd(dir, ['roadmap', 'next', '--start']);
-  const rec = gsd(dir, ['roadmap', 'record', '--phase', '1', '--result', '{"status":"blocked","reason":"x"}']);
-  assert.equal(rec.json.action, 'park');
-  assert.deepEqual([kvValue(dir, 'claim:1').owner, kvValue(dir, 'claim:1').reason], [null, 'park']);
-});
-
-test('a fail record ends the claim with reason fail', () => {
-  const dir = makeProject(PHASES);
-  gsd(dir, ['roadmap', 'next', '--start']);
-  const failed = '{"status":"failed","error":"boom"}';
-  const actions = Array.from({ length: 8 }, () => gsd(dir, ['roadmap', 'record', '--phase', '1', '--result', failed]).json.action);
-  assert.ok(actions.includes('fail'), actions.join());
-  assert.deepEqual([kvValue(dir, 'claim:1').owner, kvValue(dir, 'claim:1').reason], [null, 'fail']);
-});
+  const actions = Array.from({ length: attempts }, () => gsd(dir, ['roadmap', 'record', '--phase', '1', '--result', result]).json.action);
+  assert.ok(actions.includes(action), actions.join());
+  assert.deepEqual([kvValue(dir, 'claim:1').owner, kvValue(dir, 'claim:1').reason], [null, action]);
+}));
 
 test('roadmap release frees a stale claim, names who released it, and is idempotent', () => {
   const dir = makeProject(PHASES);

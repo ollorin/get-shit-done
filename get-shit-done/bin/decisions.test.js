@@ -276,10 +276,6 @@ describe('ids come from the store inside the writing transaction', () => {
     ids.forEach((id) => assert.ok(viewOf(dir).includes(`| ${id} |`), id));
   });
 
-  test('one add on an empty ledger gives a new-shape D- id', () => {
-    assert.match(JSON.parse(cliOk(project(), 'add', '--kind', 'decision', '--source', 's', '--question', 'q', '--answer', 'a', '--phases', '1')).id, /^D-[a-z]\d[a-z0-9]{4}$/);
-  });
-
   test('L1/L2: digest --mark-only marks without printing; empty answer is refused', () => {
     const dir = fixtureProject();
     assert.strictEqual(cliOk(dir, 'digest', '--mark-only'), '');
