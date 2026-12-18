@@ -233,6 +233,14 @@ describe('F65-04 parallel phase coordinators', () => {
   test('the roadmap next command block passes --exclude', () => {
     assert.match(ROADMAP, /NEXT=\$\(node [^\n]*roadmap next [^\n]*--exclude /);
   });
+  test('every roadmap next command in execute-roadmap.md uses --start', () => {
+    const cmds = ROADMAP.split('\n').filter((l) => /gsd-tools\.js roadmap next\b/.test(l));
+    assert.ok(cmds.length >= 1);
+    for (const l of cmds) assert.match(l, / --start\b/);
+    // A prose instruction to run `roadmap next` (the read-only probe never precedes a spawn) must carry --start.
+    const bareInstructions = ROADMAP.split('\n').filter((l) => /\b(call|re-run|run|use) `roadmap next`/.test(l));
+    assert.deepStrictEqual(bareInstructions, []);
+  });
   test('every executor lease carries --plan', () => {
     for (const text of [PHASE, COORD]) assert.match(text, /every executor lease carries `--plan \{plan_id\}`/);
   });

@@ -42,7 +42,7 @@ function drive(dir, script, calls, { stopAfter = Infinity, retryParked = false, 
   const actions = [];
   let spawned = 0;
   for (let i = 0; i < 40; i++) {
-    const nx = gsd(dir, ['roadmap', 'next', ...(retryParked ? ['--retry-parked'] : [])]).json;
+    const nx = gsd(dir, ['roadmap', 'next', '--start', ...(retryParked ? ['--retry-parked'] : [])]).json;
     actions.push(nx.action);
     if (nx.action === stopOnAction) return { actions };
     if (nx.action === 'spawn_coordinator' || nx.action === 'gap_cycle') {
@@ -109,7 +109,7 @@ test('roadmap dry run: lying coordinator, parked phase, restart, retry, pr_skipp
 test('owner gates: composition stop, resume, roadmap stop, phases, pr stop, approval completes; nothing merges', () => {
   const dir = makeProject([{ n: '1', name: 'one' }, { n: '2', name: 'two', deps: 'Phase 1' }], { mode: 'yolo' });
   dirs.push(dir);
-  const next = () => gsd(dir, ['roadmap', 'next']).json;
+  const next = () => gsd(dir, ['roadmap', 'next', '--start']).json;
   const owner = (...a) => gsd(dir, ['owner-gate', ...a, '--owner-confirmed', '--note', 'owner said so']);
 
   // 1. nothing requested yet: no phase starts, the run ends in a distinct waiting state.

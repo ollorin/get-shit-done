@@ -164,7 +164,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 **Milestone Goal:** Two or more people work on one GSD project through ordinary git (pull, merge, push) without losing or duplicating project state and without a server: the committed dump is the source of truth, ids are clone-unique, machine-local rows stay local, phases are claimed through git, and `roadmap next` is fast and read-only. Design: simple, elegant, no over-engineering. Decisions: A-08 to A-12 of the PRD (D-02 supersedes A-09: no tombstones, no merge base).
 
 - [x] Phase 67: Dump-as-truth sync core (completed 2026-12-18)
-- [ ] Phase 68: Fast read-only roadmap next
+- [x] Phase 68: Fast read-only roadmap next (completed 2026-12-18)
 - [ ] Phase 69: Git phase claims
 
 #### Phase 67: Dump-as-truth sync core
@@ -189,7 +189,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 1. Completion truth comes from the store or one `git log` for all phases; on a 60-phase fixture `roadmap next` answers in about 1 s and its git process count does not grow with the number of phases; the answer equals today's answer on the same fixture. Integration tests cover: spawn count on 5 and 60 phase fixtures, equality with the current answer.
 2. `roadmap next` without a start flag writes no `phase_start`, no `gate_baseline` and no dump change; the runner starts a phase through one explicit start form that logs `phase_start` once per phase start (a repeat logs nothing). Integration tests cover: probe twice leaves dump and events unchanged, start twice logs one `phase_start`.
 3. `execute-roadmap.md` uses the start form; a workflow grep test fails if it calls the probe and relies on a logged start.
-**Plans:** TBD
+**Plans:** 2/2 plans complete
 
 #### Phase 69: Git phase claims
 **Goal:** Two people running roadmaps never build the same phase: starting a phase claims it through git and the loser is told and offered the next free phase.
@@ -212,7 +212,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 | 65 | v1.16.0 | 2/2 | Complete (2/2 plans) | - |
 | 66 | v1.16.0 | 2/2 | Complete (2/2 plans) | - |
 | 67 | v1.17.0 | 4/4 | (completed 2026-12-18) | - |
-| 68 | v1.17.0 | 0/0 | Not started | - |
+| 68 | v1.17.0 | 2/2 | Complete  (completed 2026-12-18) | - |
 | 69 | v1.17.0 | 0/0 | Not started | - |
 
 ## Decision Points

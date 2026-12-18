@@ -119,7 +119,19 @@ function fail(code, message) {
   return Object.assign(new Error(message), { code })
 }
 
+const storePaths = new Map()
+
 function resolveStorePath(cwd = process.cwd()) {
+  const key = path.resolve(cwd)
+  const cached = storePaths.get(key)
+  if (cached !== undefined) return cached
+  const storePath = findStorePath(cwd)
+  storePaths.set(key, storePath)
+  return storePath
+}
+
+// Throws NOT_A_GIT_REPO; a refusal is never cached, so the caller's retry after `git init` resolves.
+function findStorePath(cwd) {
   let commonDir
   try {
     commonDir = execFileSync('git', ['rev-parse', '--git-common-dir'], {

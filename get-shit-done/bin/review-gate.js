@@ -126,14 +126,23 @@ const rulingLedgerErrors = (label, ruled, ledger) => {
 // returns { stdout }.
 const trimZeros = (p) => String(p).replace(/^0+(?=\d)/, '');
 const reEsc = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const readLog = (execGit, cwd, phaseNumber) => {
-  const out = (execGit(cwd, ['log', 'HEAD', '-F', '--grep', `${trimZeros(phaseNumber)}-`, '--reverse', '--name-only', '--format=%x01%H%x00%ct%x00%s']).stdout) || '';
-  return out.split('\x01').filter(Boolean).map((chunk) => {
-    const [head, ...files] = chunk.split('\n');
-    const [sha, ts, subject] = head.split('\x00');
-    return { sha, ts: Number(ts) || 0, subject, files: files.map((f) => f.trim()).filter(Boolean) };
-  });
+// One full `git log HEAD` per (execGit, cwd) per process; every phase filters the same list.
+const fullLogs = new WeakMap();
+const parseFullLog = (out) => out.split('\x01').filter(Boolean).map((chunk) => {
+  const [head, ...files] = chunk.split('\n');
+  const [sha, ts, subject] = head.split('\x00');
+  return { sha, ts: Number(ts) || 0, subject, files: files.map((f) => f.trim()).filter(Boolean) };
+});
+const fullLog = (execGit, cwd) => {
+  const byCwd = fullLogs.get(execGit) || new Map();
+  fullLogs.set(execGit, byCwd);
+  if (!byCwd.has(cwd)) {
+    const out = (execGit(cwd, ['log', 'HEAD', '--reverse', '--name-only', '--format=%x01%H%x00%ct%x00%s']).stdout) || '';
+    byCwd.set(cwd, parseFullLog(out));
+  }
+  return byCwd.get(cwd);
 };
+const readLog = (execGit, cwd, phaseNumber) => fullLog(execGit, cwd).filter((c) => (c.subject || '').includes(`${trimZeros(phaseNumber)}-`));
 function phaseCommits(execGit, cwd, phaseNumber, planNum) {
   const plan = planNum === undefined ? '[0-9a-z]' : `${reEsc(String(planNum).padStart(2, '0'))}(?![0-9a-z])`;
   const tag = new RegExp(`\\(0*${reEsc(trimZeros(phaseNumber))}-${plan}`);
