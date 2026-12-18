@@ -266,5 +266,8 @@ describe('roadmap next reads git history once per process', () => {
     assert.strictEqual(total(large.counts), total(small.counts));
     assert.strictEqual(large.counts['rev-parse --git-common-dir'], 1);
     assert.strictEqual(small.counts['rev-parse --git-common-dir'], 1);
+    const probeSmall = gitSpawns(bigProject(5), ['roadmap', 'next']);
+    const probeLarge = gitSpawns(bigProject(60), ['roadmap', 'next']);
+    assert.strictEqual(total(probeLarge.counts), total(probeSmall.counts));
   });
 });
