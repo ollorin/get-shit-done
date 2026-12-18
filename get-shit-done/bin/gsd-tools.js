@@ -11956,8 +11956,10 @@ function roadmapInputs(cwd) {
   return { phases, events: getHistory(cwd), truth: makeTruthFn(cwd) };
 }
 
+// A bare `roadmap next` only reads; `--start` also appends the events the answer implies (phase_start, gap_cycle, gate_baseline).
 function cmdRoadmapNext(cwd, args, raw) {
-  closedPhaseKeys(cwd, true);
+  const start = args.includes('--start');
+  if (start) closedPhaseKeys(cwd, true);
   const { phases, events, truth } = roadmapInputs(cwd);
   const config = loadConfig(cwd);
   const gateView = ownerGateView(cwd, events);
@@ -11982,7 +11984,7 @@ function cmdRoadmapNext(cwd, args, raw) {
   });
   // A repeated look at a running phase is not a new start: a resumed phase_start right after another is not logged again.
   const repeat = (e) => e.type === 'phase_start' && e.resumed && (events.filter((x) => dispatch.evPhase(x) === e.phase).at(-1) || {}).type === 'phase_start';
-  for (const e of result.log.filter((x) => !repeat(x))) appendEvent(cwd, e);
+  if (start) for (const e of result.log.filter((x) => !repeat(x))) appendEvent(cwd, e);
   output(result.action === 'done' ? { ...result, form_debt: milestoneFormDebt(cwd) } : result, raw);
 }
 
