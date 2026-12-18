@@ -14,8 +14,8 @@ This review read the product diff of `review-gate.js`, `gsd-tools.js` (cmdRoadma
 
 | id | sev | state | owner | what | fix |
 |---|---|---|---|---|---|
-| F-68-1 | LOW | fixed e3832f42 | 68 | The spawn-count test in `tests/roadmap-truth.test.js` runs only `roadmap next --start`. The bare probe's spawn count (4 on 5 and 60 phases, measured by the verifier) is not pinned by a test. | Add a bare `roadmap next` call to the same spawn row, asserting the same total on 5 and 60 phases. |
-| F-68-2 | LOW | fixed e3832f42 | 68 | `get-shit-done/workflows/execute-roadmap.md:121` prose ends with "then call `roadmap next` again". Read literally, that is the read-only probe, which logs no start before a spawn. The wiring test only matches lines containing `gsd-tools.js roadmap next`, so it misses this line. | Change it to "call `roadmap next --start` again". Optionally widen the wiring test to backticked `roadmap next` mentions followed by a spawn. |
+| F-68-1 | LOW | closed e3832f42 | 68 | The spawn-count test in `tests/roadmap-truth.test.js` runs only `roadmap next --start`. The bare probe's spawn count (4 on 5 and 60 phases, measured by the verifier) is not pinned by a test. | Add a bare `roadmap next` call to the same spawn row, asserting the same total on 5 and 60 phases. |
+| F-68-2 | LOW | closed e3832f42 | 68 | `get-shit-done/workflows/execute-roadmap.md:121` prose ends with "then call `roadmap next` again". Read literally, that is the read-only probe, which logs no start before a spawn. The wiring test only matches lines containing `gsd-tools.js roadmap next`, so it misses this line. | Change it to "call `roadmap next --start` again". Optionally widen the wiring test to backticked `roadmap next` mentions followed by a spawn. |
 
 Checklist (code-style section 8):
 - `fullLog` and `storePaths` hold settled values only.
