@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { STATE_BACKUP_PATHS, resolveConflict, listConflicts } = require('./state-store.js');
+const { STATE_BACKUP_PATHS, resolveConflict, listConflicts, newestVersion } = require('./state-store.js');
 
 const DEADLINE_MS = 20000;
 const CLAIM_PREFIX = 'claim:';
@@ -92,9 +92,11 @@ function pushNewBranch(cwd, remotes, deadlineMs) {
 }
 
 // One `git push` under a deadline. A refused push (the upstream moved) is `rejected`; a hang is `timeout`.
-function pushClaim(cwd, { deadlineMs = DEADLINE_MS } = {}) {
+function pushClaim(cwd, { deadlineMs = DEADLINE_MS, baseBranch = null } = {}) {
   const remotes = git(cwd, ['remote'], deadlineMs).stdout.split('\n').filter(Boolean);
   if (remotes.length === 0) return { status: 'no_remote' };
+  const head = git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], deadlineMs);
+  if (head.ok && (head.stdout === baseBranch || (baseBranch === null && (head.stdout === 'main' || head.stdout === 'master')))) return { status: 'base_branch' };
   if (!git(cwd, ['rev-parse', '--abbrev-ref', '@{u}'], deadlineMs).ok) return pushNewBranch(cwd, remotes, deadlineMs);
   return { status: pushOutcome(git(cwd, ['push', '--porcelain'], deadlineMs)) };
 }
@@ -109,7 +111,7 @@ function pullUpstream(cwd, { deadlineMs = DEADLINE_MS } = {}) {
 // The claim the upstream holds for k, read from its pushed dump (never from the local store). Owner null when none.
 function upstreamOwner(cwd, k, { deadlineMs = DEADLINE_MS } = {}) {
   const r = git(cwd, ['show', `@{u}:${CLAIMS_FILE}`], deadlineMs);
-  const row = r.ok ? r.stdout.split('\n').map(parseClaim).find((x) => x && x.key === claimKey(k)) : undefined;
+  const row = r.ok ? newestVersion(r.stdout.split('\n').map(parseClaim).filter((x) => x && x.key === claimKey(k))) ?? undefined : undefined;
   const held = row ? parseClaim(row.value) : null;
   return { owner: typeof held?.owner === 'string' ? held.owner : null, since: held?.since ?? null, rev: row?.rev ?? '' };
 }
@@ -121,12 +123,17 @@ function yieldClaim(db, k, up) {
 }
 
 // After a pull a claim not lost stays ours: a conflict on its row is resolved to our version, and a row the import
-// replaced (the upstream's release) is written again.
+// replaced (the upstream's release) is written again. A claim ended by a completion is never rewritten: returns true.
 function keepClaim(db, k, me, at) {
   const conflict = listConflicts(db).find((c) => c.table === 'kv' && c.key === claimKey(k));
+  const ended = conflict?.versions.find((v) => parseClaim(v.row.value)?.reason === 'complete');
+  if (ended) resolveConflict(db, 'kv', claimKey(k), ended.rev);
+  const row = db.prepare('SELECT value FROM kv WHERE key = ?').get(claimKey(k));
+  if (parseClaim(row?.value)?.reason === 'complete') return true;
   const mine = conflict?.versions.find((v) => parseClaim(v.row.value)?.owner === me);
   if (mine) resolveConflict(db, 'kv', claimKey(k), mine.rev);
   if (readClaims(db).get(k) !== me) writeClaim(db, k, me, at);
+  return false;
 }
 
 function settle(ks, me, reason, push, lost) {
@@ -137,7 +144,9 @@ function settle(ks, me, reason, push, lost) {
       : { phase: k, owner: me, status: push === 'pushed' ? 'pushed' : 'local', reason, push };
   });
   const local = phases.find((p) => p.status === 'local');
-  const notice = local && local.push !== 'no_remote'
+  const notice = local && local.push === 'base_branch'
+    ? `phase ${local.phase} claim is local only (base_branch): the run is on the base branch, which a claim never pushes; gsd-tools roadmap release ${local.phase} frees it`
+    : local && local.push !== 'no_remote'
     ? `phase ${local.phase} claim is local only (${local.push}): git push to publish it, or gsd-tools roadmap release ${local.phase} to free it`
     : null;
   return { phases, notice };
@@ -145,29 +154,30 @@ function settle(ks, me, reason, push, lost) {
 
 // Writes the claims (`tx`), commits them (`commit`), pushes. A refused push pulls: a key the upstream holds for
 // someone else yields (`lost`), the settled claims are committed and the claim pushed once more. Each push and pull has a deadline.
-function takeClaims(cwd, ks, me, { tx, commit, at, deadlineMs = DEADLINE_MS }) {
+function takeClaims(cwd, ks, me, { tx, commit, at, deadlineMs = DEADLINE_MS, baseBranch = null }) {
   tx((db) => ks.forEach((k) => writeClaim(db, k, me, at)));
   const committed = commit(`chore(gsd): claim phase ${ks.join(', ')}`);
   const reason = committed.ok ? 'committed' : committed.reason;
   // Nothing was committed, so a push would publish nothing: report the claim as local.
   if (!committed.ok) return settle(ks, me, reason, reason, []);
-  const first = pushClaim(cwd, { deadlineMs });
+  const first = pushClaim(cwd, { deadlineMs, baseBranch });
   if (first.status !== 'rejected') return settle(ks, me, reason, first.status, []);
   // Event lines appended after the last commit would make the pull refuse a dirty tree.
   commit('chore(gsd): state before claim pull');
   if (!pullUpstream(cwd, { deadlineMs }).ok) return settle(ks, me, reason, 'pull_failed', []);
-  const lost = ks.flatMap((k) => {
+  const lostToOther = ks.flatMap((k) => {
     const up = upstreamOwner(cwd, k, { deadlineMs });
     return up.owner !== null && up.owner !== me ? [{ k, up }] : [];
   });
   // The pulled dump may hold a competing version of our claim (an upstream release): keep ours for every key not lost.
-  tx((db) => {
-    lost.forEach(({ k, up }) => yieldClaim(db, k, up));
-    ks.filter((k) => !lost.some((l) => l.k === k)).forEach((k) => keepClaim(db, k, me, at));
+  const completed = tx((db) => {
+    lostToOther.forEach(({ k, up }) => yieldClaim(db, k, up));
+    return ks.filter((k) => !lostToOther.some((l) => l.k === k) && keepClaim(db, k, me, at));
   });
+  const lost = [...lostToOther, ...completed.map((k) => ({ k, up: { owner: null } }))];
   const yielded = commit(`chore(gsd): settle phase ${ks.join(', ')} claim after pull`);
   if (!yielded.ok && yielded.reason !== 'nothing_to_commit') return { ...settle(ks, me, reason, 'yield_failed', lost), pulled: true };
-  const second = pushClaim(cwd, { deadlineMs });
+  const second = pushClaim(cwd, { deadlineMs, baseBranch });
   return { ...settle(ks, me, reason, second.status === 'rejected' ? 'second_rejected' : second.status, lost), pulled: true };
 }
 

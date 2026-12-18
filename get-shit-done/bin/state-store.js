@@ -384,6 +384,13 @@ function resolveKey(cands) {
   return { win: heads[heads.length - 1], losers: heads.slice(0, -1) }
 }
 
+// The newest version among dump rows of one key, by the import rule (resolveKey). Null for none.
+function newestVersion(rows) {
+  if (rows.length === 0) return null
+  const cands = rows.map((r) => ({ row: r, loc: 'dump', rev: r.rev ?? '', prev: r.prev ?? '', canon: canonOf(r) }))
+  return resolveKey(cands).win.row
+}
+
 function importTable(db, table, lines, locs) {
   const info = db.pragma(`table_info("${table}")`)
   const pk = pkOf(db, table)
@@ -486,4 +493,4 @@ function resolveConflict(db, table, key, rev) {
   return { resolved: { table, key, rev } }
 }
 
-module.exports = { VIEW_MARKER, STATE_BACKUP_PATHS, MIGRATIONS, resolveStorePath, openStore, tx, dumpTables, newId, viewsStale, clearViewsStale, listConflicts, resolveConflict }
+module.exports = { VIEW_MARKER, STATE_BACKUP_PATHS, MIGRATIONS, resolveStorePath, openStore, tx, dumpTables, newId, viewsStale, clearViewsStale, listConflicts, resolveConflict, newestVersion }

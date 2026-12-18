@@ -180,7 +180,7 @@ const ONE_AT_A_TIME = { parallel: { max_phases: 1 } };
 
 // A project whose state is committed and pushed (-u) to a fresh bare remote.
 function sharedProject(extra = () => {}, options = {}) {
-  const base = makeProject(INDEP, { ...ONE_AT_A_TIME, ...options });
+  const base = makeProject(INDEP, { ...ONE_AT_A_TIME, git: { base_branch: 'trunk' }, ...options });
   extra(base);
   gsd(base, ['roadmap', 'next']);
   git(base, 'add', '-A');
@@ -293,6 +293,7 @@ test('a hanging remote times out under the deadline: local/timeout, the phase st
       commit: (msg) => phaseClaims.commitState(dir, msg),
       at: '2026-12-18T00:00:00.000Z',
       deadlineMs: 500,
+      baseBranch: 'trunk',
     });
     assert.deepEqual(result.phases[0], { phase: '1', owner: 'gsd-test@example.com', status: 'local', reason: 'committed', push: 'timeout' });
     assert.ok(Date.now() - t0 < 3000);
@@ -360,6 +361,9 @@ test('a pull that brings a completion of the phase re-decides: the stale clone d
   assert.equal(b.rc, 0);
   assert.equal(b.json.phase, '2');
   assert.equal(starts(B, '1'), 1, 'only the start A already logged');
+  assert.deepEqual(b.json.claim.phases.map((p) => [p.phase, p.status, p.owner]), [['1', 'lost', null], ['2', 'pushed', 'b@t']]);
+  assert.equal(remoteOwners(remote)['claim:1'], null);
+  assert.equal(kvValue(B, 'claim:1').reason, 'complete');
 });
 
 test('a pull that brings a competing version of our claim (an upstream release) keeps ours and leaves no conflict', () => {
@@ -376,4 +380,40 @@ test('a pull that brings a competing version of our claim (an upstream release) 
   assert.equal(kvValue(C, 'claim:1').owner, 'c@t');
   assert.equal(remoteOwners(remote)['claim:1'], 'c@t');
   assert.equal(withDb(C, (db) => store.listConflicts(db).filter((x) => x.key === 'claim:1').length), 0);
+});
+
+const dumpPath = (dir) => path.join(dir, '.planning', 'state', 'kv.jsonl');
+const claimLine = (dir) => fs.readFileSync(dumpPath(dir), 'utf-8').split('\n').find((l) => l.startsWith('{"key":"claim:1"') || JSON.parse(l || '{}').key === 'claim:1');
+
+test('an upstream dump with the superseded claim line first: the stale clone loses and takes the next phase', () => {
+  const { remote } = sharedProject();
+  const A = cloneOf(remote, 'a@t');
+  const B = cloneOf(remote, 'b@t');
+  gsd(A, ['roadmap', 'next', '--start']);
+  assert.equal(gsd(A, ['roadmap', 'release', '1']).json.released, true);
+  const released = claimLine(A);
+  assert.equal(JSON.parse(JSON.parse(released).value).owner, null);
+  gsd(A, ['roadmap', 'next', '--start']);
+  const head = claimLine(A);
+  assert.notEqual(head, released);
+  const rest = fs.readFileSync(dumpPath(A), 'utf-8').split('\n').filter((l) => l && l !== head);
+  fs.writeFileSync(dumpPath(A), `${[released, ...rest, head].join('\n')}\n`);
+  git(A, 'add', '-A');
+  git(A, 'commit', '-q', '-m', 'merge without gsd: superseded line first');
+  git(A, 'push', '-q', 'origin', 'HEAD');
+  const b = gsd(B, ['roadmap', 'next', '--start']);
+  assert.deepEqual(b.json.claim.phases.map((p) => [p.phase, p.status, p.owner]), [['1', 'lost', 'a@t'], ['2', 'pushed', 'b@t']]);
+  assert.equal(remoteOwners(remote)['claim:1'], 'a@t');
+});
+
+test('HEAD on the base branch: the claim is local (base_branch), one notice, nothing pushed', () => {
+  const { remote } = sharedProject((d) => git(d, 'checkout', '-q', '-b', 'trunk'), { git: { base_branch: 'trunk' } });
+  const before = git(remote, 'rev-parse', 'trunk');
+  const A = cloneOf(remote, 'a@t');
+  git(A, 'checkout', '-q', 'trunk');
+  const r = spawnSync(process.execPath, [TOOLS, 'roadmap', 'next', '--start', '--raw'], { cwd: A, encoding: 'utf-8', env: { ...process.env, GSD_LEGACY: '1' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).claim.phases[0], { phase: '1', owner: 'a@t', status: 'local', reason: 'committed', push: 'base_branch' });
+  assert.equal(r.stderr.trim().split('\n').length, 1);
+  assert.equal(git(remote, 'rev-parse', 'trunk'), before);
 });

@@ -12032,6 +12032,7 @@ function claimPhases(cwd, config, me, keys) {
   }
   return phaseClaims.takeClaims(cwd, keys, me, {
     at: new Date().toISOString(),
+    baseBranch: resolveBaseBranch(cwd),
     tx: (fn) => storeTx(cwd, fn),
     commit: (message) => commitStateIfTracked(cwd, config, message),
   });
