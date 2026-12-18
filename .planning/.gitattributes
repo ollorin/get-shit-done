@@ -1,1 +1,5 @@
 state/*.jsonl text eol=lf
+state/*.jsonl merge=union
+STATE.md merge=union
+ROADMAP.md merge=union
+DECISIONS.md merge=union
