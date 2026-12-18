@@ -1,0 +1,11 @@
+# 69-02 mutants: each applied once in a throwaway worktree (HEAD f5db7794), claims test file run, file restored
+# anchors: each replacement matched exactly once (the driver refuses otherwise)
+M1 owner read from the merged store: exit=1 # pass 15 # fail 2 RED: two clones race for phase 1: the first push wins, the loser takes phase 2 | two runs start at once: exactly one owns phase 1 and the other takes phase 2
+M2 no yield (loser pushes its own claim): exit=1 # pass 15 # fail 2 RED: two clones race for phase 1: the first push wins, the loser takes phase 2 | two runs start at once: exactly one owns phase 1 and the other takes phase 2
+M3 deadline ignored by git: exit=1 # pass 16 # fail 1 RED: a hanging remote times out under the deadline: local/timeout, the phase still starts
+M4 unreachable push retried: exit=1 # pass 16 # fail 1 RED: unreachable remote: one push, the claim stays local, the phase starts, no retry loop
+M5 no-remote branch removed: exit=1 # pass 16 # fail 1 RED: no remote: the claim is local, one stderr line, the phase still starts
+M6 lost phase_start still logged: exit=0 # pass 17 # fail 0 RED: NONE (survived)
+M7 failed pull not aborted: exit=1 # pass 16 # fail 1 RED: a pull that conflicts outside the state files is aborted: the claim stays local, no merge 
+M6 (lost phase_start still logged) survived on f5db7794; the filter was removed in fa74f9c9 as an equivalent mutant (the final decision never offers a lost phase), so no kill is claimed for it.
+Final tree: tests/store/claims.test.js 17 pass 0 fail; npm test 3523 pass 0 fail (.tmp/69-02-full.log, local).
