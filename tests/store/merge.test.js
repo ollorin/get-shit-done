@@ -341,3 +341,28 @@ test('a run_events conflict lists a resolve command that applies', () => {
   assert.equal(conflictsOf(a).count, 0)
   assert.equal(withDb(a, (db) => db.prepare(`SELECT data FROM run_events WHERE id = '7'`).get().data), '{"v":1}')
 })
+
+const WT_DATA = { timestamp: '2026-12-18T13:15:40.589Z', type: 'worktree_add', branch: 'wt/67', phase: '67', plan: null }
+const wtLine = (id, data) => `${JSON.stringify({ id, event_type: 'worktree_add', phase_id: null, plan_id: null, data: JSON.stringify(data), created_at: '2026-12-18 13:15:40' })}\n`
+
+test('a legacy path-bearing worktree event and its stripped twin import to one row with no conflict and no path in the dump', () => {
+  const { a } = pair('legacy-path')
+  const file = path.join(a, '.planning', 'state', 'run_events.jsonl')
+  fs.appendFileSync(file, wtLine(9001, { ...WT_DATA, path: '/Users/x/wt-67' }) + wtLine(9001, WT_DATA))
+  settle(a)
+  assert.equal(countOf(a, 'SELECT COUNT(*) AS n FROM run_events WHERE id = 9001'), 1)
+  assert.equal(conflictsOf(a).count, 0)
+  const dump = fs.readFileSync(file, 'utf-8')
+  assert.equal(dump.split('\n').filter((l) => l.includes('"id":9001')).length, 1)
+  assert.ok(!dump.includes('/Users/x'))
+})
+
+test('a real two-head conflict lists both heads', () => {
+  const { a } = pair('two-heads')
+  const file = path.join(a, '.planning', 'state', 'run_events.jsonl')
+  fs.appendFileSync(file, wtLine(9002, WT_DATA) + wtLine(9002, { ...WT_DATA, branch: 'wt/other' }))
+  settle(a)
+  const { conflicts } = conflictsOf(a)
+  assert.deepEqual(conflicts.map((c) => [c.table, c.key, c.versions.length]), [['run_events', '9002', 2]])
+  assert.deepEqual(conflicts[0].versions.map((v) => JSON.parse(v.value.data).branch).sort(), ['wt/67', 'wt/other'])
+})

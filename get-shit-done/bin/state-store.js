@@ -209,7 +209,21 @@ function migrateV6(db) {
     status TEXT NOT NULL CHECK (status IN ('draft','active','completed','archived')),
     created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), ${REV_COLUMNS})`)
   revTriggers(db, 'milestones')
-  db.exec(`UPDATE run_events SET data = json_remove(data, '$.path') WHERE substr(event_type, 1, 9) = 'worktree_' AND json_valid(data)`)
+  const update = db.prepare('UPDATE run_events SET data = ? WHERE id = ?')
+  db.prepare(`SELECT * FROM run_events WHERE substr(event_type, 1, 9) = 'worktree_'`).all().forEach((row) => {
+    const { data } = stripMachineLocal('run_events', row)
+    if (data !== row.data) update.run(data, row.id)
+  })
+}
+
+// The one rule that drops machine-local fields from a row: worktree_* run events lose their path (v6 upgrade and every dump import).
+function stripMachineLocal(table, row) {
+  if (table !== 'run_events' || !String(row.event_type).startsWith('worktree_')) return row
+  let data
+  try { data = JSON.parse(row.data) } catch { return row }
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !('path' in data)) return row
+  const { path: _path, ...rest } = data
+  return { ...row, data: JSON.stringify(rest) }
 }
 
 // Returns the version found before migrating.
@@ -364,10 +378,10 @@ function importTable(db, table, lines, locs) {
   const names = info.map((c) => `"${c.name}"`)
   const hasRev = info.some((c) => c.name === 'rev')
   const normalise = (line) => {
-    const row = Object.fromEntries(info.map((c) => [c.name, c.name in line ? line[c.name] : literalDefault(c.dflt_value)]))
+    const row = stripMachineLocal(table, Object.fromEntries(info.map((c) => [c.name, c.name in line ? line[c.name] : literalDefault(c.dflt_value)])))
     return hasRev && row.rev === '' ? { ...row, rev: legacyRev(row) } : row
   }
-  const cand = (row, loc) => ({ row, loc, rev: row.rev ?? '', prev: row.prev ?? '', canon: canonOf(row) })
+  const cand = (raw, loc) => ({ row: stripMachineLocal(table, raw), loc, rev: raw.rev ?? '', prev: raw.prev ?? '', canon: canonOf(stripMachineLocal(table, raw)) })
   const stored = new Map(db.prepare(`SELECT * FROM "${table}"`).all().map((r) => [String(r[pk]), r]))
   const held = groupBy(db.prepare('SELECT key, line FROM conflicts WHERE tbl = ?').all(table), (r) => r.key)
   const todo = [...groupBy(lines, ({ row }) => String(row[pk])).entries()].flatMap(([key, group]) => {
@@ -432,11 +446,14 @@ function tx(db, fn) {
   }).immediate()
 }
 
+// A key from a conflict is text; an integer id column with no declared type stores a number, so match both forms.
+const pkIs = (db, table) => `("${pkOf(db, table)}" = ? OR "${pkOf(db, table)}" = CAST(? AS NUMERIC))`
+
 // The store row first, then the kept conflict lines, per conflicted (table, key).
 function listConflicts(db) {
   return db.prepare('SELECT DISTINCT tbl, key FROM conflicts ORDER BY tbl, key').all().map(({ tbl, key }) => {
     const held = db.prepare('SELECT line FROM conflicts WHERE tbl = ? AND key = ?').all(tbl, key).map((r) => JSON.parse(r.line)).sort((a, b) => order(a.rev, b.rev))
-    const rows = [db.prepare(`SELECT * FROM "${tbl}" WHERE "${pkOf(db, tbl)}" = ?`).get(key), ...held].filter(Boolean)
+    const rows = [db.prepare(`SELECT * FROM "${tbl}" WHERE ${pkIs(db, tbl)}`).get(key, key), ...held].filter(Boolean)
     return { table: tbl, key, versions: rows.map((row) => ({ rev: row.rev ?? legacyRev(row), row })) }
   })
 }
@@ -452,7 +469,7 @@ function resolveConflict(db, table, key, rev) {
   const versioned = 'rev' in chosen.row
   const prev = [...new Set(found.versions.flatMap((v) => [v.rev, ...(v.row.prev ?? '').split(' ')]).filter(Boolean))].join(' ')
   const sets = versioned ? [...cols, 'rev', 'prev'] : cols
-  db.prepare(`UPDATE "${table}" SET ${sets.map((c) => `"${c}" = ?`).join(', ')} WHERE "${pk}" = ?`).run(...cols.map((c) => chosen.row[c]), ...(versioned ? [newId(), prev] : []), key)
+  db.prepare(`UPDATE "${table}" SET ${sets.map((c) => `"${c}" = ?`).join(', ')} WHERE ${pkIs(db, table)}`).run(...cols.map((c) => chosen.row[c]), ...(versioned ? [newId(), prev] : []), key, key)
   db.prepare('DELETE FROM conflicts WHERE tbl = ? AND key = ?').run(table, key)
   return { resolved: { table, key, rev } }
 }
