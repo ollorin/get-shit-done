@@ -2,9 +2,9 @@
 phase: 69-git-phase-claims
 pass: 2
 passes: 2
-reviewed_tree: 0bbe35d6
+reviewed_tree: e58d65ce
 diff_base: 4b9db25a
-open_critical_high: 1
+open_critical_high: 0
 ---
 
 # Phase 69 final review, pass 1 (storage risk)
@@ -102,3 +102,21 @@ LOW-11 | get-shit-done/bin/phase-claims.js:125-130 (documented limit in 69-FIX-S
 ## Form notes (not gaps)
 
 - `pushNewBranch` with two or more remotes and none named `origin` reports `unreachable` (the push to `origin` fails); the outcome is correct (local, one notice), only the reason word is imprecise.
+
+# Phase 69 re-check of pass-2 findings (fixed tree e58d65ce)
+
+Verdict: HIGH-9, LOW-10 and LOW-11 are closed. No CRITICAL or HIGH is open.
+
+Evidence: `captures/69-reverify-probe.js` and `captures/69-reverify-probe.txt` (HEAD e58d65ce, temp repos and temp bare remotes only, rc=0, P1-P6 as expected). This is the pass-2 probe with `git.base_branch: trunk` in the fixture: after LOW-10 a clone on the remote's default branch is on its base branch (`resolveBaseBranch` falls back to `origin/HEAD`) and correctly does not push, so the unmodified pass-2 probe now reports P3/P4 `local/base_branch` by design. P5 and P6 are new: base branch resolved from `origin/HEAD` with no config, and solo with no remote. `node --test tests/store/claims.test.js`: 24 pass, 0 fail. `captures/gates.txt`: npm test 3530 pass, 0 fail, rc=0 (committed with e58d65ce).
+
+| id | verdict | evidence |
+|---|---|---|
+| HIGH-9 | closed | `upstreamOwner` (phase-claims.js:112-117) filters every line of the key and takes `newestVersion` (state-store.js:388-392), a thin wrapper over the import's `resolveKey` (state-store.js:374-384); no copy of the rule. Test "superseded claim line first"; probe P4: superseded line first, stale clone B gets `[1, lost, a@t]`, takes phase 2, remote `claim:1` stays `a@t`. Before the fix the same probe gave `[1, pushed, b@t]` (captures/69-pass2-probe.txt). |
+| LOW-10 | closed | `pushClaim` (phase-claims.js:95-102) returns `base_branch` when HEAD is the resolved base branch (`resolveBaseBranch` passed in by `claimPhases`, gsd-tools.js:12035; main/master when none), after the `no_remote` check, so the solo flow is unchanged (probe P6: `local/no_remote`, empty stderr). `settle` prints one notice. Test "HEAD on the base branch"; probe P5: `local/base_branch`, one stderr line, remote unmoved. Both push sites (first and post-pull) pass `baseBranch`. |
+| LOW-11 | closed | `keepClaim` (phase-claims.js:127-137) resolves a conflict to a `complete` version and never rewrites a `complete` row; `takeClaims` settles those keys `lost` with owner null. The completion test asserts `[1, lost, null]`, remote `claim:1` owner null, local `reason: complete`. |
+
+## Notes (not findings)
+
+- `newestVersion` inherits `resolveKey`'s `DUMP_CORRUPT` throw (two lines with one rev and different content). It runs outside `runStore`, so it reaches the CLI edge `main().catch` (gsd-tools.js:15787), which prints `DUMP_CORRUPT: ...` and exits 1. The next store import of the same pulled dump refuses with the same code, so the outcome matches the store's contract; it is not a new failure mode.
+- With LOW-10, a team that shares claims must run on a shared run branch, not on the base branch; the notice names this. This is the intended contract (T9).
+- Code-style checklist on the diff: result values yes; immutability yes (no `let`, `lost` built by spread); dispatch: the `settle` notice is a nested ternary of three arms, under the four-branch table rule; DRY yes (head rule reused); single-purpose yes.
