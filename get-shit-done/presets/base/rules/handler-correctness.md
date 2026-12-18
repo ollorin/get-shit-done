@@ -16,7 +16,7 @@ Applies to every request handler, background worker and webhook receiver. Gated:
 
 **One owner per primitive:** an allow-list, predicate, codec, cache-key builder, or pinned constant has one module; other layers import it, and a server and client twin shares a parity test. Validators, service types, and client unions derive from the database enum.
 
-**Cache never decides safety or value:** safety-gate and value reads bypass cache tiers; an invalidation deletes the key built by the reader's own key function (asserted in a test); no key-scanning command in request or warmer paths. A cache key covers every input the cached value reads, built from that input list, never a positional list a caller can shorten; a test varies each input and asserts the key changes.
+**Cache never decides safety or value:** safety-gate and value reads bypass cache tiers; an invalidation deletes the key built by the reader's own key function (asserted in a test); no key-scanning command in request or warmer paths. A cache key covers every input the cached value reads, built from that input list with each component encoded, never a positional list a caller can shorten; a test varies each input and asserts the key changes.
 
 **Monetary values:** amounts cross the application and database boundary as decimal strings at the storing column's precision, never JS numbers; currency is resolved, never a literal or default; rounding direction is chosen per ledger side; a bound is computed at the same precision as the value it caps; rounding never loosens a protective limit; reuse the existing quantisation check and test 9 decimal places and 16 significant digits.
 
