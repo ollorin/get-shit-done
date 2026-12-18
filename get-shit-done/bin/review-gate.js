@@ -142,7 +142,26 @@ const fullLog = (execGit, cwd) => {
   }
   return byCwd.get(cwd);
 };
-const readLog = (execGit, cwd, phaseNumber) => fullLog(execGit, cwd).filter((c) => (c.subject || '').includes(`${trimZeros(phaseNumber)}-`));
+// Inside withGitMemo(fn, memo) each (cwd, git args) runs once per memo: one read-only command sees one history. Outside it every call runs.
+let gitMemo = null;
+const withGitMemo = (fn, memo = new Map()) => {
+  const outer = gitMemo;
+  gitMemo = outer || memo;
+  try { return fn(); } finally { gitMemo = outer; }
+};
+const gitOnce = (execGit, cwd, args) => {
+  if (!gitMemo) return execGit(cwd, args);
+  const key = `${cwd}\0${args.join('\0')}`;
+  if (!gitMemo.has(key)) gitMemo.set(key, execGit(cwd, args));
+  return gitMemo.get(key);
+};
+const filterLog = (execGit, cwd, phaseNumber) => fullLog(execGit, cwd).filter((c) => (c.subject || '').includes(`${trimZeros(phaseNumber)}-`));
+const readLog = (execGit, cwd, phaseNumber) => {
+  if (!gitMemo) return filterLog(execGit, cwd, phaseNumber);
+  const key = `log\0${cwd}\0${trimZeros(phaseNumber)}`;
+  if (!gitMemo.has(key)) gitMemo.set(key, filterLog(execGit, cwd, phaseNumber));
+  return gitMemo.get(key);
+};
 function phaseCommits(execGit, cwd, phaseNumber, planNum) {
   const plan = planNum === undefined ? '[0-9a-z]' : `${reEsc(String(planNum).padStart(2, '0'))}(?![0-9a-z])`;
   const tag = new RegExp(`\\(0*${reEsc(trimZeros(phaseNumber))}-${plan}`);
@@ -198,7 +217,7 @@ const inScope = (file, paths) => paths.some((p) => file === p || file.startsWith
 const proven = (touched) => (touched || []).filter((f) => !f.startsWith('.planning/') && !f.startsWith('docs/'));
 
 function headDrift(execGit, cwd, head, scope) {
-  const r = execGit(cwd, ['diff', '--name-only', '--no-renames', `${head}..HEAD`]);
+  const r = gitOnce(execGit, cwd, ['diff', '--name-only', '--no-renames', `${head}..HEAD`]);
   if (r.exitCode !== 0) return { error: `head ${head} is not a commit of this repository` };
   return { files: (r.stdout || '').split('\n').map((f) => f.trim()).filter((f) => f && scope(f)) };
 }
@@ -209,7 +228,7 @@ function headDrift(execGit, cwd, head, scope) {
 const ANY_PHASE_TAG = /\(\d+[a-z]?(?:\.\d+)*-[0-9a-z]/;
 function declaredTouched(execGit, cwd, head, phaseNumber) {
   const mine = new RegExp(`\\(0*${reEsc(trimZeros(phaseNumber))}-[0-9a-z]`);
-  const out = execGit(cwd, ['log', '--cc', '--no-renames', '--name-only', '--format=%x01%s', `${head}..HEAD`]).stdout || '';
+  const out = gitOnce(execGit, cwd, ['log', '--cc', '--no-renames', '--name-only', '--format=%x01%s', `${head}..HEAD`]).stdout || '';
   const files = new Set();
   for (const chunk of out.split('\x01').filter(Boolean)) {
     const [subject, ...rest] = chunk.split('\n');
@@ -332,4 +351,4 @@ function verificationReviewErrors(verification, spike, closedEarlier = false, le
   return errors;
 }
 
-module.exports = { REVIEW_ROLES, gatesAfterFixError, stampHead, reviewErrors, verificationReviewErrors, staleRecordErrors, lastSourceCommitTs, phaseCommits, untaggedPhaseCommits };
+module.exports = { REVIEW_ROLES, withGitMemo, gatesAfterFixError, stampHead, reviewErrors, verificationReviewErrors, staleRecordErrors, lastSourceCommitTs, phaseCommits, untaggedPhaseCommits };
