@@ -12014,21 +12014,31 @@ function readClaimsOrFail(cwd) {
   return r.out;
 }
 
-// Writes the claims in one store transaction, then commits the state files (never git inside the transaction).
+// Store writes run in one transaction each; git never runs inside one (phase-claims.js takeClaims owns the order).
+function storeTx(cwd, fn) {
+  const r = runStore(cwd, (db, store) => ({ out: store.tx(db, () => fn(db)) }));
+  if (r.exitCode) error(`roadmap next: claim write failed: ${r.out.error}`);
+  return r.out;
+}
+
 function claimPhases(cwd, config, me, keys) {
   if (me === null) {
     process.stderr.write('roadmap next: no git user.email, phases not claimed\n');
     return { status: 'skipped', reason: 'no_git_user_email' };
   }
-  const at = new Date().toISOString();
-  const written = runStore(cwd, (db, store) => { store.tx(db, () => keys.forEach((k) => phaseClaims.writeClaim(db, k, me, at))); return { out: {} }; });
-  if (written.exitCode) error(`roadmap next: claim write failed: ${written.out.error}`);
-  const committed = !config.commit_docs || isGitIgnored(cwd, '.planning/state')
-    ? { ok: false, reason: 'commit_skipped' }
-    : phaseClaims.commitState(cwd, `chore(gsd): claim phase ${keys.join(', ')}`);
-  const reason = committed.ok ? 'committed' : committed.reason;
-  return { phases: keys.map((k) => ({ phase: k, owner: me, status: 'local', reason })) };
+  return phaseClaims.takeClaims(cwd, keys, me, {
+    at: new Date().toISOString(),
+    tx: (fn) => storeTx(cwd, fn),
+    commit: (message) => (!config.commit_docs || isGitIgnored(cwd, '.planning/state')
+      ? { ok: false, reason: 'commit_skipped' }
+      : phaseClaims.commitState(cwd, message)),
+  });
 }
+
+// One attempt (no git user) is reported as is; more report every phase of every attempt and the first notice.
+const claimOutput = (attempts) => (attempts.length === 1 && attempts[0].status === 'skipped'
+  ? attempts[0]
+  : { phases: attempts.flatMap((a) => a.phases), notice: attempts.map((a) => a.notice).find(Boolean) ?? null });
 
 function cmdRoadmapNext(cwd, args, raw) {
   const start = args.includes('--start');
@@ -12037,8 +12047,7 @@ function cmdRoadmapNext(cwd, args, raw) {
   const config = loadConfig(cwd);
   const gateView = ownerGateView(cwd, events);
   const me = phaseClaims.gitUserEmail(cwd);
-  const claims = readClaimsOrFail(cwd);
-  const result = dispatch.next({
+  const decide = (claims) => dispatch.next({
     phases,
     events,
     truth,
@@ -12060,9 +12069,27 @@ function cmdRoadmapNext(cwd, args, raw) {
   });
   // A repeated look at a running phase is not a new start: a resumed phase_start right after another is not logged again.
   const repeat = (e) => e.type === 'phase_start' && e.resumed && (events.filter((x) => dispatch.evPhase(x) === e.phase).at(-1) || {}).type === 'phase_start';
-  const toClaim = start ? [...new Set(result.log.filter((x) => x.type === 'phase_start' && !repeat(x)).map((x) => dispatch.phaseKey(x.phase)))].filter((k) => claims.get(k) !== me) : [];
-  const claim = toClaim.length > 0 ? claimPhases(cwd, config, me, toClaim) : null;
-  if (start) for (const e of result.log.filter((x) => !repeat(x))) appendEvent(cwd, e);
+  // A start another owner takes first drops out (it is `lost`); the next free phase is claimed in the next attempt. Each phase is tried once.
+  const tried = new Set();
+  const attempts = [];
+  let claims = readClaimsOrFail(cwd);
+  let result = decide(claims);
+  const newStarts = () => (start
+    ? [...new Set(result.log.filter((x) => x.type === 'phase_start' && !repeat(x)).map((x) => dispatch.phaseKey(x.phase)))]
+      .filter((k) => claims.get(k) !== me && !tried.has(k))
+    : []);
+  for (let keys = newStarts(); keys.length > 0; keys = newStarts()) {
+    keys.forEach((k) => tried.add(k));
+    const attempt = claimPhases(cwd, config, me, keys);
+    attempts.push(attempt);
+    if (!(attempt.phases ?? []).some((p) => p.status === 'lost')) break;
+    claims = readClaimsOrFail(cwd);
+    result = decide(claims);
+  }
+  const lostKeys = new Set(attempts.flatMap((a) => (a.phases ?? []).filter((p) => p.status === 'lost').map((p) => p.phase)));
+  const claim = attempts.length > 0 ? claimOutput(attempts) : null;
+  if (claim?.notice) process.stderr.write(`${claim.notice}\n`);
+  if (start) for (const e of result.log.filter((x) => !repeat(x) && !(x.type === 'phase_start' && lostKeys.has(dispatch.phaseKey(x.phase))))) appendEvent(cwd, e);
   const answer = result.action === 'done' ? { ...result, form_debt: milestoneFormDebt(cwd) } : result;
   output(claim ? { ...answer, claim } : answer, raw);
 }

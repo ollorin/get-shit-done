@@ -2,12 +2,14 @@
 // Local phase claims through the real CLI: a temp git repo per test, no remote.
 const fs = require('fs');
 const path = require('path');
-const { execFileSync, spawnSync } = require('child_process');
+const os = require('os');
+const { execFileSync, spawn, spawnSync } = require('child_process');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow } = require('../helpers/roadmap-fixture.js');
 const store = require('../../get-shit-done/bin/state-store.js');
-const { writeClaim, readClaims } = require('../../get-shit-done/bin/phase-claims.js');
+const phaseClaims = require('../../get-shit-done/bin/phase-claims.js');
+const { writeClaim, readClaims } = phaseClaims;
 const { getHistory } = require('../../get-shit-done/bin/execution-log.js');
 const TOOLS = path.resolve(__dirname, '../../get-shit-done/bin/gsd-tools.js');
 
@@ -157,4 +159,148 @@ test('roadmap release refuses an unknown phase and a missing git email, writing 
   assert.notEqual(noEmail.rc, 0);
   assert.match(noEmail.err, /user\.email/);
   assert.equal(fs.readFileSync(path.join(dir, '.planning', 'state', 'kv.jsonl'), 'utf-8'), dump);
+});
+
+// ---- remote race (A-12): every remote is a temp bare repo; no test pushes anywhere else ----
+
+const INDEP = [{ n: '1', name: 'one' }, { n: '2', name: 'two' }, { n: '3', name: 'three' }];
+const ONE_AT_A_TIME = { parallel: { max_phases: 1 } };
+
+// A project whose state is committed and pushed (-u) to a fresh bare remote.
+function sharedProject(extra = () => {}) {
+  const base = makeProject(INDEP, ONE_AT_A_TIME);
+  extra(base);
+  gsd(base, ['roadmap', 'next']);
+  git(base, 'add', '-A');
+  git(base, 'commit', '-q', '-m', 'state');
+  const remote = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-claim-remote-')), 'r.git');
+  execFileSync('git', ['init', '-q', '--bare', remote]);
+  git(base, 'remote', 'add', 'origin', remote);
+  git(base, 'push', '-q', '-u', 'origin', 'HEAD');
+  return { base, remote };
+}
+
+function cloneOf(remote, email) {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-claim-clone-')), 'c');
+  execFileSync('git', ['clone', '-q', remote, dir]);
+  git(dir, 'config', 'user.email', email);
+  git(dir, 'config', 'user.name', 'GSD Test');
+  return dir;
+}
+
+const remoteOwners = (remote) => Object.fromEntries(
+  git(remote, 'show', 'HEAD:.planning/state/kv.jsonl').split('\n').map((l) => JSON.parse(l))
+    .filter((r) => r.key.startsWith('claim:')).map((r) => [r.key, JSON.parse(r.value).owner]),
+);
+
+// Async CLI run, so two runs can race on the remote.
+const runAsync = (dir, args) => new Promise((resolve) => {
+  const p = spawn(process.execPath, [TOOLS, ...args, '--raw'], { cwd: dir, env: { ...process.env, GSD_LEGACY: '1' } });
+  let out = '';
+  let err = '';
+  p.stdout.on('data', (d) => { out += d; });
+  p.stderr.on('data', (d) => { err += d; });
+  p.on('close', (status) => resolve({ status, err, json: JSON.parse(out) }));
+});
+
+test('two clones race for phase 1: the first push wins, the loser takes phase 2', () => {
+  const { remote } = sharedProject();
+  const A = cloneOf(remote, 'a@t');
+  const B = cloneOf(remote, 'b@t');
+  const a = gsd(A, ['roadmap', 'next', '--start']);
+  assert.deepEqual(a.json.claim.phases.map((p) => [p.phase, p.status]), [['1', 'pushed']]);
+  const b = gsd(B, ['roadmap', 'next', '--start']);
+  assert.deepEqual(b.json.claim.phases.map((p) => [p.phase, p.status, p.owner]), [['1', 'lost', 'a@t'], ['2', 'pushed', 'b@t']]);
+  assert.equal(b.json.phase, '2');
+  assert.deepEqual([starts(B, '1'), starts(B, '2')], [0, 1]);
+  assert.deepEqual(remoteOwners(remote), { 'claim:1': 'a@t', 'claim:2': 'b@t' });
+  git(A, 'commit', '-q', '-am', 'events');
+  git(A, 'pull', '-q', '--no-rebase', '--no-edit');
+  assert.equal(withDb(A, (db) => store.listConflicts(db).length), 0);
+});
+
+test('two runs start at once: exactly one owns phase 1 and the other takes phase 2', async () => {
+  const { remote } = sharedProject();
+  const A = cloneOf(remote, 'a@t');
+  const B = cloneOf(remote, 'b@t');
+  const [x, y] = await Promise.all([runAsync(A, ['roadmap', 'next', '--start']), runAsync(B, ['roadmap', 'next', '--start'])]);
+  const first = (r) => r.json.claim.phases.find((p) => p.phase === '1').status;
+  const [winner, loser] = first(x) === 'pushed' ? [x, y] : [y, x];
+  assert.deepEqual([first(x), first(y)].sort(), ['lost', 'pushed']);
+  assert.deepEqual(loser.json.claim.phases.filter((p) => p.phase === '2').map((p) => p.status), ['pushed']);
+  assert.equal(Object.keys(remoteOwners(remote)).length, 2);
+  assert.equal(winner.json.claim.phases.length, 1);
+});
+
+test('a stale claim is released by another clone and the next start claims it', () => {
+  const { remote } = sharedProject();
+  const A = cloneOf(remote, 'a@t');
+  assert.equal(gsd(A, ['roadmap', 'next', '--start']).json.claim.phases[0].status, 'pushed');
+  const B = cloneOf(remote, 'b@t');
+  assert.equal(gsd(B, ['roadmap', 'release', '1']).json.released, true);
+  git(B, 'push', '-q', 'origin', 'HEAD');
+  git(A, 'commit', '-q', '-am', 'events');
+  git(A, 'pull', '-q', '--no-rebase', '--no-edit');
+  assert.deepEqual([kvValue(A, 'claim:1').owner, kvValue(A, 'claim:1').by], [null, 'b@t']);
+  const again = gsd(B, ['roadmap', 'next', '--start']);
+  assert.deepEqual(again.json.claim.phases.map((p) => [p.phase, p.status]), [['1', 'pushed']]);
+});
+
+test('no remote: the claim is local, one stderr line, the phase still starts', () => {
+  const dir = makeProject(PHASES);
+  const r = spawnSync(process.execPath, [TOOLS, 'roadmap', 'next', '--start', '--raw'], { cwd: dir, encoding: 'utf-8', env: { ...process.env, GSD_LEGACY: '1' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).claim.phases[0], { phase: '1', owner: 'gsd-test@example.com', status: 'local', reason: 'committed', push: 'no_remote' });
+  assert.equal(r.stderr.trim().split('\n').length, 1);
+  assert.equal(starts(dir, '1'), 1);
+});
+
+test('unreachable remote: one push, the claim stays local, the phase starts, no retry loop', () => {
+  const { base: dir } = sharedProject();
+  git(dir, 'remote', 'set-url', 'origin', '/nonexistent/r.git');
+  const trace = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-claim-trace-')), 'trace.txt');
+  const r = spawnSync(process.execPath, [TOOLS, 'roadmap', 'next', '--start', '--raw'], { cwd: dir, encoding: 'utf-8', env: { ...process.env, GSD_LEGACY: '1', GIT_TRACE: trace } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).claim.phases[0].push, 'unreachable');
+  assert.equal(r.stderr.trim().split('\n').length, 1);
+  const pushes = fs.readFileSync(trace, 'utf-8').split('\n').filter((l) => /built-in: git push/.test(l)).length;
+  assert.equal(pushes, 1);
+  assert.equal(starts(dir, '1'), 1);
+});
+
+test('a hanging remote times out under the deadline: local/timeout, the phase still starts', () => {
+  const { base } = sharedProject();
+  git(base, 'remote', 'set-url', 'origin', 'ssh://claims.invalid/r.git');
+  const env = process.env.GIT_SSH_COMMAND;
+  process.env.GIT_SSH_COMMAND = 'sh -c "sleep 5" --';
+  const dir = base;
+  const t0 = Date.now();
+  try {
+    const result = phaseClaims.takeClaims(dir, ['1'], 'gsd-test@example.com', {
+      tx: (fn) => withDb(dir, fn),
+      commit: (msg) => phaseClaims.commitState(dir, msg),
+      at: '2026-12-18T00:00:00.000Z',
+      deadlineMs: 500,
+    });
+    assert.deepEqual(result.phases[0], { phase: '1', owner: 'gsd-test@example.com', status: 'local', reason: 'committed', push: 'timeout' });
+    assert.ok(Date.now() - t0 < 3000);
+  } finally {
+    if (env === undefined) delete process.env.GIT_SSH_COMMAND; else process.env.GIT_SSH_COMMAND = env;
+  }
+});
+
+test('a pull that conflicts outside the state files is aborted: the claim stays local, no merge is left behind', () => {
+  const { remote } = sharedProject((d) => fs.writeFileSync(path.join(d, 'notes.txt'), 'base\n'));
+  const A = cloneOf(remote, 'a@t');
+  const B = cloneOf(remote, 'b@t');
+  fs.writeFileSync(path.join(B, 'notes.txt'), 'from b\n');
+  git(B, 'commit', '-q', '-am', 'b notes');
+  git(B, 'push', '-q', 'origin', 'HEAD');
+  fs.writeFileSync(path.join(A, 'notes.txt'), 'from a\n');
+  git(A, 'commit', '-q', '-am', 'a notes');
+  const r = spawnSync(process.execPath, [TOOLS, 'roadmap', 'next', '--start', '--raw'], { cwd: A, encoding: 'utf-8', env: { ...process.env, GSD_LEGACY: '1' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).claim.phases[0].push, 'pull_failed');
+  assert.notEqual(spawnSync('git', ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { cwd: A }).status, 0);
+  assert.equal(starts(A, '1'), 1);
 });
