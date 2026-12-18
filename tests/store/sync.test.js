@@ -88,7 +88,7 @@ test('rev chain: every change adds the replaced rev to prev; an explicit rev is 
   })
   assert.equal(revs.r0.prev, '')
   assert.deepEqual(revs.r1.prev.split(' '), [revs.r0.rev])
-  assert.deepEqual(revs.r2.prev.split(' ').sort(), [revs.r0.rev, revs.r1.rev].sort())
+  assert.equal(revs.r2.prev, `${revs.r0.rev} ${revs.r1.rev}`)
   assert.equal(revs.b, 'fixed')
 })
 
@@ -217,6 +217,8 @@ test('a corrupt line refuses on open naming file:line; the clean file opens agai
   const dir = makeRepo('corrupt')
   putKv(dir, 'keep', '1')
   refuses(dir, 'kv.jsonl', `${fs.readFileSync(kvFile(dir), 'utf-8')}{not json\n`, 'DUMP_CORRUPT')
+  const self = 'a'.repeat(24)
+  refuses(dir, 'kv.jsonl', `${fs.readFileSync(kvFile(dir), 'utf-8')}${JSON.stringify({ key: 'self', value: '1', rev: self, prev: self })}\n`, 'DUMP_TORN')
   assert.equal(gsd(dir, 'dispatch', 'begin', '--phase', '7', '--role', 'research', '--id', 'ok').status, 0)
   fs.appendFileSync(kvFile(dir), '{not json\n')
   const bad = gsd(dir, 'dispatch', 'begin', '--phase', '7', '--role', 'research', '--id', 'bad')
@@ -330,7 +332,7 @@ test('an unchanged dump of 10,000 rows is detected by its hash: fastest of 9 ope
     return (user + system) / 1e3
   }).sort((x, y) => x - y)
   // The bound is the cost of the hash check, measured as process CPU time after one warm-up open: descheduling on a loaded runner adds wall time but no CPU time.
-  assert.ok(times[0] < 200, `fastest of 9 (cpu): ${times[0]} ms`)
+  assert.ok(times[0] < 50, `fastest of 9 (cpu): ${times[0]} ms`)
   fs.appendFileSync(kvFile(dir), `${JSON.stringify({ key: 'late', value: '1', rev: 'x', prev: '' })}\n`)
   assert.equal(kvOf(dir).late, '1')
 })

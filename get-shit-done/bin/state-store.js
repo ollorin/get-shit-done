@@ -384,6 +384,7 @@ function resolveKey(cands) {
   const superseded = new Set(cands.flatMap((c) => c.prev.split(' ').filter(Boolean)))
   const byCanon = new Map(cands.filter((c) => !superseded.has(c.rev)).sort((a, b) => order(a.rev, b.rev) || order(a.canon, b.canon)).map((c) => [c.canon, c]))
   const heads = [...byCanon.values()].sort((a, b) => order(a.rev, b.rev) || order(a.canon, b.canon))
+  if (heads.length === 0) throw fail('DUMP_TORN', cands[0].loc)
   return { win: heads[heads.length - 1], losers: heads.slice(0, -1) }
 }
 
