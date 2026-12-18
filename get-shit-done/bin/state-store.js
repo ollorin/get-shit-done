@@ -91,6 +91,22 @@ CREATE TABLE kv (
       lease_id TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+  `,
+  `
+    CREATE TEMP TABLE milestone_keep AS
+      SELECT m.version AS version, MIN(m.id) AS keep_id,
+        (SELECT l.name FROM milestones l WHERE l.version = m.version ORDER BY l.id DESC LIMIT 1) AS name,
+        (SELECT l.status FROM milestones l WHERE l.version = m.version ORDER BY l.id DESC LIMIT 1) AS status
+      FROM milestones m GROUP BY m.version HAVING COUNT(*) > 1;
+    UPDATE phases SET milestone_id = (SELECT k.keep_id FROM milestone_keep k JOIN milestones m ON m.version = k.version WHERE m.id = phases.milestone_id)
+      WHERE milestone_id IN (SELECT m.id FROM milestones m JOIN milestone_keep k ON k.version = m.version WHERE m.id <> k.keep_id);
+    DELETE FROM milestones WHERE id IN (SELECT m.id FROM milestones m JOIN milestone_keep k ON k.version = m.version WHERE m.id <> k.keep_id);
+    UPDATE milestones SET
+      name = (SELECT k.name FROM milestone_keep k WHERE k.keep_id = milestones.id),
+      status = (SELECT k.status FROM milestone_keep k WHERE k.keep_id = milestones.id)
+      WHERE id IN (SELECT keep_id FROM milestone_keep);
+    DROP TABLE milestone_keep;
+    CREATE UNIQUE INDEX milestones_version ON milestones(version);
   `
 ]
 

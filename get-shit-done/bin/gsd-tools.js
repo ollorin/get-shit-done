@@ -3077,13 +3077,13 @@ function migrateState(cwd) {
         putKv.run('view:ROADMAP.md', roadmapText);
         db.prepare(`UPDATE milestones SET status = 'draft' WHERE status = 'active'`).run();
         const putMilestone = db.prepare(`INSERT INTO milestones (name, version, status) VALUES (?, ?, ?)
-          ON CONFLICT(name) DO UPDATE SET version = excluded.version, status = excluded.status, updated_at = datetime('now')`);
+          ON CONFLICT(version) DO UPDATE SET name = excluded.name, status = excluded.status, updated_at = datetime('now')`);
         activeLast.forEach((m) => putMilestone.run(m.name, m.version, m.status));
-        const milestoneIdOf = db.prepare(`SELECT id FROM milestones WHERE name = ?`);
+        const milestoneIdOf = db.prepare(`SELECT id FROM milestones WHERE version = ?`);
         const putPhase = db.prepare(`INSERT INTO phases (id, milestone_id, name, goal, status, depends_on) VALUES (?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET milestone_id = excluded.milestone_id, name = excluded.name, goal = excluded.goal,
           status = excluded.status, depends_on = excluded.depends_on, updated_at = datetime('now')`);
-        phases.forEach((p) => putPhase.run(p.id, milestoneIdOf.get(p.milestone.name).id, p.name, p.goal, p.status, JSON.stringify(p.depends)));
+        phases.forEach((p) => putPhase.run(p.id, milestoneIdOf.get(p.milestone.version).id, p.name, p.goal, p.status, JSON.stringify(p.depends)));
         upsertPlans(db, plans);
       }
       const putIfAbsent = db.prepare(`INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`);

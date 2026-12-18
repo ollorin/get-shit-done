@@ -123,7 +123,7 @@ test('an unparseable DECISIONS.jsonl line refuses with the file named and writes
   assert.equal(refused.status, 1)
   assert.match(refused.json.error, /^\.planning\/DECISIONS\.jsonl: /)
   const db = store.openStore(dir)
-  assert.equal(db.pragma('user_version', { simple: true }), 3)
+  assert.equal(db.pragma('user_version', { simple: true }), 4)
   for (const t of ['milestones', 'phases', 'plans', 'decisions', 'kv', 'state_items']) {
     assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n, 0, `${t} must stay empty`)
   }
@@ -398,4 +398,43 @@ test('a write on a deleted store refuses and leaves the committed dump rows; mig
   const restored = migrate(dir)
   assert.equal(restored.json.restored, true)
   assert.deepEqual(dumpFiles(dir), before)
+})
+
+test('re-importing a ROADMAP whose milestone heading changed updates the milestone in place', () => {
+  const dir = writeFixture(makeRepo('rename'))
+  assert.equal(migrate(dir).status, 0)
+  const rows = () => {
+    const db = store.openStore(dir)
+    try {
+      return {
+        milestones: db.prepare('SELECT id, name, version, status FROM milestones ORDER BY id').all(),
+        phases: db.prepare('SELECT id, milestone_id FROM phases ORDER BY id').all(),
+      }
+    } finally { db.close() }
+  }
+  const before = rows()
+  const roadmap = path.join(dir, '.planning', 'ROADMAP.md')
+  fs.writeFileSync(roadmap, ROADMAP_MD.replace('## v1.0 Fixture', '## ✅ v1.0 Fixture renamed (SHIPPED)').replace('## v1.1 Second', '## 🚧 v1.1 Second (In Progress)'))
+  assert.equal(migrate(dir).status, 0)
+  const after = rows()
+  assert.equal(after.milestones.length, before.milestones.length)
+  assert.deepEqual(after.milestones.map((m) => m.id), before.milestones.map((m) => m.id))
+  const byVersion = (v) => after.milestones.find((m) => m.version === v)
+  assert.match(byVersion('v1.0').name, /renamed \(SHIPPED\)/)
+  assert.match(byVersion('v1.1').name, /In Progress/)
+  assert.deepEqual(after.phases, before.phases)
+})
+
+test('the milestone-version migration merges existing duplicate-version rows into the lowest id', () => {
+  const dir = makeRepo('dupes')
+  const db = store.openStore(dir)
+  db.pragma('user_version = 3')
+  db.exec('DROP INDEX milestones_version')
+  db.prepare("INSERT INTO milestones (id, name, version, status) VALUES (1, 'old', 'v1', 'draft'), (2, 'new', 'v1', 'completed')").run()
+  db.prepare("INSERT INTO phases (id, milestone_id, name, goal, status) VALUES ('01', 2, 'p', 'g', 'pending')").run()
+  db.close()
+  const again = store.openStore(dir)
+  assert.deepEqual(again.prepare('SELECT id, name, status FROM milestones').all(), [{ id: 1, name: 'new', status: 'completed' }])
+  assert.equal(again.prepare("SELECT milestone_id FROM phases WHERE id = '01'").get().milestone_id, 1)
+  again.close()
 })
