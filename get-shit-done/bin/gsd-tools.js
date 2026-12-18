@@ -11783,8 +11783,9 @@ function closedPhaseKeys(cwd, write = false) {
 // Cache per-process: phaseTruth shells out to git, and one command asks the same question repeatedly.
 function makeTruthFn(cwd) {
   const cache = new Map();
+  const gitMemo = new Map();
   return (k) => {
-    if (!cache.has(k)) cache.set(k, phaseTruth(cwd, k).complete);
+    if (!cache.has(k)) cache.set(k, reviewGate.withGitMemo(() => phaseTruth(cwd, k).complete, gitMemo));
     return cache.get(k);
   };
 }
