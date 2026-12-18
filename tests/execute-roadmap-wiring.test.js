@@ -233,6 +233,11 @@ describe('F65-04 parallel phase coordinators', () => {
   test('the roadmap next command block passes --exclude', () => {
     assert.match(ROADMAP, /NEXT=\$\(node [^\n]*roadmap next [^\n]*--exclude /);
   });
+  test('the claim contract names roadmap release and claimed, and part C reports state conflicts', () => {
+    assert.ok(ROADMAP.includes('roadmap release'));
+    assert.ok(ROADMAP.includes('`claimed`'));
+    assert.ok(ROADMAP.slice(ROADMAP.indexOf('**C. On `done`**')).includes('state conflicts'));
+  });
   test('every roadmap next command in execute-roadmap.md uses --start', () => {
     const cmds = ROADMAP.split('\n').filter((l) => /gsd-tools\.js roadmap next\b/.test(l));
     assert.ok(cmds.length >= 1);
