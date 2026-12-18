@@ -12086,10 +12086,10 @@ function cmdRoadmapNext(cwd, args, raw) {
     claims = readClaimsOrFail(cwd);
     result = decide(claims);
   }
-  const lostKeys = new Set(attempts.flatMap((a) => (a.phases ?? []).filter((p) => p.status === 'lost').map((p) => p.phase)));
   const claim = attempts.length > 0 ? claimOutput(attempts) : null;
   if (claim?.notice) process.stderr.write(`${claim.notice}\n`);
-  if (start) for (const e of result.log.filter((x) => !repeat(x) && !(x.type === 'phase_start' && lostKeys.has(dispatch.phaseKey(x.phase))))) appendEvent(cwd, e);
+  // The final decision is taken after the last lost claim was yielded, so it never starts a lost phase.
+  if (start) for (const e of result.log.filter((x) => !repeat(x))) appendEvent(cwd, e);
   const answer = result.action === 'done' ? { ...result, form_debt: milestoneFormDebt(cwd) } : result;
   output(claim ? { ...answer, claim } : answer, raw);
 }
