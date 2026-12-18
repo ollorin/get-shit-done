@@ -51,6 +51,8 @@ Applies to every migration, schema change and data-writing path. Gated: deployed
 
 ## Migration Principles
 
+**No TRUNCATE for application roles:** TRUNCATE skips row-level append-only triggers, so no migration grants it (directly, via `ALL` on tables, or in default privileges) to any role the application or public clients use; the project's migration gate refuses it.
+
 **TTL for all append-only dedup and audit tables** (idempotency keys, processed event IDs): add a scheduled cleanup job.
 
 **Scheduled-job calls MUST be guarded.** A bare schedule call breaks a clean reset. Three requirements: (1) an extension-existence guard; (2) a job-existence guard around the unschedule call, because unscheduling a missing job raises, and the extension is created on the reset path, so the extension guard alone is not enough; (3) a named inner dollar-quote tag — an inner `$$` closes the outer body early.
