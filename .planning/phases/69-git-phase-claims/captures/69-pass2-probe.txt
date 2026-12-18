@@ -1,0 +1,6 @@
+$ node .planning/phases/69-git-phase-claims/captures/69-pass2-probe.js <repo root> (HEAD 0bbe35d6)
+P1 AS_EXPECTED claim={"phase":"1","owner":"a@t","status":"pushed","reason":"committed","push":"pushed"} upstream=team/v1.0-run remote_claim=a@t
+P2 AS_EXPECTED claim={"phase":"1","owner":"a@t","status":"local","reason":"commit_failed","push":"commit_failed"} stderr_lines=1 remote_moved=false
+P3 AS_EXPECTED b.claim=[["1","lost","a@t"],["3","pushed","b@t"]] b.phase=3
+P4 UNEXPECTED b.claim=[["1","pushed","b@t"]] b.phase=1 remote_claim1_lines=["b@t"]
+rc=1

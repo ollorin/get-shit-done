@@ -1,0 +1,18 @@
+{
+  "id": "verify-66-store-backup-in-git-the-dump-in-git-works-with-the-documente-1797547957557-0",
+  "source": "verifier",
+  "created_at": "2026-12-17T22:52:37.557Z",
+  "title": "The dump in git works with the documented parallel-lane flow (dump files merge; conflicts resolved by state render)",
+  "context": {
+    "phase": "66-store-backup-in-git",
+    "root_cause": null,
+    "gap_description": "F-66-4 HIGH: every store write dirties .planning/state in the run-branch checkout, so execute-roadmap lane merge (git merge --no-ff wt/{N}) aborts with local changes would be overwritten, and git-status-clean fails at milestone end",
+    "debug_file": null,
+    "verification_file": ".planning/phases/66-store-backup-in-git/66-VERIFICATION.md"
+  },
+  "expected": {
+    "type": "file_exists",
+    "file": "get-shit-done/workflows/execute-roadmap.md"
+  },
+  "status": "pending"
+}

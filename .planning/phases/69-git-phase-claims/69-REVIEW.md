@@ -1,9 +1,10 @@
 ---
 phase: 69-git-phase-claims
-pass: 1
-reviewed_tree: f45aaf60
+pass: 2
+passes: 2
+reviewed_tree: 0bbe35d6
 diff_base: 4b9db25a
-open_critical_high: 2
+open_critical_high: 1
 ---
 
 # Phase 69 final review, pass 1 (storage risk)
@@ -53,3 +54,51 @@ LOW-8 | tests/store/claims.test.js | Untested branches: a `fail` record ending t
 - `captures/gates.txt` is absent, so the phase gate capture was not run for this tree. VERIFICATION.md is not written (the dispatch allows the review alone).
 - The mutant captures were hand-driven, not produced by `scripts/mutate/mutate.mjs` run.json records. M6 survived; it was ruled an equivalent mutant and its filter was removed in fa74f9c9.
 - 69-01-SUMMARY has no `plan complete` row (69-02-SUMMARY notes this).
+
+# Phase 69 final review, pass 2 (fixed tree 0bbe35d6, independent)
+
+Verdict: the pass-1 fixes hold, but one new HIGH remains: the loser reads the upstream owner from the FIRST dump line for the key, not from its head, so an upstream dump holding two versions of one claim row (a union merge pushed without a GSD write, a state Phase 67 supports) lets a second person start a held phase. Probe P4 reproduces it.
+
+Evidence: `captures/69-pass2-probe.js` and `captures/69-pass2-probe.txt` (HEAD 0bbe35d6, temp repos and temp bare remotes only; rc=1 = one unexpected result, P4). `node --test tests/store/claims.test.js`: 22 pass, 0 fail. `captures/gates.txt`: npm test 3528 pass, 0 fail, rc=0, written 18:40 after the last code commit 8921b30d (18:27).
+
+## Pass-1 findings, re-checked
+
+| id | verdict | evidence |
+|---|---|---|
+| HIGH-1 | closed | `pushNewBranch` phase-claims.js:83-92 pushes `-u --porcelain <remote> HEAD`; a refusal fetches and sets the upstream, then returns `rejected`. Test "run branch with no upstream" (claims.test.js); probe P1 (only remote named `team`, fresh branch): pushed, upstream `team/v1.0-run`, remote holds `a@t`. |
+| HIGH-2 | closed | phase-claims.js:153 returns `local` before any push when the commit failed or was skipped. Test "commit was skipped"; probe P2 (pre-commit hook exits 1): `local/commit_failed`, one stderr line, remote HEAD unchanged, phase still starts. |
+| MEDIUM-3 | closed | `keepClaim` phase-claims.js:125-130; `claimRound` gsd-tools.js re-reads `roadmapInputs` and claims when `attempt.pulled` (`again`). Tests "pull that brings a completion" and "competing version"; probe P3: the same pull that lost phase 1 brought C's claim on 2, and the re-decision takes 3 with no second refused round. |
+| MEDIUM-4 | closed | execute-roadmap.md `--start` paragraph: ends on `claimed` only "once no coordinator of this run is live"; pinned by the wiring test. |
+| LOW-5 | closed | `claimRound` is recursive, no `let`, no mutated set or array (gsd-tools.js `cmdRoadmapNext`). |
+| LOW-6 | closed | `--porcelain` and `REJECTED_LINE` on stdout (phase-claims.js:15, 79). |
+| LOW-7 | closed | `settle` prints no notice for `no_remote` (phase-claims.js:140); test "no remote" asserts empty stderr. |
+| LOW-8 | closed | tests "fail record ends the claim" and the `owner: 42` malformed row. |
+| DRY (checklist 6) | closed | `commitStateIfTracked` is the one commit guard (gsd-tools.js, used by `claimPhases` and `cmdRoadmapRelease`). |
+
+## Pass-2 findings
+
+HIGH-9 | get-shit-done/bin/phase-claims.js:110-115 | `upstreamOwner` takes the first line of `@{u}:kv.jsonl` whose key is `claim:<k>` (`.find`). The dump can hold several versions of one key: `merge=union` keeps both sides of a conflicting hunk, ours first, and Phase 67 supports a merge committed and pushed without GSD (ROADMAP 67 criterion 2). The import picks the head by `prev` and greatest rev (state-store.js:372-383 `resolveKey`); `upstreamOwner` does not. When the superseded line comes first, the loser reads `owner: null`, treats the phase as free, `keepClaim` resolves the import conflict to its own version (phase-claims.js:125-129) and it starts the phase the remote assigns to someone else. Probe P4: A holds claim:1 on the remote, the released (superseded) line precedes A's head line; stale clone B returns `[["1","pushed","b@t"]]`, `phase: 1`, and overwrites the remote claim to `b@t`. Both people build phase 1, which is the outcome the phase exists to prevent (threat model T1 control). | Fix: in `upstreamOwner`, collect every line of the key, drop those whose `rev` appears in another line's `prev`, and take the greatest `rev` of the rest (the `resolveKey` rule; export a small head helper from state-store.js rather than copying it). Add a claims test that pushes an upstream dump with the superseded line first and asserts the stale clone gets `lost` and starts another phase.
+
+LOW-10 | get-shit-done/bin/phase-claims.js:95-100 | The claim push has no base-branch check. On a run that took the branch guard's "override" (execute-roadmap.md branch_guard), `git push` (or `push -u origin HEAD`) publishes the caller's base-branch commits to the shared base branch. T9 accepts publishing "the run branch, the caller's own", which does not hold on the base branch. | Fix: when HEAD is the base branch (`resolveBaseBranch`, else main/master), skip the push and settle `local` with push `base_branch` (one notice). One test row.
+
+LOW-11 | get-shit-done/bin/phase-claims.js:125-130 (documented limit in 69-FIX-SUMMARY) | After a pull that brings another person's completion of phase k, `keepClaim` rewrites `claim:k` as ours (owner = us) over the ended row and the settle commit pushes it. It is invisible while the phase is done (`claimedList` skips done phases, roadmap-dispatch.js:132), but the remote now says we hold a phase we never started; if that phase is reopened, it is reported as ours and blocks its finisher until a release. | Fix: in `keepClaim`, do not rewrite a row whose current value is an ended claim with `reason: 'complete'`; settle that phase as `lost` with owner null (not started). Extend the "pull that brings a completion" test to assert the remote `claim:1` owner is null.
+
+## Judgements requested by the dispatch
+
+- No-upstream push, skipped-commit no-push, post-pull recompute: all three re-probed independently and hold (P1, P2, P3 above).
+- Server-side authz: none applies (T10). `roadmap release` refuses without `git config user.email` and records `by` (gsd-tools.js `cmdRoadmapRelease`).
+- Threat model: T1 is the control HIGH-9 breaks; add T15 "upstream dump holds several versions of a claim row" with the head-selection fix as its control.
+
+## Code-style checklist (code-style.md section 8), fixed tree
+
+1. Result values: yes (git edge returns `{ ok }`; `error()` is the CLI exit edge).
+2. Immutability: yes (no `let`, no mutated input in the new code).
+3. Dispatch: yes (`pushOutcome` is a ternary over four outcomes; acceptable, under the four-branch table rule).
+4. Purity: yes; git and clock at the edge (`at` passed in).
+5. Size: phase-claims.js 176 lines, single purpose; gsd-tools.js grandfathered.
+6. DRY: yes after `commitStateIfTracked`. HIGH-9's fix must reuse the store's head rule, not copy it.
+7, 8. Names and single-purpose functions: yes.
+
+## Form notes (not gaps)
+
+- `pushNewBranch` with two or more remotes and none named `origin` reports `unreachable` (the push to `origin` fails); the outcome is correct (local, one notice), only the reason word is imprecise.

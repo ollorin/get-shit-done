@@ -1,0 +1,18 @@
+{
+  "id": "verify-62-sqlite-store-foundation-t0-threat-model-tests-for-tm-02-id-uniqu-1797489694044-1",
+  "source": "verifier",
+  "created_at": "2026-12-17T06:41:34.044Z",
+  "title": "T0 threat model tests for TM-02 (ID uniqueness), TM-05 (read-your-writes), TM-07 (lease race), TM-08 (atomic run_event) implemented and captured",
+  "context": {
+    "phase": "62-sqlite-store-foundation",
+    "root_cause": null,
+    "gap_description": "Threat model defines 6 T0 mutants (tm01, tm02, tm03, tm05, tm07, tm08) but only tm01 and tm03 covered by current tests",
+    "debug_file": null,
+    "verification_file": ".planning/phases/62-sqlite-store-foundation/62-sqlite-store-foundation-VERIFICATION.md"
+  },
+  "expected": {
+    "type": "file_exists",
+    "file": "tests/store/store.test.js"
+  },
+  "status": "pending"
+}
