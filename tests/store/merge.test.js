@@ -151,6 +151,7 @@ test('edit on one clone, removal on the other: one conflict on phase 02, later r
   pull(a)
   const roadmapPath = path.join(a, '.planning', 'ROADMAP.md')
   fs.appendFileSync(roadmapPath, 'UNION-MERGE-RESIDUE\n')
+  assert.equal(run(a, 'state', 'conflicts').status, 0)
   assert.equal(run(a, 'state', 'update', 'Status', 'Ready to plan').status, 0)
   assert.ok(!fs.readFileSync(roadmapPath, 'utf-8').includes('UNION-MERGE-RESIDUE'))
   assert.equal(conflictsOf(a).count, 1)
@@ -298,4 +299,45 @@ test('old numbered and new random decision ids are both cited after a merge', ()
     const r = spawnSync(process.execPath, [DECISIONS, 'check-plan', '--phase', '3', path.join(root, 'cite-PLAN.md'), '--cwd', dir], { encoding: 'utf-8' })
     assert.equal(r.status, 0, r.stdout + r.stderr)
   })
+})
+
+// Each clone completes v1.0 and starts its own milestone; a pull in either order brings two active milestones and nothing refuses.
+test('two milestones started on two clones merge in both pull orders and every command still works', () => {
+  ;['a', 'b'].forEach((first) => {
+    const { a, b } = pair(`ms-${first}`)
+    ;[[a, 'v2.0'], [b, 'v3.0']].forEach(([dir, version]) => {
+      write(dir, (db) => {
+        db.prepare(`UPDATE milestones SET status = 'completed'`).run()
+        db.prepare(`INSERT INTO milestones (id, name, version, status) VALUES (?, ?, ?, 'active')`).run(version === 'v2.0' ? 200 : 300, `M ${version}`, version)
+      })
+      save(dir, version)
+    })
+    const [one, two] = first === 'a' ? [a, b] : [b, a]
+    git(one, 'push', '-q')
+    pull(two)
+    push(two)
+    pull(one)
+    ;[a, b].forEach((dir) => {
+      assert.equal(conflictsOf(dir).count, 0)
+      assert.equal(run(dir, 'state', 'update', 'Status', 'Ready to plan').status, 0)
+      assert.deepEqual(withDb(dir, (db) => db.prepare(`SELECT version FROM milestones WHERE status = 'active' ORDER BY version`).all()), [{ version: 'v2.0' }, { version: 'v3.0' }])
+    })
+    assert.deepEqual(snapshot(a).milestones, snapshot(b).milestones)
+  })
+})
+
+test('a run_events conflict lists a resolve command that applies', () => {
+  const { a } = pair('ev-conflict')
+  write(a, (db) => db.prepare(`INSERT INTO run_events (id, event_type, data) VALUES ('7', 'probe', '{"v":1}')`).run())
+  const file = path.join(a, '.planning', 'state', 'run_events.jsonl')
+  fs.appendFileSync(file, `${JSON.stringify({ id: '7', event_type: 'probe', phase_id: null, plan_id: null, data: '{"v":2}', created_at: '2026-01-01 00:00:00' })}\n`)
+  const r = run(a, 'state', 'conflicts')
+  assert.equal(r.status, 0, r.stderr)
+  const c = r.json.conflicts.find((x) => x.table === 'run_events')
+  assert.equal(c.versions.length, 2)
+  c.versions.forEach((v) => assert.equal(v.resolve, `gsd-tools state resolve run_events 7 ${v.rev}`))
+  const keep = c.versions.find((v) => v.value.data === '{"v":1}')
+  assert.equal(run(a, 'state', 'resolve', 'run_events', '7', keep.rev).status, 0)
+  assert.equal(conflictsOf(a).count, 0)
+  assert.equal(withDb(a, (db) => db.prepare(`SELECT data FROM run_events WHERE id = '7'`).get().data), '{"v":1}')
 })

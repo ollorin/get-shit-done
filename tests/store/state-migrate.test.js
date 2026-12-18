@@ -124,7 +124,7 @@ test('an unparseable DECISIONS.jsonl line refuses with the file named and writes
   assert.equal(refused.status, 1)
   assert.match(refused.json.error, /^\.planning\/DECISIONS\.jsonl: /)
   const db = store.openStore(dir)
-  assert.equal(db.pragma('user_version', { simple: true }), 5)
+  assert.equal(db.pragma('user_version', { simple: true }), 6)
   for (const t of ['milestones', 'phases', 'plans', 'decisions', 'kv', 'state_items']) {
     assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n, 0, `${t} must stay empty`)
   }
@@ -406,6 +406,19 @@ test('the milestone-version migration merges existing duplicate-version rows int
   const again = store.openStore(dir)
   assert.deepEqual(again.prepare('SELECT id, name, status FROM milestones').all(), [{ id: 1, name: 'new', status: 'completed' }])
   assert.equal(again.prepare("SELECT milestone_id FROM phases WHERE id = '01'").get().milestone_id, 1)
+  again.close()
+})
+
+test('the v6 upgrade strips the machine-local path from worktree events and leaves other events alone', () => {
+  const dir = makeRepo('wt-path')
+  const db = new Database(store.resolveStorePath(dir))
+  store.MIGRATIONS.slice(0, 4).forEach((m) => db.exec(m))
+  db.pragma('user_version = 4')
+  db.prepare(`INSERT INTO run_events (id, event_type, data) VALUES (1, 'worktree_add', '{"path":"/home/u/x","branch":"b"}'), (2, 'probe', '{"path":"/keep"}')`).run()
+  db.close()
+  const again = store.openStore(dir)
+  assert.deepEqual(again.prepare('SELECT event_type, data FROM run_events ORDER BY event_type').all(),
+    [{ event_type: 'probe', data: '{"path":"/keep"}' }, { event_type: 'worktree_add', data: '{"branch":"b"}' }])
   again.close()
 })
 

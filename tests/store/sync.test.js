@@ -61,7 +61,7 @@ test('upgrade from v1.16.0: v5 keeps every row, versions legacy rows, moves leas
   raw.close()
   const snapshot = (db) => ['milestones', 'phases', 'plans', 'decisions', 'kv', 'local_kv'].map((t) => JSON.stringify(db.prepare(`SELECT * FROM ${t} ORDER BY 1`).all()))
   const first = withDb(dir, (db) => {
-    assert.equal(db.pragma('user_version', { simple: true }), 5)
+    assert.equal(db.pragma('user_version', { simple: true }), 6)
     assert.deepEqual(['milestones', 'phases', 'plans', 'decisions', 'kv'].map((t) => db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n), [1, 1, 1, 1, 1])
     ;['milestones', 'phases', 'plans', 'decisions', 'kv'].forEach((t) => assert.match(db.prepare(`SELECT rev FROM ${t}`).get().rev, /^000000000000[0-9a-f]{12}$/))
     assert.equal(db.prepare("SELECT value FROM local_kv WHERE key = 'leases'").get().value, '[]')

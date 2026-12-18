@@ -1773,7 +1773,9 @@ function withStateWrite(cwd, raw, command, fn, views = ['STATE.md']) {
     const changed = totalChanges(db) !== before;
     if (answer.event) insertEvent(db, answer.event);
     if (changed) insertEvent(db, { type: 'state_write', command });
-    if (changed || store.imported(db)) renderViews(db, cwd, store.imported(db) ? ['STATE.md', 'ROADMAP.md', 'DECISIONS.md'] : views);
+    const stale = store.viewsStale(db);
+    if (changed || stale) renderViews(db, cwd, stale ? ['STATE.md', 'ROADMAP.md', 'DECISIONS.md'] : views);
+    if (stale) store.clearViewsStale(db);
     return answer;
   }));
 }
@@ -3108,10 +3110,14 @@ function migrateState(cwd) {
       if (roadmap) {
         putKv.run('view:ROADMAP.md', roadmapText);
         db.prepare(`UPDATE milestones SET status = 'draft' WHERE status = 'active' AND version IS NOT ?`).run(activeLast.find((m) => m.status === 'active')?.version ?? null);
-        const putMilestone = db.prepare(`INSERT INTO milestones (id, name, version, status) VALUES (?, ?, ?, ?)
-          ON CONFLICT(version) DO UPDATE SET name = excluded.name, status = excluded.status, updated_at = datetime('now')
-          WHERE name IS NOT excluded.name OR status IS NOT excluded.status`);
-        activeLast.forEach((m) => putMilestone.run(milestoneId(m.version), m.name, m.version, m.status));
+        const updateMilestone = db.prepare(`UPDATE milestones SET name = ?, status = ?, updated_at = datetime('now')
+          WHERE version = ? AND (name IS NOT ? OR status IS NOT ?)`);
+        const insertMilestone = db.prepare(`INSERT INTO milestones (id, name, version, status)
+          SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM milestones WHERE version = ?)`);
+        activeLast.forEach((m) => {
+          updateMilestone.run(m.name, m.status, m.version, m.name, m.status);
+          insertMilestone.run(milestoneId(m.version), m.name, m.version, m.status, m.version);
+        });
         const milestoneIdOf = db.prepare(`SELECT id FROM milestones WHERE version = ?`);
         const putPhase = db.prepare(`INSERT INTO phases (id, milestone_id, name, goal, status, depends_on) VALUES (?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET milestone_id = excluded.milestone_id, name = excluded.name, goal = excluded.goal,
