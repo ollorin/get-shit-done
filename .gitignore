@@ -31,6 +31,7 @@ animation/
 !.planning/.gitignore
 !.planning/.gitattributes
 get-shit-done/.planning/
+*/**/.planning/
 
 # Eval harness fixture (MILE-29): tracked FILES are intentionally committed by
 # the outer repo (ROADMAP.md, PROJECT.md, .planning/STATE.md, etc.) -- only the
