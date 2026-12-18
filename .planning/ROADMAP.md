@@ -165,7 +165,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 
 - [x] Phase 67: Dump-as-truth sync core (completed 2026-12-18)
 - [x] Phase 68: Fast read-only roadmap next (completed 2026-12-18)
-- [ ] Phase 69: Git phase claims
+- [x] Phase 69: Git phase claims (completed 2026-12-18)
 
 #### Phase 67: Dump-as-truth sync core
 **Goal:** Two clones that pull each other's work in either order hold the same state with every row of both sides, no id collisions, no machine-local rows in git, and every same-row conflict reported with a resolve command.
@@ -200,7 +200,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 1. The start form of Phase 68 records the owner (git user email) on the phase row, commits the dump and pushes at once when a remote exists; a rejected push pulls, imports and re-checks, and the loser does not start the phase and is offered the next free phase.
 2. A phase claimed by another person is never returned as startable and `roadmap next` names the owner; a claim ends on completion or a failed park, and an explicit release command, runnable by anyone, frees a stale claim and records who released it.
 3. With no remote or an unreachable remote the claim is local, the run continues and the failure is reported once without a retry loop; a solo project sees no change beyond the claim commit. Integration tests cover: two clones race one phase against a bare remote, stale claim release, no remote, unreachable remote.
-**Plans:** 2/2 plans executed
+**Plans:** 4/2 plans complete
 
 
 ## Progress
@@ -213,7 +213,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 | 66 | v1.16.0 | 2/2 | Complete (2/2 plans) | - |
 | 67 | v1.17.0 | 4/4 | (completed 2026-12-18) | - |
 | 68 | v1.17.0 | 2/2 | Complete  (completed 2026-12-18) | - |
-| 69 | v1.17.0 | 2/2 | Executed (2/2 plans) | - |
+| 69 | v1.17.0 | 4/2 | Complete (4/2 plans) (completed 2026-12-18) | - |
 
 ## Decision Points
 
