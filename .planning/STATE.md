@@ -54,28 +54,11 @@ Recent decisions affecting current work:
 - [v1.15.0 roadmap]: Requirement IDs continue the shared MILE- prefix (not a new US- prefix) — MILE-32..41 map 1:1 to the PRD's US-1..US-10, consistent with how v1.13.0/v1.14.0 PRDs both fed the MILE- numbering space
 - [v1.15.0 roadmap]: Phase 54 (structured handoffs + invariant re-injection) ordered first — its coordinator/executor/verifier return-contract plumbing is the foundation Phases 55, 57, and 60 all build on
 - [v1.15.0 roadmap]: Phase 61 (pre-PR gate) ordered last, depends on Phases 54-60 — it is the milestone's final quality gate and should self-host against the full milestone's surface area
-- [v1.16.0 roadmap]: Phases 62-68 derived from sqlite-project-state PRD (US-1..US-7 → MILE-42..48); Phase 62 is the foundation (store schema, transactions, IDs); Phase 68 is cleanup; Phases 65 and 66 are independent after Phase 64 and will run in parallel (first real test of the feature)
-- [Phase 62-01]: better-sqlite3 used (already a dep, used by knowledge system)
-- [Phase 62-01]: Status allow-lists hard-coded in store module (PRD: "fixed in code")
-- [Phase 62-01]: Store-allocated IDs using AUTOINCREMENT with transaction isolation
-- [Phase 62-01]: BEGIN IMMEDIATE for all write transactions
-- [Phase 62-01]: WAL mode with 5000ms busy timeout
-- [Phase 62-01]: Versioned migrations with schema_version table
-- [Phase 62-01]: Separate tables for each entity type
-- [Phase 62-01]: CHECK constraints + application-level validation for status enums
-- [Phase 63-01]: FK references changed from rowid to TEXT id for proper referential integrity
-- [Phase 63-01]: All state commands ported to use SQLite store (no STATE.md access)
-- [Phase 63-01]: Run events recorded atomically with state changes in same transaction
-- [Phase 63-01]: Markdown-patching helper functions deleted (stateExtractField, stateReplaceField, etc.)
+- [v1.16.0 roadmap]: Rescoped 2026-12-17 to phases 63-66 (store, writer ports, parallel dispatch, git backup); phase 62 folded into the baseline
 
 ### Pending Todos
 
 - Reconcile v1.13.0 status: phases 41-43 were defined 2026-03-11 but never formally executed, yet their scope (gsd:prd, new-milestone PRD integration, docs-updater) exists in the codebase. Audit and archive v1.13 properly — do not double-build.
-- Plan 62-02: Entity CRUD operations for all 9 tables
-- Plan 62-03: Concurrency stress tests (8 parallel writers × 50 updates)
-- Plan 63-02: Port roadmap commands (get-phase, analyze, update-plan-progress)
-- Plan 63-03: Port phase commands (add, insert, remove, complete)
-- Plan 63-04: Port roadmap-dispatch command
 
 ### Blockers/Concerns
 
@@ -84,9 +67,7 @@ None
 
 ### Next Steps
 
-- Execute Plan 63-02: Port roadmap commands to store
-- Execute Plan 62-02: Add entity CRUD operations and prepared statements
-- Execute Plan 62-03: Add concurrency stress tests
+- Owner: review and merge feature/sqlite-project-state, then `npm run install:gsd` and `gsd-tools project upgrade`
 
 ## Session Continuity
 
