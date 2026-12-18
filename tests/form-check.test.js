@@ -9,7 +9,7 @@ const dirs = [];
 const project = () => { const d = makeProject([{ n: '1', name: 'one' }], {}); dirs.push(d); return d; };
 afterEach(() => { while (dirs.length) fs.rmSync(dirs.pop(), { recursive: true, force: true }); });
 const plan = (n, { lines = 0, tasks = 1, files = ['src/a.js'] } = {}) => `---\nphase: 01\nplan: ${n}\nplan_stamp: abc\nfiles_modified:\n${files.map((f) => `  - ${f}`).join('\n')}\n---\n# Plan\n<tasks>\n${'<task type="auto"><model>haiku</model>x</task>\n'.repeat(tasks)}</tasks>\n${'\n'.repeat(lines)}`;
-const setPlan = (dir, text, n = '01', executed = false) => { const pd = writeEvidence(dir, 1); fs.writeFileSync(path.join(pd, `01-${n}-PLAN.md`), text); if (!executed) fs.rmSync(path.join(pd, '01-01-SUMMARY.md'), { force: true }); return pd; };
+const setPlan = (dir, text, n = '01', executed = false) => { const pd = writeEvidence(dir, 1, { outcome: false }); fs.writeFileSync(path.join(pd, `01-${n}-PLAN.md`), text); if (!executed) fs.rmSync(path.join(pd, '01-01-SUMMARY.md'), { force: true }); return pd; };
 const form = (dir, ...a) => gsd(dir, ['verify', 'form', '1', ...a]);
 const checks = (r) => r.json.errors.map((e) => e.check);
 
@@ -97,7 +97,7 @@ describe('phase-gate separates form from missing work; phase complete --form-deb
     fs.rmSync(path.join(miss, '01-01-SUMMARY.md'), { force: true });
     assert.ok(gsd(dir, ['verify', 'phase-gate', '1']).json.failures.includes('missing_evidence'));
   });
-  test('--form-debt accepts form errors, records form_debt in VERIFICATION frontmatter, exits 0; without it exit 1', () => {
+  test('--form-debt accepts form errors, records form_debt in the verdict row, exits 0; without it exit 1', () => {
     const dir = project();
     const pd = setPlan(dir, plan('01'));
     fs.writeFileSync(path.join(pd, '01-01-SUMMARY.md'), '# S\n');
@@ -107,7 +107,10 @@ describe('phase-gate separates form from missing work; phase complete --form-deb
     const r = gsd(dir, ['phase', 'complete', '1', '--form-debt']);
     assert.strictEqual(r.rc, 0, r.out + (r.err || ''));
     assert.ok(r.json.form_debt.length > 0);
-    assert.match(fs.readFileSync(path.join(pd, '01-VERIFICATION.md'), 'utf8'), /^form_debt:\n  - "/m);
+    const db = require('../get-shit-done/bin/state-store.js').openStore(dir);
+    const verdict = JSON.parse(db.prepare(`SELECT value FROM kv WHERE key = 'verdict:1'`).get().value);
+    db.close();
+    assert.deepStrictEqual(verdict.form_debt, r.json.form_debt);
     const rec = gsd(dir, ['roadmap', 'record', '--phase', '1', '--result', '{"status":"completed"}']).json
     assert.deepStrictEqual([rec.action, rec.form_debt.length > 0], ['complete', true]);
   });

@@ -204,7 +204,7 @@ For each phase directory in the milestone's phase range:
 node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" deferred list {phase} --raw
 ```
 
-Aggregate all returned waiver entries (`step`, `reason`, `approver`, `timestamp`, `phase`, `plan`) across every phase in the milestone. Do not read `DEFERRED.json` files directly or grep `deferred-items.md` prose — `deferred list` is the single deterministic source, sharing the same malformed-JSON handling as `verify phase-gate` (a corrupt `DEFERRED.json` for any phase must be surfaced, not silently skipped as "no waivers").
+Aggregate all returned waiver entries (`step`, `reason`, `approver`, `timestamp`, `phase`, `plan`) across every phase in the milestone. Do not grep `deferred-items.md` prose — `deferred list` is the single deterministic source, the same store rows `verify phase-gate` reads.
 
 Render into the aggregated `v{version}-MILESTONE-AUDIT.md` output (feeds into step 6 below):
 

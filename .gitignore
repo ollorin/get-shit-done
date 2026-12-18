@@ -26,7 +26,10 @@ animation/
 .zvec-grep/
 
 # Project planning/state (local only)
-.planning/
+.planning/*
+!.planning/state/
+!.planning/.gitignore
+!.planning/.gitattributes
 get-shit-done/.planning/
 
 # Eval harness fixture (MILE-29): tracked FILES are intentionally committed by

@@ -61,7 +61,7 @@ This returns structured JSON with:
 - Aggregated stats: total plans, summaries, progress percent
 - Current and next phase identification
 
-Use this instead of manually reading/parsing ROADMAP.md.
+Use this instead of manually parsing the roadmap.
 </step>
 
 <step name="recent">

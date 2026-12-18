@@ -10,7 +10,7 @@ const phases = [
   { number: '4', name: 'four', depends_on: 'Phase 3' },
 ];
 const truthOf = (...done) => (k) => done.includes(k);
-const nextOf = (events, done, extra = {}) => d.next({ phases, events, truth: truthOf(...done), config: { coordinator_model: 'sonnet' }, ...extra });
+const nextOf = (events, done, extra = {}) => d.next({ phases, events, truth: truthOf(...done), config: { coordinator_model: 'sonnet', max_phases: 1 }, ...extra });
 
 describe('parseDeps', () => {
   test('free text, lists, None and padded ids', () => {
@@ -42,7 +42,7 @@ describe('next', () => {
     assert.deepStrictEqual(r.log.map(e => e.type), ['phase_start']);
   });
   test('legacy is forwarded; never emits a prompt action', () => {
-    assert.strictEqual(nextOf([], [], { config: { legacy: true } }).args, '1 --auto --legacy');
+    assert.strictEqual(nextOf([], [], { config: { legacy: true, max_phases: 1 } }).args, '1 --auto --legacy');
   });
   test('dependents wait on disk truth, not on the log', () => {
     const events = [{ type: 'phase_start', phase: '1' }, { type: 'phase_complete', phase: '1' }];
@@ -66,14 +66,37 @@ describe('next', () => {
     assert.deepStrictEqual(r2.parked.sort(), ['1', '2']);
     assert.ok(r2.log.some(e => e.type === 'phase_parked' && e.phase === '2'));
   });
-  test('exclude skips a running phase, never returns a dependent or parked one, and says so when nothing is ready', () => {
+  const ids = (r) => r.phases.map((x) => x.phase);
+  const capped = (n, events, done, extra = {}) => nextOf(events, done, { config: { coordinator_model: 'sonnet', max_phases: n }, ...extra });
+  test('returns every ready phase up to the cap, one phase_start each', () => {
+    const r = capped(2, [], []);
+    assert.deepStrictEqual(ids(r), ['1', '3']);
+    assert.strictEqual(r.free_slots, 0);
+    assert.strictEqual(r.phase, '1');
+    assert.deepStrictEqual(r.log.map((e) => e.type), ['phase_start', 'phase_start']);
+    assert.deepStrictEqual(ids(capped(1, [], [])), ['1']);
+  });
+  test('finish-first: a started phase takes the slot before a fresh one', () => {
+    const r = capped(1, [{ type: 'phase_start', phase: '3' }], []);
+    assert.deepStrictEqual(ids(r), ['3']);
+    assert.strictEqual(r.phases[0].resumed, true);
+    assert.deepStrictEqual(ids(capped(1, [], [])), ['1']);
+  });
+  test('each excluded phase holds one slot', () => {
     const running = [{ type: 'phase_start', phase: '1' }];
-    assert.strictEqual(nextOf(running, []).phase, '1', 'without exclude a running phase comes back');
-    assert.strictEqual(nextOf(running, [], { exclude: ['1'] }).phase, '3');
-    const both = [...running, { type: 'phase_start', phase: '3' }];
-    assert.strictEqual(nextOf(both, [], { exclude: ['1', '3'] }).action, 'nothing_ready');
-    assert.strictEqual(nextOf([{ type: 'phase_parked', phase: '3' }, ...running], [], { exclude: ['1'] }).action, 'nothing_ready');
-    assert.strictEqual(nextOf([{ type: 'phase_parked', phase: '3' }, ...running], [], { exclude: ['1'], retryParked: true }).phase, '3');
+    const r = capped(2, running, [], { exclude: ['1'] });
+    assert.deepStrictEqual(ids(r), ['3']);
+    assert.strictEqual(r.free_slots, 0);
+    const none = capped(2, [...running, { type: 'phase_start', phase: '3' }], [], { exclude: ['1', '3'] });
+    assert.strictEqual(none.action, 'nothing_ready');
+    assert.strictEqual(none.free_slots, 0);
+    assert.deepStrictEqual(ids(capped(2, [], [], { exclude: [] })), ['1', '3']);
+    assert.strictEqual(capped(2, [{ type: 'phase_parked', phase: '3' }, ...running], [], { exclude: ['1'] }).action, 'nothing_ready');
+    assert.strictEqual(capped(2, [{ type: 'phase_parked', phase: '3' }, ...running], [], { exclude: ['1'], retryParked: true }).phase, '3');
+  });
+  test('a failed dependency keeps its dependents out; a done one releases them', () => {
+    assert.deepStrictEqual(ids(capped(3, [{ type: 'phase_failed', phase: '1' }], [])), ['3']);
+    assert.deepStrictEqual(ids(capped(3, [], ['1'])), ['2', '3']);
   });
   test('retryParked re-opens parked phases', () => {
     assert.strictEqual(nextOf([{ type: 'phase_parked', phase: '1' }], [], { retryParked: true }).phase, '1');
@@ -105,31 +128,30 @@ describe('record', () => {
     assert.strictEqual(second.action, 'park');
     assert.ok(second.events.some(e => e.type === 'phase_parked'));
   });
-  test('a bare status word or synonym is read as its status; text over a complete phase never walks the ladder; only "deferred" on an incomplete phase is a usage error', () => {
+  test('a bare status word is read as its status; a synonym or other unknown status is refused; free text over a complete phase never walks the ladder', () => {
     const ladder = () => { throw new Error('ladder must not run'); };
     const done = { complete: true, errors: [] };
     const open = { complete: false, errors: ['x'] };
     assert.strictEqual(rec('completed', done, [], ladder).action, 'complete');
     assert.strictEqual(rec('completed', open).action, 'gap_cycle');
-    for (const w of ['complete', 'done', 'ok', 'retry', 'deferred', 'gaps']) assert.strictEqual(rec(w, done, [], ladder).action, 'complete', w);
-    for (const w of ['complete', 'done', 'ok', 'gaps']) assert.strictEqual(rec(w, open).action, 'gap_cycle', w);
-    const retry = rec('retry', open, [], () => ({ action: 'retry', attempts: 1 }));
-    assert.deepStrictEqual([retry.action, retry.events[0].type], ['retry', 'phase_retry']);
-    const bad = rec('deferred', open, [], ladder);
-    assert.deepStrictEqual([bad.action, bad.events], [undefined, []]);
-    assert.match(bad.usage_error, /completed_with_deferrals/);
+    for (const w of ['complete', 'done', 'ok', 'retry', 'deferred', 'gaps']) {
+      const refused = rec(w, done, [], ladder);
+      assert.deepStrictEqual([refused.action, refused.events], [undefined, []], w);
+      assert.match(refused.usage_error, new RegExp(`unknown status "${w}"; allowed: completed\\|gaps_found\\|completed_with_deferrals\\|blocked\\|human_needed\\|failed`), w);
+    }
+    for (const status of ['ok', 'weird']) assert.match(rec({ status }, done, [], ladder).usage_error, /unknown status/, status);
     assert.strictEqual(rec('agent exploded', done, [], ladder).action, 'complete');
     assert.strictEqual(rec('agent exploded', { complete: false, errors: [] }, [], () => ({ action: 'retry', attempts: 1 })).events[0].type, 'phase_retry');
   });
   test('a completion recorded without a reported `completed` carries gates_pending 5a/5b; a reported one does not', () => {
     const done = { complete: true, errors: [] };
     const ladder = () => { throw new Error('ladder must not run'); };
-    for (const r of ['All done!', { status: 'done' }, { status: 'gaps_found' }, { status: 'weird' }, 'deferred', 'gaps']) {
+    for (const r of ['All done!', { status: 'gaps_found' }]) {
       const out = rec(r, done, [], ladder);
       assert.strictEqual(out.action, 'complete', JSON.stringify(r));
       assert.deepStrictEqual(out.gates_pending, ['5a', '5b'], JSON.stringify(r));
     }
-    for (const r of ['completed', { status: 'completed' }, 'done', 'ok', 'pass', 'succeeded', 'passed', 'finished']) {
+    for (const r of ['completed', { status: 'completed' }]) {
       const out = rec(r, done, [], ladder);
       assert.strictEqual(out.action, 'complete', JSON.stringify(r));
       assert.strictEqual(out.gates_pending, undefined, JSON.stringify(r));
@@ -177,7 +199,7 @@ describe('record', () => {
     assert.strictEqual(called, false);
   });
   test('unparseable non-death text is a failure', () => {
-    assert.strictEqual(rec('gibberish', {}, [], () => ({ action: 'escalate' })).action, 'fail');
+    assert.strictEqual(rec('gibberish text', {}, [], () => ({ action: 'escalate' })).action, 'fail');
   });
 });
 
@@ -275,16 +297,42 @@ describe('N9: form debt is one mechanism (VERIFICATION form_debt written by phas
   });
 });
 
-describe('roadmap next --exclude is gated by workflow.parallel_phases', () => {
-  const { makeProject, gsd } = require('../../tests/helpers/roadmap-fixture.js');
-  const second = (config) => {
-    const dir = makeProject([{ n: '1', name: 'one' }, { n: '2', name: 'two' }], config);
-    try { gsd(dir, ['roadmap', 'next']); return gsd(dir, ['roadmap', 'next', '--exclude', '1']).json.phase; } finally { require('fs').rmSync(dir, { recursive: true, force: true }); }
+describe('roadmap next: synthetic roadmap and config cap', () => {
+  const fs = require('fs');
+  const { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow } = require('../../tests/helpers/roadmap-fixture.js');
+  const withProject = (phasesIn, config, fn) => {
+    const dir = makeProject(phasesIn, config);
+    try { return fn(dir); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   };
-  test('on: a second independent phase; off or unset: the running phase again', () => {
-    assert.strictEqual(second({ workflow: { parallel_phases: true } }), '2');
-    assert.strictEqual(second({ workflow: { parallel_phases: false } }), '1');
-    assert.strictEqual(second({}), '1');
+  const ids = (r) => (r.json.phases || []).map((x) => x.phase);
+  const finish = (dir, n) => { writeEvidence(dir, n); completePhaseLikeWorkflow(dir, n); };
+  test('1 and 2 start together; 3 waits for both', () => {
+    withProject([{ n: '1', name: 'one' }, { n: '2', name: 'two' }, { n: '3', name: 'three', deps: 'Phase 1, Phase 2' }], {}, (dir) => {
+      const first = gsd(dir, ['roadmap', 'next']);
+      assert.deepStrictEqual(ids(first), ['1', '2']);
+      assert.strictEqual(first.json.free_slots, 0);
+      assert.strictEqual(gsd(dir, ['roadmap', 'next', '--exclude', '1,2']).json.action, 'nothing_ready');
+      finish(dir, '1');
+      const mid = gsd(dir, ['roadmap', 'next', '--exclude', '2']).json;
+      assert.strictEqual(mid.action, 'nothing_ready');
+      assert.strictEqual(mid.free_slots, 1);
+      finish(dir, '2');
+      assert.deepStrictEqual(ids(gsd(dir, ['roadmap', 'next'])), ['3']);
+    });
+  });
+  test('parallel.max_phases caps; an invalid cap is the default 2', () => {
+    const two = [{ n: '1', name: 'one' }, { n: '2', name: 'two' }, { n: '3', name: 'three' }];
+    const cap = (config) => withProject(two, config, (dir) => ids(gsd(dir, ['roadmap', 'next'])));
+    assert.deepStrictEqual(cap({ parallel: { max_phases: 1 } }), ['1']);
+    assert.deepStrictEqual(cap({}), ['1', '2']);
+    assert.deepStrictEqual(cap({ parallel: { max_phases: 0 } }), ['1', '2']);
+    assert.deepStrictEqual(cap({ parallel: { max_phases: '3' } }), ['1', '2']);
+  });
+  test('--exclude needs no config flag', () => {
+    withProject([{ n: '1', name: 'one' }, { n: '2', name: 'two' }], {}, (dir) => {
+      assert.deepStrictEqual(ids(gsd(dir, ['roadmap', 'next'])), ['1', '2']);
+      assert.deepStrictEqual(ids(gsd(dir, ['roadmap', 'next', '--exclude', '1'])), ['2']);
+    });
   });
 });
 
@@ -292,7 +340,7 @@ describe('roadmap next honours "**Depends on**:" (colon outside the bold) like "
   const { makeProject, gsd } = require('../../tests/helpers/roadmap-fixture.js');
   test('a phase whose dependency is not done is not offered, even with --exclude', () => {
     const fs = require('fs');
-    const dir = makeProject([{ n: '1', name: 'one' }, { n: '2', name: 'two', deps: 'Phase 1' }], { workflow: { parallel_phases: true } });
+    const dir = makeProject([{ n: '1', name: 'one' }, { n: '2', name: 'two', deps: 'Phase 1' }], {});
     try {
       const roadmap = require('path').join(dir, '.planning', 'ROADMAP.md');
       fs.writeFileSync(roadmap, fs.readFileSync(roadmap, 'utf-8').replace(/\*\*Depends on:\*\*/g, '**Depends on**:'));

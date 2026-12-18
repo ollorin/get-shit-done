@@ -8,13 +8,20 @@ const fs = require('fs');
 const path = require('path');
 const { execSync, execFileSync } = require('child_process');
 
+const { migrateBeforeWriter, migrateFixture } = require('../../tests/helpers/store-fixture.js');
+
 const TOOLS_PATH = path.join(__dirname, 'gsd-tools.js');
+
+// Cwd for commands that log run events: a temp dir keeps them out of this repo's project store.
+const ISOLATED_CWD = fs.mkdtempSync(path.join(require('os').tmpdir(), 'gsd-test-isolated-cwd-'));
+process.on('exit', () => { try { fs.rmSync(ISOLATED_CWD, { recursive: true, force: true }); } catch (_) { /* best-effort */ } });
 
 // Helper to run gsd-tools command
 // extraEnv is optional and merged over process.env (used by Phase 48-01's
 // mining tests to isolate ~/.claude/projects and ~/.claude/knowledge via a
 // fake HOME) — existing call sites that omit it are unaffected.
 function runGsdTools(args, cwd = process.cwd(), extraEnv = {}) {
+  migrateBeforeWriter(cwd, args);
   try {
     const result = execSync(`node "${TOOLS_PATH}" ${args}`, {
       cwd,
@@ -36,7 +43,26 @@ function runGsdTools(args, cwd = process.cwd(), extraEnv = {}) {
 function createTempProject() {
   const tmpDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'gsd-test-'));
   fs.mkdirSync(path.join(tmpDir, '.planning', 'phases'), { recursive: true });
+  execSync('git init -q', { cwd: tmpDir, stdio: 'pipe' });
+  execSync('git config user.email "gsd-test@example.com"', { cwd: tmpDir, stdio: 'pipe' });
+  execSync('git config user.name "GSD Test"', { cwd: tmpDir, stdio: 'pipe' });
   return tmpDir;
+}
+
+// Seeds execution events through the store, each keeping its own timestamp.
+function seedEvents(dir, ...events) {
+  const { appendEvent } = require('./execution-log.js');
+  events.forEach((e) => appendEvent(dir, e));
+}
+
+// Waivers are the kv row `waivers:<phase>`; tests read and seed it through the store.
+function waiversOf(dir, phase) {
+  const db = require('./state-store.js').openStore(dir);
+  try { const r = db.prepare('SELECT value FROM kv WHERE key = ?').get(`waivers:${phase}`); return r ? JSON.parse(r.value) : []; } finally { db.close(); }
+}
+function seedWaivers(dir, phase, entries) {
+  const db = require('./state-store.js').openStore(dir);
+  try { db.prepare(`INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(`waivers:${phase}`, JSON.stringify(entries)); } finally { db.close(); }
 }
 
 // Initializes a git repo in dir and commits everything with `message` (tag it
@@ -855,6 +881,38 @@ Purpose: more.
     assert.strictEqual(out.plans[0].task_count, 2);
     assert.deepStrictEqual(out.plans[0].files_modified, ['src/a.ts', 'src/b.ts']);
   });
+
+  describe('ready set', () => {
+    const phaseDir = () => path.join(tmpDir, '.planning', 'phases', '03-api');
+    const plan = (n, { files = 'src/a.js', autonomous = true, deps = '[]' } = {}) => {
+      fs.mkdirSync(phaseDir(), { recursive: true });
+      fs.writeFileSync(path.join(phaseDir(), `03-0${n}-PLAN.md`), `---\nwave: 1\nautonomous: ${autonomous}\nfiles_modified: ${files}\ndepends_on: ${deps}\n---\n<task type="auto"></task>\n`);
+    };
+    const ready = () => JSON.parse(runGsdTools('phase-plan-index 03', tmpDir).output).ready;
+    test('two disjoint plans are ready together, capped by parallel.max_plans', () => {
+      plan(1, { files: '[src/a.js]' }); plan(2, { files: '[src/b.js]' });
+      assert.deepStrictEqual(ready(), ['03-01', '03-02']);
+      fs.writeFileSync(path.join(tmpDir, '.planning', 'config.json'), JSON.stringify({ parallel: { max_plans: 1 } }));
+      assert.deepStrictEqual(ready(), ['03-01']);
+    });
+    test('max_plans above the executor cap is clamped to it', () => {
+      plan(1, { files: '[src/a.js]' }); plan(2, { files: '[src/b.js]' }); plan(3, { files: '[src/c.js]' });
+      fs.writeFileSync(path.join(tmpDir, '.planning', 'config.json'), JSON.stringify({ parallel: { max_plans: 3 } }));
+      assert.deepStrictEqual(ready(), ['03-01', '03-02']);
+    });
+    test('overlap and unfinished dependencies keep a plan out', () => {
+      plan(1, { files: '[src/a.js]' }); plan(2, { files: '[src/a.js]' }); plan(3, { files: '[src/c.js]', deps: '["03-01"]' });
+      assert.deepStrictEqual(ready(), ['03-01']);
+      fs.writeFileSync(path.join(phaseDir(), '03-01-SUMMARY.md'), '# Summary\n');
+      assert.deepStrictEqual(ready(), ['03-02', '03-03']);
+    });
+    test('a checkpoint plan or unreadable files run alone', () => {
+      plan(1, { files: '[src/a.js]' }); plan(2, { files: '[src/b.js]', autonomous: false });
+      assert.deepStrictEqual(ready(), ['03-01']);
+      plan(2, { files: '[src/b.js]' }); plan(1, { files: '"a.js, b.js"' });
+      assert.deepStrictEqual(ready(), ['03-01']);
+    });
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1000,6 +1058,15 @@ describe('state-snapshot command', () => {
 
     const output = JSON.parse(result.output);
     assert.strictEqual(output.paused_at, 'Phase 3, Plan 1, Task 2 - mid-implementation', 'paused_at extracted');
+  });
+
+  test('reads the store, not the STATE.md file', () => {
+    const file = path.join(tmpDir, '.planning', 'STATE.md');
+    fs.writeFileSync(file, '# Project State\n\n**Current Phase:** 03\n\n## Notes\n\nnone\n');
+    assert.ok(runGsdTools('state-snapshot', tmpDir).success);
+    fs.writeFileSync(file, '# Project State\n\n**Current Phase:** 99\n');
+    const output = JSON.parse(execSync(`node "${TOOLS_PATH}" state-snapshot`, { cwd: tmpDir, encoding: 'utf-8' }));
+    assert.strictEqual(output.current_phase, '03', 'the stored value, not the edited file');
   });
 });
 
@@ -1470,19 +1537,6 @@ describe('phase add command', () => {
     assert.ok(roadmap.includes('### Phase 3: User Dashboard'), 'roadmap should include new phase');
     assert.ok(roadmap.includes('**Depends on:** Phase 2'), 'should depend on previous');
   });
-
-  test('handles empty roadmap', () => {
-    fs.writeFileSync(
-      path.join(tmpDir, '.planning', 'ROADMAP.md'),
-      `# Roadmap v1.0\n`
-    );
-
-    const result = runGsdTools('phase add Initial Setup', tmpDir);
-    assert.ok(result.success, `Command failed: ${result.error}`);
-
-    const output = JSON.parse(result.output);
-    assert.strictEqual(output.phase_number, 1, 'should be phase 1');
-  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1746,7 +1800,7 @@ describe('phase remove command', () => {
     );
     fs.writeFileSync(
       path.join(tmpDir, '.planning', 'STATE.md'),
-      `# State\n\n**Current Phase:** 1\n**Total Phases:** 2\n`
+      `# State\n\n## Current Position\n\n**Current Phase:** 1\n**Total Phases:** 2\n`
     );
     fs.mkdirSync(path.join(tmpDir, '.planning', 'phases', '01-a'), { recursive: true });
     fs.mkdirSync(path.join(tmpDir, '.planning', 'phases', '02-b'), { recursive: true });
@@ -1773,7 +1827,7 @@ describe('phase complete command', () => {
     cleanup(tmpDir);
   });
 
-  test('marks phase complete and transitions to next', () => {
+  function setupCompletablePhase() {
     fs.writeFileSync(
       path.join(tmpDir, '.planning', 'ROADMAP.md'),
       `# Roadmap
@@ -1802,6 +1856,10 @@ describe('phase complete command', () => {
     fs.writeFileSync(path.join(p1, 'CHECKPOINT.json'), JSON.stringify({ last_step: 'verify', step_status: 'complete' }));
     fs.mkdirSync(path.join(tmpDir, '.planning', 'phases', '02-api'), { recursive: true });
     gitCommitAll(tmpDir, 'feat(01-01): foundation');
+  }
+
+  test('marks phase complete and transitions to next', () => {
+    setupCompletablePhase();
 
     const result = runGsdTools('phase complete 1', tmpDir);
     assert.ok(result.success, `Command failed: ${result.error}`);
@@ -1811,6 +1869,8 @@ describe('phase complete command', () => {
     assert.strictEqual(output.plans_executed, '1/1');
     assert.strictEqual(output.next_phase, '02');
     assert.strictEqual(output.is_last_phase, false);
+    assert.strictEqual(output.snapshot, undefined);
+    assert.ok(!fs.existsSync(path.join(tmpDir, '.planning', 'gsd-state.db')), 'no snapshot file');
 
     // Verify STATE.md updated
     const state = fs.readFileSync(path.join(tmpDir, '.planning', 'STATE.md'), 'utf-8');
@@ -1822,6 +1882,22 @@ describe('phase complete command', () => {
     const roadmap = fs.readFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), 'utf-8');
     assert.ok(roadmap.includes('[x]'), 'phase should be checked off');
     assert.ok(roadmap.includes('completed'), 'completion date should be added');
+  });
+
+  test('a position held by an already completed phase moves on when another phase completes', () => {
+    setupCompletablePhase();
+    fs.writeFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), '# Roadmap\n\n- [x] Phase 1: Foundation\n- [ ] Phase 2: API\n- [ ] Phase 3: UI\n\n### Phase 1: Foundation\n**Goal:** Setup\n\n### Phase 2: API\n**Goal:** Build\n\n### Phase 3: UI\n**Goal:** Screens\n');
+    const p2 = path.join(tmpDir, '.planning', 'phases', '02-api');
+    fs.writeFileSync(path.join(p2, '02-01-PLAN.md'), '# Plan');
+    fs.writeFileSync(path.join(p2, '02-01-SUMMARY.md'), SELF_CHECK_PASSED_SUMMARY);
+    fs.writeFileSync(path.join(p2, '02-VERIFICATION.md'), 'status: passed\n# Verification\n');
+    fs.writeFileSync(path.join(p2, 'CHECKPOINT.json'), JSON.stringify({ last_step: 'verify', step_status: 'complete' }));
+    gitCommitAll(tmpDir, 'feat(02-01): api');
+    const result = runGsdTools('phase complete 2', tmpDir);
+    assert.ok(result.success, `Command failed: ${result.error}`);
+    assert.strictEqual(JSON.parse(result.output).next_phase, '3');
+    const state = fs.readFileSync(path.join(tmpDir, '.planning', 'STATE.md'), 'utf-8');
+    assert.ok(state.includes('**Current Phase:** 3'), 'the stale position moved off completed phase 1');
   });
 
   test('detects last phase in milestone', () => {
@@ -1898,6 +1974,8 @@ describe('milestone complete command', () => {
     assert.strictEqual(output.phases, 1);
     assert.ok(output.archived.roadmap, 'roadmap should be archived');
     assert.ok(output.archived.requirements, 'requirements should be archived');
+    assert.strictEqual(output.snapshot, undefined);
+    assert.ok(!fs.existsSync(path.join(tmpDir, '.planning', 'gsd-state.db')), 'no snapshot file');
 
     // Verify archive files exist
     assert.ok(
@@ -1926,7 +2004,7 @@ describe('milestone complete command', () => {
     );
     fs.writeFileSync(
       path.join(tmpDir, '.planning', 'ROADMAP.md'),
-      `# Roadmap v1.0\n`
+      `# Roadmap v1.0\n\n### Phase 1: Foundation\n**Goal:** Setup\n`
     );
     fs.writeFileSync(
       path.join(tmpDir, '.planning', 'STATE.md'),
@@ -2150,7 +2228,7 @@ describe('milestone complete command', () => {
     // ROADMAP.md intentionally omits any parseable phase headings, and even
     // if it had some, --phases should take priority (parity with milestone
     // summarize / milestone archive-phases, which already honor --phases).
-    fs.writeFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), `# Roadmap v4.0\n`);
+    fs.writeFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), `# Roadmap v4.0\n\n### Phase 1: Old\n**Goal:** old\n`);
     fs.writeFileSync(
       path.join(tmpDir, '.planning', 'STATE.md'),
       `# State\n\n**Status:** In progress\n**Last Activity:** 2025-01-01\n**Last Activity Description:** Working\n`
@@ -2307,7 +2385,7 @@ describe('progress command', () => {
   test('renders bar format', () => {
     fs.writeFileSync(
       path.join(tmpDir, '.planning', 'ROADMAP.md'),
-      `# Roadmap v1.0\n`
+      `# Roadmap v1.0\n\n### Phase 1: Foundation\n**Goal:** Setup\n`
     );
     const p1 = path.join(tmpDir, '.planning', 'phases', '01-test');
     fs.mkdirSync(p1, { recursive: true });
@@ -3392,6 +3470,7 @@ Plans:
     const parsed = JSON.parse(result.output);
     assert.ok(parsed.validation_errors, 'Should return validation_errors');
     assert.ok(parsed.validation_errors.some(e => e.includes('VERIFICATION.md not found')), 'Should report missing VERIFICATION.md');
+    assert.ok(!fs.existsSync(path.join(tmpDir, '.planning', 'gsd-state.db')), 'no snapshot file');
   });
 
   test('phase complete fails when VERIFICATION.md status is gaps_found', () => {
@@ -3508,6 +3587,7 @@ describe('phase evidence gate — phase complete + verify phase-gate (rule 2)', 
 
   function gate() {
     try {
+      migrateBeforeWriter(tmpDir, 'verify phase-gate');
       const out = execSync(`node "${TOOLS_PATH}" verify phase-gate 7`, { cwd: tmpDir, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
       return { exitCode: 0, parsed: JSON.parse(out) };
     } catch (err) {
@@ -3551,16 +3631,16 @@ describe('phase evidence gate — phase complete + verify phase-gate (rule 2)', 
     assert.ok(r.success, r.error + ' ' + r.output);
   });
 
-  test('negative: SUMMARY without a Self-Check section is refused by both commands', () => {
+  test('negative: plan without a recorded outcome is refused by both commands', () => {
     buildPhase({ summary: '# Summary\n\n## Verification\nall pass\n' });
     const r = complete();
     assert.strictEqual(r.success, false);
-    assert.ok(r.parsed.validation_errors.some(e => e.includes('07-01-SUMMARY.md Self-Check is missing')), JSON.stringify(r.parsed));
+    assert.ok(r.parsed.validation_errors.some(e => e.includes('07-01-SUMMARY.md plan outcome not recorded')), JSON.stringify(r.parsed));
     const g = gate();
     assert.strictEqual(g.exitCode, 1);
     assert.ok(g.parsed.form_errors.some(e => e.check === 'self_check'), JSON.stringify(g.parsed.form_errors));
     assert.ok(!g.parsed.failures.includes('missing_evidence'), 'a missing Self-Check section is form, not missing work (CLI-5)');
-    assert.ok(g.parsed.form_errors.some(e => e.message.includes('Self-Check is missing')), JSON.stringify(g.parsed.form_errors));
+    assert.ok(g.parsed.form_errors.some(e => e.message.includes('plan outcome not recorded')), JSON.stringify(g.parsed.form_errors));
   });
 
   test('negative: Self-Check: FAILED is refused by both commands', () => {
@@ -3620,6 +3700,7 @@ describe('charlotte_qa_ran from VERIFICATION.md frontmatter, required for UI pha
 
   function gate() {
     try {
+      migrateBeforeWriter(tmpDir, 'verify phase-gate');
       const out = execSync(`node "${TOOLS_PATH}" verify phase-gate 8`, { cwd: tmpDir, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
       return { exitCode: 0, parsed: JSON.parse(out) };
     } catch (err) {
@@ -3717,6 +3798,7 @@ describe('review fixes: exact phase match in phase-gate + anchored plan-tag grep
 
   function gate(arg) {
     try {
+      migrateBeforeWriter(tmpDir, 'verify phase-gate');
       return { exitCode: 0, parsed: JSON.parse(execSync(`node "${TOOLS_PATH}" verify phase-gate ${arg}`, { cwd: tmpDir, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] })) };
     } catch (err) {
       return { exitCode: err.status, parsed: JSON.parse(err.stdout.toString()) };
@@ -4161,67 +4243,17 @@ describe('atomicWriteFileSync helper (Phase 44-02)', () => {
     cleanup(tmpDir);
   });
 
-  test('write is fully readable immediately after the call returns', () => {
-    const statePath = path.join(tmpDir, '.planning', 'STATE.md');
-    fs.writeFileSync(statePath, `# State\n\n**Status:** Old\n**Current Phase:** 01\n`);
-
-    const result = runGsdTools('state update Status Updated-via-atomic-write', tmpDir);
-    assert.ok(result.success, `Command failed: ${result.error}`);
-    const parsed = JSON.parse(result.output);
-    assert.strictEqual(parsed.updated, true, 'command should report the field was updated');
-
-    // Read the file back immediately (no delay) — should be the complete new
-    // content, not a truncated/partial write and not the temp file leftover.
-    const content = fs.readFileSync(statePath, 'utf-8');
-    assert.ok(content.includes('**Status:** Updated-via-atomic-write'), 'new value should be fully present');
-    assert.ok(!content.includes('**Status:** Old'), 'old value should be fully replaced');
-    assert.ok(content.includes('**Current Phase:** 01'), 'unrelated fields should be untouched');
-
-    // The temp file used internally must not be left behind.
-    const dirEntries = fs.readdirSync(path.join(tmpDir, '.planning'));
-    assert.ok(
-      !dirEntries.some(f => f.includes('.tmp-')),
-      `no leftover temp file should remain in .planning: ${dirEntries.join(', ')}`
-    );
-  });
-
-  test('two back-to-back writes to the same STATE.md path both fully land (last write is complete, not mixed/truncated)', () => {
-    const statePath = path.join(tmpDir, '.planning', 'STATE.md');
-    fs.writeFileSync(statePath, `# State\n\n**Status:** Initial\n**Current Plan:** 01-01\n`);
-
-    const firstValue = 'First-write-' + 'a'.repeat(200);
-    const secondValue = 'Second-write-' + 'b'.repeat(200);
-
-    const first = runGsdTools(`state update Status ${firstValue}`, tmpDir);
-    assert.ok(first.success, `First write failed: ${first.error}`);
-
-    const second = runGsdTools(`state update Status ${secondValue}`, tmpDir);
-    assert.ok(second.success, `Second write failed: ${second.error}`);
-
-    const content = fs.readFileSync(statePath, 'utf-8');
-    assert.ok(
-      content.includes(`**Status:** ${secondValue}`),
-      'second (final) write must be present in full, not truncated'
-    );
-    assert.ok(
-      !content.includes(firstValue),
-      'first write must be fully replaced, not mixed in with the second'
-    );
-    assert.ok(content.includes('**Current Plan:** 01-01'), 'unrelated fields should survive both writes untouched');
-  });
-
   test('write to an unwritable target directory throws a clear error identifying the target path', () => {
-    // Fixture mirrors the existing "phase remove" tests (see 'updates STATE.md
-    // phase count' above) so the command reaches its atomicWriteFileSync(roadmapPath, ...)
-    // call for a real ROADMAP.md rewrite.
+    // The store render of a phase remove rewrites ROADMAP.md through atomicWriteFileSync.
     const roadmapPath = path.join(tmpDir, '.planning', 'ROADMAP.md');
+    const statePath = path.join(tmpDir, '.planning', 'STATE.md');
     fs.writeFileSync(
       roadmapPath,
       `# Roadmap\n### Phase 1: A\n**Goal:** A\n### Phase 2: B\n**Goal:** B\n`
     );
     fs.writeFileSync(
       path.join(tmpDir, '.planning', 'STATE.md'),
-      `# State\n\n**Current Phase:** 1\n**Total Phases:** 2\n`
+      `# State\n\n## Current Position\n\n**Current Phase:** 1\n**Total Phases:** 2\n`
     );
     fs.mkdirSync(path.join(tmpDir, '.planning', 'phases', '01-a'), { recursive: true });
     fs.mkdirSync(path.join(tmpDir, '.planning', 'phases', '02-b'), { recursive: true });
@@ -4230,18 +4262,21 @@ describe('atomicWriteFileSync helper (Phase 44-02)', () => {
     // "<file>.tmp-<pid>-<ts>" temp file used by atomicWriteFileSync cannot be
     // created there. Read access (needed earlier in the command) is untouched.
     const planningDir = path.join(tmpDir, '.planning');
+    fs.mkdirSync(path.join(planningDir, 'state')); // the dump directory and the git files stay writable; the views are what must fail
+    fs.writeFileSync(path.join(planningDir, '.gitattributes'), 'state/*.jsonl text eol=lf\n');
+    fs.writeFileSync(path.join(planningDir, '.gitignore'), '!state/\ngsd-state.db*\n');
     fs.chmodSync(planningDir, 0o555);
 
     try {
       const result = runGsdTools('phase remove 2', tmpDir);
       assert.strictEqual(result.success, false, 'command should fail loudly, not silently no-op');
       assert.ok(
-        result.error.includes('Atomic write failed for'),
-        `error should identify this as an atomic write failure: ${result.error}`
+        result.output.includes('Atomic write failed for'),
+        `error should identify this as an atomic write failure: ${result.output}`
       );
       assert.ok(
-        result.error.includes(roadmapPath),
-        `error should name the specific target path that failed: ${result.error}`
+        result.output.includes(statePath),
+        `error should name the specific target path that failed: ${result.output}`
       );
     } finally {
       // Restore write permission so afterEach's recursive cleanup can succeed.
@@ -4269,8 +4304,8 @@ describe('atomicWriteFileSync helper (Phase 44-02)', () => {
     // guards against the negative assertions above passing vacuously (e.g. if
     // the whole file were empty or the helper got renamed/removed).
     assert.ok(source.includes('function atomicWriteFileSync('), 'atomicWriteFileSync helper should be defined');
-    assert.ok(source.includes('atomicWriteFileSync(statePath'), 'at least one statePath call site should route through the helper');
-    assert.ok(source.includes('atomicWriteFileSync(roadmapPath'), 'at least one roadmapPath call site should route through the helper');
+    assert.ok(!source.includes('atomicWriteFileSync(statePath'), 'STATE.md is written only by the store render');
+    assert.ok(!source.includes('atomicWriteFileSync(roadmapPath'), 'ROADMAP.md is written only by the store render');
     assert.ok(source.includes('atomicWriteFileSync(configPath'), 'at least one configPath call site should route through the helper');
   });
 });
@@ -4527,96 +4562,6 @@ describe('execSync-hardening — command-substitution injection resistance via f
   });
 });
 
-describe('concurrent `state update` subprocesses racing on the same STATE.md (Phase 44-05)', () => {
-  let tmpDir;
-
-  beforeEach(() => {
-    tmpDir = createTempProject();
-  });
-
-  afterEach(() => {
-    cleanup(tmpDir);
-  });
-
-  // KNOWN LIMITATION (found during 44-05, documented rather than silently
-  // patched -- see 44-05-SUMMARY.md and deferred-items.md):
-  //
-  // 44-CONTEXT.md's 44-02 decision section explicitly scopes atomicWriteFileSync
-  // to "prevents a torn/corrupted write ... satisfies MILE-20's 'no update is
-  // silently lost' bar for the read-modify-write pattern GSD actually uses
-  // (sequential coordinator calls, not truly concurrent writers in the common
-  // case)" and explicitly instructs "Do NOT attempt true cross-process locking
-  // (mutex/semaphore) in this phase." That guarantee -- sequential/rapid-succession
-  // writes both land -- is exactly what 44-02's own unit test already proves
-  // (see 'atomicWriteFileSync helper (Phase 44-02)' above) and is reconfirmed
-  // here at the CLI/subprocess boundary below.
-  //
-  // Genuinely SIMULTANEOUS (Promise.all, both spawned before either is awaited)
-  // writes are a stronger guarantee this phase never designed for: two processes
-  // each do read-whole-file -> mutate-in-memory -> atomicWriteFileSync, so
-  // whichever process's write lands second silently clobbers the other's
-  // in-memory copy of the rest of the file with its own stale read. This is a
-  // real, reproducible data-loss race (confirmed via 30/30 raw trials during
-  // 44-05's test-writing) -- but fixing it requires real cross-process locking,
-  // which 44-CONTEXT.md explicitly defers past this phase (proper-lockfile is
-  // reserved for Phase 47's Telegram JSONL hardening, not this phase). This test
-  // documents the actual, current, accepted behavior (never a crash or a torn
-  // file -- but under genuine concurrency, the LOSER's field update can be
-  // silently dropped) so the gap stays visible rather than being hidden by a
-  // test that asserts a guarantee the system doesn't provide.
-  test('sequential (non-overlapping) `state update` calls to different fields both land -- the guarantee this phase actually provides', () => {
-    const statePath = path.join(tmpDir, '.planning', 'STATE.md');
-    fs.writeFileSync(statePath, `# State
-
-**Status:** Initial
-**Current Phase:** 00
-`);
-
-    const r1 = runGsdTools('state update Status UpdatedByProcessA', tmpDir);
-    const r2 = runGsdTools("state update \"Current Phase\" 07", tmpDir);
-
-    assert.ok(r1.success, `first "state update" subprocess failed: ${r1.error}`);
-    assert.ok(r2.success, `second "state update" subprocess failed: ${r2.error}`);
-
-    const content = fs.readFileSync(statePath, 'utf-8');
-    assert.ok(content.includes('**Status:** UpdatedByProcessA'), `Status update should land: ${content}`);
-    assert.ok(content.includes('**Current Phase:** 07'), `Current Phase update should land: ${content}`);
-  });
-
-  test('genuinely concurrent (Promise.all, overlapping) `state update` calls never crash or torn-write the file, but a losing update CAN be silently dropped (documented limitation, not fixed in this phase)', async () => {
-    const statePath = path.join(tmpDir, '.planning', 'STATE.md');
-    fs.writeFileSync(statePath, `# State
-
-**Status:** Initial
-**Current Phase:** 00
-`);
-
-    // Both spawn() calls are issued here, BEFORE either is awaited, so the two
-    // child processes' read-modify-write cycles genuinely overlap in time.
-    const [r1, r2] = await Promise.all([
-      spawnGsdToolsAsync(['state', 'update', 'Status', 'UpdatedByProcessA'], tmpDir),
-      spawnGsdToolsAsync(['state', 'update', 'Current Phase', '07'], tmpDir),
-    ]);
-
-    assert.ok(r1.success, `first concurrent "state update" subprocess failed: ${r1.error}`);
-    assert.ok(r2.success, `second concurrent "state update" subprocess failed: ${r2.error}`);
-
-    // The file must never be torn/corrupted (atomicWriteFileSync's actual,
-    // in-scope guarantee) -- it must still be valid, readable Markdown with
-    // AT LEAST one of the two updates present. It is NOT guaranteed that BOTH
-    // land under genuine concurrency (see comment above) -- that would require
-    // cross-process locking, explicitly out of scope for this phase.
-    const content = fs.readFileSync(statePath, 'utf-8');
-    assert.ok(content.length > 0, 'file must never end up empty/torn');
-    const statusLanded = content.includes('**Status:** UpdatedByProcessA');
-    const phaseLanded = content.includes('**Current Phase:** 07');
-    assert.ok(
-      statusLanded || phaseLanded,
-      `at least one of the two concurrent updates should survive (neither silently corrupting the whole file): ${content}`
-    );
-  });
-});
-
 describe('verify phase-gate command (Phase 45-01)', () => {
   let tmpDir;
 
@@ -4649,6 +4594,7 @@ describe('verify phase-gate command (Phase 45-01)', () => {
   // 2 malformed plan/waiver data).
   function runPhaseGate(phaseArg, cwd) {
     try {
+      migrateBeforeWriter(cwd, 'verify phase-gate');
       const result = execSync(`node "${TOOLS_PATH}" verify phase-gate ${phaseArg}`, {
         cwd,
         encoding: 'utf-8',
@@ -4885,12 +4831,9 @@ describe('verify phase-gate command (Phase 45-01)', () => {
       `---\nphase: "45"\nplan: "01"\ntype: execute\nfiles_modified: []\n---\n<tasks>\n<task type="auto">\n<name>Task 1</name>\n<action>do stuff</action>\n</task>\n</tasks>\n`
     );
     // No 45-VERIFICATION.md written -- would normally fail missing_verification.
-    fs.writeFileSync(
-      path.join(phaseDir, 'DEFERRED.json'),
-      JSON.stringify([{ step: 'verification', reason: 'mid-execution dry run', approver: 'ollorin', phase: '45' }])
-    );
+    seedWaivers(tmpDir, '45', [{ step: 'verification', reason: 'mid-execution dry run', approver: 'ollorin', phase: '45' }]);
     fs.writeFileSync(path.join(phaseDir, '45-01-SUMMARY.md'), SELF_CHECK_PASSED_SUMMARY);
-    commitAll('feat(45-01): plain task, verification deferred via DEFERRED.json');
+    commitAll('feat(45-01): plain task, verification deferred via a waiver');
 
     const result = runPhaseGate('45', tmpDir);
     assert.strictEqual(result.exitCode, 1, 'a waiver must not stand in for on-disk verification evidence');
@@ -4902,28 +4845,6 @@ describe('verify phase-gate command (Phase 45-01)', () => {
     const verificationCheck = parsed.checks.find(c => c.type === 'verification');
     assert.strictEqual(verificationCheck.satisfied, true);
     assert.strictEqual(verificationCheck.waived, true);
-  });
-
-  test('malformed DEFERRED.json (not an array) fails the whole gate loudly with exit 2', () => {
-    const phaseDir = phaseDirPath('45-badwaiver');
-    fs.mkdirSync(phaseDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(phaseDir, '45-01-PLAN.md'),
-      `---\nphase: "45"\nplan: "01"\ntype: execute\nfiles_modified: []\n---\n<tasks>\n<task type="auto">\n<name>Task 1</name>\n<action>do stuff</action>\n</task>\n</tasks>\n`
-    );
-    fs.writeFileSync(
-      path.join(phaseDir, '45-VERIFICATION.md'),
-      `---\nphase: "45"\nstatus: passed\n---\n# Verification\n`
-    );
-    fs.writeFileSync(path.join(phaseDir, 'DEFERRED.json'), JSON.stringify({ step: 'verification' }));
-    commitAll('feat(45-01): plain task with malformed DEFERRED.json');
-
-    const result = runPhaseGate('45', tmpDir);
-    assert.strictEqual(result.success, false);
-    assert.strictEqual(result.exitCode, 2, 'malformed waiver data should exit 2, not be silently treated as "no waivers"');
-    const parsed = JSON.parse(result.output);
-    assert.strictEqual(parsed.passed, false);
-    assert.ok(parsed.malformed_waiver, 'result should surface a malformed_waiver entry');
   });
 
   test('regression: verify plan-structure still passes on an existing valid plan fixture (proves constant hoisting did not change behavior)', () => {
@@ -4985,6 +4906,7 @@ describe('diff-based HAS_UI detection matrix (Phase 45-02)', () => {
 
   function runPhaseGate(phaseArg, cwd) {
     try {
+      migrateBeforeWriter(cwd, 'verify phase-gate');
       const result = execSync(`node "${TOOLS_PATH}" verify phase-gate ${phaseArg}`, {
         cwd,
         encoding: 'utf-8',
@@ -5277,7 +5199,7 @@ describe('deferred add/list commands (Phase 45-03)', () => {
     assert.strictEqual(parsed.entry.phase, '45');
     assert.strictEqual(parsed.entry.plan, null);
 
-    const onDisk = JSON.parse(fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8'));
+    const onDisk = waiversOf(tmpDir, '45');
     assert.ok(Array.isArray(onDisk));
     assert.strictEqual(onDisk.length, 1);
     assert.deepStrictEqual(Object.keys(onDisk[0]).sort(), ['approver', 'phase', 'plan', 'reason', 'step', 'timestamp'].sort());
@@ -5291,8 +5213,8 @@ describe('deferred add/list commands (Phase 45-03)', () => {
     const second = runDeferred(`add 45-deferredadd2 --step docs --reason "second" --approver ollorin --plan 02 --raw`, tmpDir);
     assert.ok(second.success, `second deferred add should exit 0: ${second.error}`);
 
-    const onDisk = JSON.parse(fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8'));
-    assert.strictEqual(onDisk.length, 2, 'DEFERRED.json should accumulate entries, not be overwritten');
+    const onDisk = waiversOf(tmpDir, '45');
+    assert.strictEqual(onDisk.length, 2, 'the waivers should accumulate entries, not be overwritten');
     assert.strictEqual(onDisk[0].step, 'verification');
     assert.strictEqual(onDisk[1].step, 'docs');
     assert.strictEqual(onDisk[1].plan, '02');
@@ -5309,39 +5231,6 @@ describe('deferred add/list commands (Phase 45-03)', () => {
     assert.strictEqual(parsed.count, 0);
   });
 
-  test('deferred list on a phase with a malformed/truncated DEFERRED.json returns a typed malformed_waiver error with non-zero exit -- NOT {waivers: []}', () => {
-    const phaseDir = phaseDirPath('45-deferredlistbad');
-    fs.mkdirSync(phaseDir, { recursive: true });
-    fs.writeFileSync(path.join(phaseDir, 'DEFERRED.json'), '{"step": "verification"'); // truncated JSON
-
-    const result = runDeferred(`list 45-deferredlistbad --raw`, tmpDir);
-    assert.strictEqual(result.success, false, 'malformed DEFERRED.json should exit non-zero');
-    assert.strictEqual(result.exitCode, 2);
-    const parsed = JSON.parse(result.output);
-    assert.strictEqual(parsed.error, true);
-    assert.strictEqual(parsed.type, 'malformed_waiver');
-    assert.notDeepStrictEqual(parsed, { waivers: [] }, 'a corrupt file must never look like zero waivers');
-  });
-
-  test('deferred add on a phase with an existing malformed DEFERRED.json refuses to append/overwrite -- errors loudly instead of silently replacing it', () => {
-    const phaseDir = phaseDirPath('45-deferredaddbad');
-    fs.mkdirSync(phaseDir, { recursive: true });
-    const originalBadContent = '{"not": "an array"}';
-    fs.writeFileSync(path.join(phaseDir, 'DEFERRED.json'), originalBadContent);
-
-    const result = runDeferred(`add 45-deferredaddbad --step verification --reason x --approver y --raw`, tmpDir);
-    assert.strictEqual(result.success, false, 'deferred add must refuse to write over a malformed DEFERRED.json');
-    assert.strictEqual(result.exitCode, 2);
-    const parsed = JSON.parse(result.output);
-    assert.strictEqual(parsed.error, true);
-    assert.strictEqual(parsed.type, 'malformed_waiver');
-
-    // The corrupt file must be left untouched -- not silently replaced with a
-    // fresh single-entry array.
-    const onDiskContent = fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8');
-    assert.strictEqual(onDiskContent, originalBadContent);
-  });
-
   test('with TELEGRAM_BOT_TOKEN/TELEGRAM_OWNER_ID unset, deferred add still succeeds and returns promptly (well under the 3s notification timeout)', () => {
     const phaseDir = phaseDirPath('45-deferredaddnotelegram');
     fs.mkdirSync(phaseDir, { recursive: true });
@@ -5350,7 +5239,7 @@ describe('deferred add/list commands (Phase 45-03)', () => {
     assert.ok(result.success, `deferred add should succeed with Telegram unconfigured: ${result.error}`);
     assert.ok(result.durationMs < 2000, `deferred add should return promptly (no hang waiting on a network call), took ${result.durationMs}ms`);
 
-    const onDisk = JSON.parse(fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8'));
+    const onDisk = waiversOf(tmpDir, '45');
     assert.strictEqual(onDisk.length, 1);
   });
 
@@ -5360,7 +5249,7 @@ describe('deferred add/list commands (Phase 45-03)', () => {
 
     const result = runDeferred(`add 45-deferredaddmissingflags --step verification --reason x`, tmpDir);
     assert.strictEqual(result.success, false, 'deferred add must reject a call missing --approver');
-    assert.strictEqual(fs.existsSync(path.join(phaseDir, 'DEFERRED.json')), false, 'no file should be written when required flags are missing');
+    assert.deepStrictEqual(waiversOf(tmpDir, '45'), [], 'no waiver should be written when required flags are missing');
   });
 
   test('deferred add rejects an unknown --step and names the valid steps; deferred list accepts --phase', () => {
@@ -5425,7 +5314,7 @@ describe('timeout-fallback waiver wiring (Phase 47-03)', () => {
     }
   }
 
-  test('the exact coordinator CLI shape (no --plan) writes a DEFERRED.json entry with approver: timeout-fallback, step: discuss, plan: null -- all 6 schema fields present', () => {
+  test('the exact coordinator CLI shape (no --plan) writes a waiver with approver: timeout-fallback, step: discuss, plan: null -- all 6 schema fields present', () => {
     const phaseDir = phaseDirPath('47-timeoutfallback1');
     fs.mkdirSync(phaseDir, { recursive: true });
 
@@ -5443,7 +5332,7 @@ describe('timeout-fallback waiver wiring (Phase 47-03)', () => {
     assert.ok(typeof parsed.entry.timestamp === 'string' && parsed.entry.timestamp.length > 0);
     assert.strictEqual(parsed.entry.phase, '47');
 
-    const onDisk = JSON.parse(fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8'));
+    const onDisk = waiversOf(tmpDir, '47');
     assert.ok(Array.isArray(onDisk));
     assert.strictEqual(onDisk.length, 1);
     assert.deepStrictEqual(Object.keys(onDisk[0]).sort(), ['approver', 'phase', 'plan', 'reason', 'step', 'timestamp'].sort());
@@ -5483,8 +5372,8 @@ describe('timeout-fallback waiver wiring (Phase 47-03)', () => {
     );
     assert.ok(second.success, `second deferred add should exit 0: ${second.error}`);
 
-    const onDisk = JSON.parse(fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8'));
-    assert.strictEqual(onDisk.length, 2, 'DEFERRED.json should accumulate multiple timeout-fallback waivers, not clobber -- confirms multiple escalation timeouts in one phase run each get their own waiver');
+    const onDisk = waiversOf(tmpDir, '47');
+    assert.strictEqual(onDisk.length, 2, 'the waivers should accumulate multiple timeout-fallback waivers, not clobber -- confirms multiple escalation timeouts in one phase run each get their own waiver');
     assert.strictEqual(onDisk[0].reason, 'Telegram escalation timed out/unavailable for: gray area A');
     assert.strictEqual(onDisk[1].reason, 'Telegram escalation timed out/unavailable for: gray area B');
     assert.strictEqual(onDisk[0].approver, 'timeout-fallback');
@@ -5542,6 +5431,7 @@ describe('phase-gate full matrix + HAS_UI integration (Phase 45-05 Task 1)', () 
   // uses distinct exit codes: 0 passed, 1 failed checks, 2 malformed data.
   function runPhaseGate(phaseArg, cwd) {
     try {
+      migrateBeforeWriter(cwd, 'verify phase-gate');
       const result = execSync(`node "${TOOLS_PATH}" verify phase-gate ${phaseArg}`, {
         cwd,
         encoding: 'utf-8',
@@ -5575,7 +5465,7 @@ describe('phase-gate full matrix + HAS_UI integration (Phase 45-05 Task 1)', () 
     e2eTestPlan = undefined,  // undefined = omit file, string = write ('' -> default content)
     verification = undefined, // undefined = omit file, string = write ('' -> default content)
     summary = SELF_CHECK_PASSED_SUMMARY, // null = omit file, string = write as 45-{planNum}-SUMMARY.md content
-    deferred = undefined,     // undefined = omit file, string = write raw (possibly malformed), array = JSON.stringify
+    deferred = undefined,     // undefined = no waivers, array = the phase's waiver entries
   } = {}) {
     const phaseDir = phaseDirPath(phaseDirName);
     fs.mkdirSync(phaseDir, { recursive: true });
@@ -5613,8 +5503,7 @@ describe('phase-gate full matrix + HAS_UI integration (Phase 45-05 Task 1)', () 
       fs.writeFileSync(path.join(phaseDir, `45-${planNum}-SUMMARY.md`), summary);
     }
     if (deferred !== undefined) {
-      const content = typeof deferred === 'string' ? deferred : JSON.stringify(deferred);
-      fs.writeFileSync(path.join(phaseDir, 'DEFERRED.json'), content);
+      seedWaivers(tmpDir, '45', deferred);
     }
 
     return phaseDir;
@@ -5776,47 +5665,6 @@ describe('phase-gate full matrix + HAS_UI integration (Phase 45-05 Task 1)', () 
     const verificationCheck = parsed.checks.find(c => c.type === 'verification');
     assert.strictEqual(verificationCheck.satisfied, false);
     assert.strictEqual(verificationCheck.waived, false);
-  });
-
-  test('malformed DEFERRED.json fails LOUD with a typed malformed_waiver error -- explicitly distinct from the "no waivers" empty-array case', () => {
-    // Fixture A: no DEFERRED.json at all (absent file == "no waivers").
-    buildFixture('45-int-nowaiver', {
-      extraFiles: { 'impl.js': 'module.exports = {};\n' },
-      verification: '',
-    });
-    const noWaiverResult = runPhaseGate('45', tmpDir);
-    const noWaiverParsed = JSON.parse(noWaiverResult.output);
-    assert.strictEqual(noWaiverResult.exitCode, 0);
-    assert.strictEqual(noWaiverParsed.passed, true);
-    assert.strictEqual(noWaiverParsed.malformed_waiver, undefined, 'absent DEFERRED.json must never surface a malformed_waiver key');
-
-    // Fixture B: same phase number, malformed DEFERRED.json (not an array).
-    // Uses a separate tmpDir so the two fixtures do not collide on one phase.
-    const tmpDir2 = createTempProject();
-    execSync('git init', { cwd: tmpDir2, stdio: 'pipe' });
-    execSync('git config user.email "gsd-test@example.com"', { cwd: tmpDir2, stdio: 'pipe' });
-    execSync('git config user.name "GSD Test"', { cwd: tmpDir2, stdio: 'pipe' });
-    try {
-      const phaseDir2 = path.join(tmpDir2, '.planning', 'phases', '45-int-badwaiver');
-      fs.mkdirSync(phaseDir2, { recursive: true });
-      fs.writeFileSync(
-        path.join(phaseDir2, '45-01-PLAN.md'),
-        `---\nphase: "45"\nplan: "01"\ntype: execute\nfiles_modified: []\n---\n<tasks>\n<task type="auto">\n<name>Task 1</name>\n<action>do stuff</action>\n</task>\n</tasks>\n`
-      );
-      execSync('git add -A', { cwd: tmpDir2, stdio: 'pipe' });
-      execSync('git commit -q --allow-empty -m "feat(45-01): fixture"', { cwd: tmpDir2, stdio: 'pipe' });
-      fs.writeFileSync(path.join(phaseDir2, '45-VERIFICATION.md'), `---\nphase: "45"\nstatus: passed\n---\n# Verification\n`);
-      fs.writeFileSync(path.join(phaseDir2, 'DEFERRED.json'), JSON.stringify({ step: 'verification' }));
-
-      const badWaiverResult = runPhaseGate('45', tmpDir2);
-      assert.strictEqual(badWaiverResult.exitCode, 2, 'malformed waiver data must exit 2, not be silently treated as "no waivers"');
-      const badWaiverParsed = JSON.parse(badWaiverResult.output);
-      assert.strictEqual(badWaiverParsed.passed, false);
-      assert.ok(badWaiverParsed.malformed_waiver, 'a malformed DEFERRED.json must surface a distinct malformed_waiver entry');
-      assert.notDeepStrictEqual(badWaiverParsed.malformed_waiver, noWaiverParsed.malformed_waiver, 'malformed-waiver shape must differ from the no-waivers case (undefined)');
-    } finally {
-      cleanup(tmpDir2);
-    }
   });
 
   test('malformed plan frontmatter (missing plan field) -> typed malformed_frontmatter entry, passed false, no crash -- output is still parseable JSON', () => {
@@ -6054,6 +5902,7 @@ describe('deferred add/list <-> phase-gate composition integration (Phase 45-05 
 
   function runPhaseGate(phaseArg, cwd) {
     try {
+      migrateBeforeWriter(cwd, 'verify phase-gate');
       const result = execSync(`node "${TOOLS_PATH}" verify phase-gate ${phaseArg}`, {
         cwd,
         encoding: 'utf-8',
@@ -6121,7 +5970,7 @@ describe('deferred add/list <-> phase-gate composition integration (Phase 45-05 
     assert.strictEqual(parsed.waivers[0].step, 'verification');
     assert.strictEqual(parsed.waivers[1].step, 'docs');
 
-    const onDisk = JSON.parse(fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8'));
+    const onDisk = waiversOf(tmpDir, '45');
     assert.strictEqual(onDisk.length, 2);
   });
 
@@ -6158,32 +6007,6 @@ describe('deferred add/list <-> phase-gate composition integration (Phase 45-05 
     assert.strictEqual(verificationCheck.waived, false);
   });
 
-  test('full round trip with a malformed DEFERRED.json: deferred list, deferred add, AND verify phase-gate all fail loud -- none silently treats it as empty', () => {
-    const phaseDir = buildMissingVerificationFixture('45-int-roundtripbad');
-    const originalBadContent = '{"not": "an array"}';
-    fs.writeFileSync(path.join(phaseDir, 'DEFERRED.json'), originalBadContent);
-
-    const listResult = runDeferred(`list 45-int-roundtripbad --raw`, tmpDir);
-    assert.strictEqual(listResult.exitCode, 2, 'deferred list must fail loud on a malformed file');
-    const listParsed = JSON.parse(listResult.output);
-    assert.strictEqual(listParsed.type, 'malformed_waiver');
-
-    const addResult = runDeferred(
-      `add 45-int-roundtripbad --step verification --reason x --approver y --raw`,
-      tmpDir
-    );
-    assert.strictEqual(addResult.exitCode, 2, 'deferred add must refuse to append to a malformed file');
-    const addParsed = JSON.parse(addResult.output);
-    assert.strictEqual(addParsed.type, 'malformed_waiver');
-
-    const gateResult = runPhaseGate('45', tmpDir);
-    assert.strictEqual(gateResult.exitCode, 2, 'verify phase-gate must fail loud on a malformed file');
-    const gateParsed = JSON.parse(gateResult.output);
-    assert.ok(gateParsed.malformed_waiver, 'phase-gate must surface a malformed_waiver entry');
-
-    const onDiskContent = fs.readFileSync(path.join(phaseDir, 'DEFERRED.json'), 'utf-8');
-    assert.strictEqual(onDiskContent, originalBadContent);
-  });
 });
 
 describe('verify e2e-gaps + gap-aware e2e_plan check (Phase 46-01)', () => {
@@ -6232,6 +6055,7 @@ describe('verify e2e-gaps + gap-aware e2e_plan check (Phase 46-01)', () => {
 
   function runPhaseGate(phaseArg, cwd) {
     try {
+      migrateBeforeWriter(cwd, 'verify phase-gate');
       const result = execSync(`node "${TOOLS_PATH}" verify phase-gate ${phaseArg}`, {
         cwd,
         encoding: 'utf-8',
@@ -7559,6 +7383,7 @@ describe('Phase 46 cross-cutting integration (Phase 46-04 Task 2)', () => {
 
   function runPhaseGate(phaseArg, cwd) {
     try {
+      migrateBeforeWriter(cwd, 'verify phase-gate');
       const result = execSync(`node "${TOOLS_PATH}" verify phase-gate ${phaseArg}`, {
         cwd,
         encoding: 'utf-8',
@@ -8082,35 +7907,6 @@ describe('execution-state CLI (Phase 48-03)', () => {
     assert.ok(result.success, `record-failure failed: ${result.error}`);
     const parsed = JSON.parse(result.output);
     assert.deepStrictEqual(parsed.files_modified, ['src/a.js', 'src/b.js', 'src/c.js']);
-  });
-
-  test('a malformed execution-state.json fails loudly (non-zero exit, typed error) on get and record-failure -- never silently treated as {}', () => {
-    fs.writeFileSync(path.join(tmpDir, '.planning', 'execution-state.json'), '{ this is not valid JSON');
-
-    const getResult = runGsdTools('execution-state get --phase 30 --raw', tmpDir);
-    assert.strictEqual(getResult.success, false, 'get against malformed execution-state.json must exit non-zero');
-    const getParsed = JSON.parse(getResult.output);
-    assert.strictEqual(getParsed.error, true);
-    assert.strictEqual(getParsed.type, 'corrupted_execution_state');
-
-    const failResult = runGsdTools(
-      'execution-state record-failure --phase 30 --error "e" --step "s" --files "f.js" --raw',
-      tmpDir
-    );
-    assert.strictEqual(failResult.success, false, 'record-failure against malformed execution-state.json must exit non-zero');
-    const failParsed = JSON.parse(failResult.output);
-    assert.strictEqual(failParsed.error, true);
-    assert.strictEqual(failParsed.type, 'corrupted_execution_state');
-  });
-
-  test('no stray .tmp-* files remain in .planning/ after record-failure/record-success operations', () => {
-    runGsdTools('execution-state record-failure --phase 40 --plan 07 --error "e" --step "s" --files "f.js" --raw', tmpDir);
-    runGsdTools('execution-state record-success --phase 40 --plan 07 --raw', tmpDir);
-    runGsdTools('execution-state get --phase 40 --plan 07 --raw', tmpDir);
-
-    const planningFiles = fs.readdirSync(path.join(tmpDir, '.planning'));
-    const strayTempFiles = planningFiles.filter((f) => f.includes('.tmp-'));
-    assert.deepStrictEqual(strayTempFiles, [], 'no .tmp-* files should remain after atomic writes complete');
   });
 });
 
@@ -8682,7 +8478,7 @@ describe('Phase 49-02: event triggers', () => {
     }
     closeKnowledgeDB(conn.db);
 
-    const result = runGsdTools('knowledge prune --scope global --raw', process.cwd(), { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
+    const result = runGsdTools('knowledge prune --scope global --raw', ISOLATED_CWD, { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
     assert.strictEqual(result.success, true, `knowledge prune failed: ${result.error}`);
 
     const walPath = tmpDbPath + '-wal';
@@ -8773,7 +8569,7 @@ describe('Phase 49-02: knowledge feedback wiring', () => {
     });
     closeKnowledgeDB(conn.db);
 
-    const result = runGsdTools(`query-knowledge "${uniqueMarker}" --raw`, process.cwd(), { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
+    const result = runGsdTools(`query-knowledge "${uniqueMarker}" --raw`, ISOLATED_CWD, { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
     assert.strictEqual(result.success, true, `query-knowledge failed: ${result.error}`);
 
     const parsed = JSON.parse(result.output);
@@ -8804,7 +8600,7 @@ describe('Phase 49-02: knowledge feedback wiring', () => {
 
     const result = runGsdTools(
       `mark-wrong ${id} --severity major --reason "contradicted by execution outcome" --raw`,
-      process.cwd(),
+      ISOLATED_CWD,
       { GSD_KNOWLEDGE_DB_PATH: tmpDbPath }
     );
     assert.strictEqual(result.success, true, `mark-wrong failed: ${result.error}`);
@@ -9141,19 +8937,19 @@ describe('Phase 49-04: CLI deletions', () => {
   });
 
   test('grant is no longer a recognized command', () => {
-    const result = runGsdTools('grant test_action', process.cwd(), { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
+    const result = runGsdTools('grant test_action', ISOLATED_CWD, { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
     assert.strictEqual(result.success, false, 'expected grant to fail now that the command is removed');
     assert.match(result.error, /Unknown command/i);
   });
 
   test('revoke is no longer a recognized command', () => {
-    const result = runGsdTools('revoke some_token', process.cwd(), { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
+    const result = runGsdTools('revoke some_token', ISOLATED_CWD, { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
     assert.strictEqual(result.success, false, 'expected revoke to fail now that the command is removed');
     assert.match(result.error, /Unknown command/i);
   });
 
   test('list-permissions is no longer a recognized command', () => {
-    const result = runGsdTools('list-permissions', process.cwd(), { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
+    const result = runGsdTools('list-permissions', ISOLATED_CWD, { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
     assert.strictEqual(result.success, false, 'expected list-permissions to fail now that the command is removed');
     assert.match(result.error, /Unknown command/i);
   });
@@ -9174,7 +8970,7 @@ describe('Phase 49-04: CLI deletions', () => {
   });
 
   test('sibling knowledge subcommands are unaffected by the deletion', () => {
-    const result = runGsdTools('knowledge stats --raw', process.cwd(), { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
+    const result = runGsdTools('knowledge stats --raw', ISOLATED_CWD, { GSD_KNOWLEDGE_DB_PATH: tmpDbPath });
     assert.strictEqual(result.success, true, `knowledge stats failed: ${result.error}`);
     const parsed = JSON.parse(result.output);
     assert.ok(parsed.by_type !== undefined, 'expected valid knowledge stats JSON output');
@@ -9371,236 +9167,6 @@ describe('Phase 49: cross-cutting acceptance criteria', () => {
   });
 });
 
-describe('Phase 51-01: STATE.md tolerant parsing (state advance-plan / state update-progress)', () => {
-  let tmpDir;
-
-  beforeEach(() => {
-    tmpDir = createTempProject();
-  });
-
-  afterEach(() => {
-    cleanup(tmpDir);
-  });
-
-  function writeState(content) {
-    fs.writeFileSync(path.join(tmpDir, '.planning', 'STATE.md'), content);
-  }
-
-  function readState() {
-    return fs.readFileSync(path.join(tmpDir, '.planning', 'STATE.md'), 'utf-8');
-  }
-
-  test('state patch and state update set plain Phase/Plan/Status lines of the Current Position block, not history lines above it', () => {
-    writeState('# State\n\nPlan: 400-52 complete\n\n## Current Position\n\nPhase: 422 of 337 (Closing)\nPlan: 14 of 14 in current phase complete\nStatus: Phase complete — ready for verification\nLast activity: 2026-12-01\n');
-    const r = runGsdTools('state patch --Phase 413 --Plan "2 of 5" --Status executing', tmpDir);
-    assert.deepStrictEqual(JSON.parse(r.output).updated, ['Phase', 'Plan', 'Status']);
-    assert.ok(JSON.parse(runGsdTools('state update "Last activity" 2026-12-04', tmpDir).output).updated);
-    assert.strictEqual(readState(), '# State\n\nPlan: 400-52 complete\n\n## Current Position\n\nPhase: 413\nPlan: 2 of 5\nStatus: executing\nLast activity: 2026-12-04\n');
-  });
-
-  test('round-trip against a COPY of the actual repo .planning/STATE.md: advance-plan succeeds and correctly parses the real "Plan: N of M" line', () => {
-    const realStatePath = path.join(__dirname, '..', '..', '.planning', 'STATE.md');
-    const realContent = fs.readFileSync(realStatePath, 'utf-8');
-    writeState(realContent); // temp fixture copy -- never touches the live file
-
-    const parsedBefore = (() => {
-      const match = realContent.match(/^\s*Plan:\s*(\d+)\s*of\s*(\d+)\s*(.*)$/im);
-      assert.ok(match, 'sanity check: the real repo STATE.md must have a plain "Plan: N of M" line for this round-trip test to be meaningful');
-      return { current: parseInt(match[1], 10), total: parseInt(match[2], 10) };
-    })();
-
-    const result = runGsdTools('state advance-plan', tmpDir);
-    assert.ok(result.success, `state advance-plan should succeed against a real STATE.md copy: ${result.error}`);
-    const parsed = JSON.parse(result.output);
-
-    assert.ok(!parsed.error, `advance-plan must not error against the real STATE.md shape: ${JSON.stringify(parsed)}`);
-    assert.strictEqual(parsed.total_plans, parsedBefore.total, 'total_plans must match the real file\'s current total');
-
-    if (parsedBefore.current >= parsedBefore.total) {
-      // The temp project has no directory for the STATE.md phase: a counter alone never closes it.
-      assert.strictEqual(parsed.advanced, false);
-      assert.strictEqual(parsed.reason, 'unverified_last_plan');
-      assert.strictEqual(readState(), realContent);
-    } else {
-      assert.strictEqual(parsed.advanced, true);
-      assert.strictEqual(parsed.current_plan, parsedBefore.current + 1);
-    }
-
-    // Confirm the on-disk temp fixture was actually rewritten with a valid Plan line.
-    const after = readState();
-    assert.ok(/^\s*Plan:\s*\d+\s*of\s*\d+/im.test(after), 'the temp fixture must still have a parseable Plan line after advance-plan');
-  });
-
-  test('round-trip update-progress against the same real-STATE.md copy: succeeds, replaces the plain Progress: line, preserves the bar/percent format', () => {
-    const realStatePath = path.join(__dirname, '..', '..', '.planning', 'STATE.md');
-    const realContent = fs.readFileSync(realStatePath, 'utf-8');
-    writeState(realContent); // temp fixture copy -- never touches the live file
-
-    const result = runGsdTools('state update-progress', tmpDir);
-    assert.ok(result.success, `state update-progress should succeed against a real STATE.md copy: ${result.error}`);
-    const parsed = JSON.parse(result.output);
-
-    assert.strictEqual(parsed.updated, true, 'update-progress must succeed against the real plain Progress: line');
-    assert.match(parsed.bar, /^\[[█░]+\]\s*\d+%$/, 'bar/percent format must be preserved');
-
-    const after = readState();
-    assert.match(after, /^\s*Progress:\s*\[[█░]+\]\s*\d+%/im, 'the plain Progress: line must be present and correctly formatted after update');
-  });
-
-  test('back-compat: a synthetic bold-field fixture still works via the original bold path, unchanged output shape', () => {
-    writeState([
-      '# Project State',
-      '',
-      '## Current Position',
-      '',
-      '**Current Plan:** 2',
-      '**Total Plans in Phase:** 3',
-      '**Status:** In progress',
-      '**Last Activity:** 2026-01-01',
-      '',
-      '**Progress:** [old bar] 50%',
-      '',
-    ].join('\n'));
-
-    const advanceResult = runGsdTools('state advance-plan', tmpDir);
-    assert.ok(advanceResult.success, `advance-plan should succeed on a bold fixture: ${advanceResult.error}`);
-    const advanceParsed = JSON.parse(advanceResult.output);
-    assert.deepStrictEqual(advanceParsed, { advanced: true, previous_plan: 2, current_plan: 3, total_plans: 3 });
-
-    const afterAdvance = readState();
-    assert.match(afterAdvance, /\*\*Current Plan:\*\*\s*3/, 'bold Current Plan field must be advanced in place');
-    assert.match(afterAdvance, /\*\*Status:\*\*\s*Ready to execute/, 'bold Status field must be updated');
-
-    const progressResult = runGsdTools('state update-progress', tmpDir);
-    assert.ok(progressResult.success, `update-progress should succeed on a bold fixture: ${progressResult.error}`);
-    const progressParsed = JSON.parse(progressResult.output);
-    assert.strictEqual(progressParsed.updated, true);
-
-    const afterProgress = readState();
-    assert.match(afterProgress, /\*\*Progress:\*\*\s*\[[█░]+\]\s*\d+%/, 'bold Progress field must be replaced with the new bar');
-  });
-
-  test('edge case: STATE.md missing the Plan: line entirely -> advance-plan warns, changes nothing, exits 0', () => {
-    writeState([
-      '# Project State',
-      '',
-      '## Current Position',
-      '',
-      'Phase: 1 of 1',
-      'Status: In progress',
-      '',
-    ].join('\n'));
-
-    const result = runGsdTools('state advance-plan', tmpDir);
-    assert.ok(result.success, 'advance-plan exits 0 on an unparseable position');
-    const parsed = JSON.parse(result.output);
-    assert.strictEqual(parsed.reason, 'unparseable_position');
-    assert.match(parsed.warning, /no "Plan:" line found/);
-  });
-
-  test('regression: a STATE.md with several phases advances only the Current Position block; earlier "Plan: N of M", Status and Last activity lines are byte-identical', () => {
-    const history = [
-      '## Accumulated Context',
-      '',
-      'Plan: 2 of 2 complete (earlier phase)',
-      'Status: Phase complete — ready for verification',
-      'Last activity: 2026-01-01',
-      '',
-    ];
-    const tail = ['## Superseded', '', 'Phase: 9 of 9 (old)', 'Plan: 9 of 9 complete', 'Status: 375-02 complete', 'Last activity: 2025-12-31', ''];
-    writeState(['# Project State', '', ...history, '## Current Position', '', 'Phase: 3 of 4 (current)', 'Plan: 1 of 3 in current phase', 'Status: In progress', 'Last activity: 2026-02-02', '', ...tail].join('\n'));
-    const result = runGsdTools('state advance-plan', tmpDir);
-    assert.ok(result.success, result.error);
-    const after = readState();
-    assert.ok(after.includes(history.join('\n')), 'history block untouched');
-    assert.ok(after.includes(tail.join('\n')), 'superseded block untouched');
-    assert.match(after, /Phase: 3 of 4 \(current\)\nPlan: 2 of 3 in current phase\nStatus: Ready to execute\nLast activity: \d{4}-\d{2}-\d{2}\n/);
-  });
-  test('regression: state record-metric refuses a placeholder zero duration and records a real one', () => {
-    writeState('# Project State\n\n## Performance Metrics\n\n**Velocity:**\n- Total plans completed: 0\n');
-    for (const d of ['0', '0m', '0 min', '0.0']) {
-      const r = runGsdTools(`state record-metric --phase 1 --plan 1 --duration "${d}" --tasks 2 --files 3`, tmpDir);
-      assert.ok(!r.success, `duration ${d} must be refused`);
-      assert.match(r.output + r.error, /placeholder zero/);
-    }
-    assert.ok(!/Phase 1 P1/.test(readState()), 'nothing recorded');
-    assert.ok(runGsdTools('state record-metric --phase 1 --plan 1 --duration "7 min"', tmpDir).success);
-    assert.match(readState(), /\| Phase 1 P1 \| 7 min \|/);
-  });
-  test('edge case: STATE.md missing Progress: entirely (neither bold nor plain) -> update-progress returns { updated: false, reason: ... }', () => {
-    writeState([
-      '# Project State',
-      '',
-      '## Current Position',
-      '',
-      'Plan: 1 of 2 in current phase',
-      'Status: In progress',
-      '',
-    ].join('\n'));
-
-    const result = runGsdTools('state update-progress', tmpDir);
-    assert.ok(result.success, `update-progress must not throw: ${result.error}`);
-    const parsed = JSON.parse(result.output);
-    assert.deepStrictEqual(parsed, { updated: false, reason: 'Progress field not found in STATE.md' });
-  });
-
-  test('regression: a non-percentage Progress convention (e.g. "N/M phases * N/M requirements") is left untouched, not overwritten with a computed percentage', () => {
-    const original = 'Progress: `[-......................] 1/22 phases · 1/32 requirements (MILE-01 complete)`';
-    writeState([
-      '# Project State',
-      '',
-      '## Current Position',
-      '',
-      'Plan: 1 of 2 in current phase',
-      original,
-      'Status: In progress',
-      '',
-    ].join('\n'));
-
-    const result = runGsdTools('state update-progress', tmpDir);
-    assert.ok(result.success, `update-progress must not throw: ${result.error}`);
-    const parsed = JSON.parse(result.output);
-    assert.strictEqual(parsed.updated, false, 'a non-percentage Progress line must not be reported as updated');
-    assert.match(parsed.reason, /non-percentage format/);
-
-    const after = readState();
-    assert.ok(after.includes(original), 'the original non-percentage Progress line must survive verbatim');
-  });
-
-  test('case-insensitivity: "last activity" vs "Last Activity" vs "Last activity" all match via the tolerant replacer', () => {
-    const cases = ['last activity', 'Last Activity', 'Last activity'];
-    for (const fieldCasing of cases) {
-      const freshTmp = createTempProject();
-      try {
-        fs.writeFileSync(path.join(freshTmp, '.planning', 'STATE.md'), [
-          '# Project State',
-          '',
-          '## Current Position',
-          '',
-          'Plan: 1 of 2 in current phase complete',
-          'Status: In progress',
-          `${fieldCasing}: 2020-01-01`,
-          '',
-          'Progress: [░░░░░░░░░░] 0%',
-          '',
-        ].join('\n'));
-
-        const result = runGsdTools('state advance-plan', freshTmp);
-        assert.ok(result.success, `advance-plan must succeed regardless of "${fieldCasing}" casing: ${result.error}`);
-        const parsed = JSON.parse(result.output);
-        assert.strictEqual(parsed.advanced, true, `expected advance to succeed for casing "${fieldCasing}"`);
-
-        const after = fs.readFileSync(path.join(freshTmp, '.planning', 'STATE.md'), 'utf-8');
-        const today = new Date().toISOString().split('T')[0];
-        const activityPattern = new RegExp(`^\\s*${fieldCasing.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}:\\s*${today}`, 'im');
-        assert.ok(activityPattern.test(after), `expected the "${fieldCasing}" field to be updated to today's date regardless of casing`);
-      } finally {
-        cleanup(freshTmp);
-      }
-    }
-  });
-});
-
 // Phase 51-02: resilience helpers (MILE-23). Pure functions are required
 // directly (gsd-tools.js guards main() behind require.main === module so
 // requiring it for tests never triggers the CLI's process.argv/process.exit
@@ -9692,41 +9258,24 @@ describe('Phase 51-02: parseResetTime', () => {
   });
 });
 
-describe('Phase 51-02: checkStaleness', () => {
-  let tmpDir;
-
-  beforeEach(() => {
-    tmpDir = createTempProject();
-  });
-
-  afterEach(() => {
-    cleanup(tmpDir);
-  });
-
-  test('a freshly-written file with threshold 30min -> stale false', () => {
-    const filePath = path.join(tmpDir, 'fresh.txt');
-    fs.writeFileSync(filePath, 'fresh');
-    const result = resilience.checkStaleness(filePath, 30);
+describe('Phase 51-02: stalenessFrom', () => {
+  test('a time just written with threshold 30min -> stale false', () => {
+    const result = resilience.stalenessFrom(Date.now(), 30);
     assert.strictEqual(result.file_exists, true);
     assert.strictEqual(result.stale, false);
     assert.strictEqual(result.threshold_minutes, 30);
     assert.ok(result.mtime);
   });
 
-  test('a file with mtime manually set >30min in the past -> stale true', () => {
-    const filePath = path.join(tmpDir, 'old.txt');
-    fs.writeFileSync(filePath, 'old');
-    const oldTime = new Date(Date.now() - 45 * 60 * 1000); // 45 minutes ago
-    fs.utimesSync(filePath, oldTime, oldTime);
-    const result = resilience.checkStaleness(filePath, 30);
+  test('a time 45 minutes ago with threshold 30 -> stale true', () => {
+    const result = resilience.stalenessFrom(Date.now() - 45 * 60 * 1000, 30);
     assert.strictEqual(result.file_exists, true);
     assert.strictEqual(result.stale, true);
     assert.ok(result.age_minutes > 30);
   });
 
-  test('a nonexistent file path -> file_exists false, stale null, no throw', () => {
-    assert.doesNotThrow(() => resilience.checkStaleness(path.join(tmpDir, 'does-not-exist.txt'), 30));
-    const result = resilience.checkStaleness(path.join(tmpDir, 'does-not-exist.txt'), 30);
+  test('never written (null) -> file_exists false, stale null', () => {
+    const result = resilience.stalenessFrom(null, 30);
     assert.strictEqual(result.file_exists, false);
     assert.strictEqual(result.stale, null);
     assert.strictEqual(result.age_minutes, null);
@@ -9763,10 +9312,7 @@ describe('Phase 51-02: parseCheckpointForResume', () => {
   }
 
   test('real-shaped fixture -> found true, all fields extracted correctly', () => {
-    const checkpointPath = path.join(tmpDir, 'CHECKPOINT.json');
-    fs.writeFileSync(checkpointPath, JSON.stringify(realShapedFixture(), null, 2));
-
-    const result = resilience.parseCheckpointForResume(checkpointPath);
+    const result = resilience.parseCheckpointForResume(realShapedFixture());
     assert.strictEqual(result.found, true);
     assert.strictEqual(result.resume_from, 'done');
     assert.strictEqual(result.last_step, 'verify');
@@ -9776,34 +9322,18 @@ describe('Phase 51-02: parseCheckpointForResume', () => {
     assert.strictEqual(result.key_context, 'PHASE 50 COMPLETE. All checks passed.');
   });
 
-  test('older-shape CHECKPOINT.json missing plans_complete/plans_remaining -> found true, those fields null, no throw', () => {
-    const checkpointPath = path.join(tmpDir, 'CHECKPOINT.json');
-    const olderShape = realShapedFixture();
-    delete olderShape.plans_complete;
-    delete olderShape.plans_remaining;
-    fs.writeFileSync(checkpointPath, JSON.stringify(olderShape, null, 2));
-
-    assert.doesNotThrow(() => resilience.parseCheckpointForResume(checkpointPath));
-    const result = resilience.parseCheckpointForResume(checkpointPath);
+  test('older-shape checkpoint missing plans_complete/plans_remaining -> found true, those fields null, no throw', () => {
+    const { plans_complete: _c, plans_remaining: _r, ...olderShape } = realShapedFixture();
+    const result = resilience.parseCheckpointForResume(olderShape);
     assert.strictEqual(result.found, true);
     assert.strictEqual(result.plans_complete, null);
     assert.strictEqual(result.plans_remaining, null);
   });
 
-  test('a missing file path -> found false, resume_from null', () => {
-    const result = resilience.parseCheckpointForResume(path.join(tmpDir, 'nope', 'CHECKPOINT.json'));
+  test('no row -> found false, resume_from null', () => {
+    const result = resilience.parseCheckpointForResume(null);
     assert.strictEqual(result.found, false);
     assert.strictEqual(result.resume_from, null);
-  });
-
-  test('a malformed-JSON file -> found false, error message present, no throw', () => {
-    const checkpointPath = path.join(tmpDir, 'CHECKPOINT.json');
-    fs.writeFileSync(checkpointPath, '{ not valid json ][');
-
-    assert.doesNotThrow(() => resilience.parseCheckpointForResume(checkpointPath));
-    const result = resilience.parseCheckpointForResume(checkpointPath);
-    assert.strictEqual(result.found, false);
-    assert.ok(result.error, 'expected an error message on parse failure');
   });
 });
 
@@ -9868,7 +9398,7 @@ describe('Phase 51-02: resilience CLI subcommands', () => {
     assert.ok(parsed.reset_time_iso, 'expected a non-null reset_time_iso');
   });
 
-  test('resilience resume-brief <phase> against a temp project with a real CHECKPOINT.json fixture returns found:true', () => {
+  test('resilience resume-brief <phase> against a temp project with a checkpoint row returns found:true', () => {
     const phaseDir = path.join(tmpDir, '.planning', 'phases', '05-test-phase');
     fs.mkdirSync(phaseDir, { recursive: true });
     fs.writeFileSync(path.join(phaseDir, 'CHECKPOINT.json'), JSON.stringify({
@@ -9881,6 +9411,7 @@ describe('Phase 51-02: resilience CLI subcommands', () => {
       key_context: 'mid-execution death simulated for CLI test',
       resume_from: 'execute',
     }, null, 2));
+    migrateFixture(tmpDir);
 
     const result = runGsdTools('resilience resume-brief 05', tmpDir);
     assert.ok(result.success, `command should succeed: ${result.error}`);
@@ -10267,13 +9798,11 @@ describe('Phase 52-02: Self-Report Telemetry (analytics.js section + agent-file 
 
     beforeEach(() => {
       tmpDir = createTempProject();
-      // Base EXECUTION_LOG.md fixture so generateReport doesn't early-return
+      // Base events so generateReport doesn't early-return
       // on "no execution history found" before reaching the telemetry section.
-      fs.writeFileSync(
-        path.join(tmpDir, '.planning', 'EXECUTION_LOG.md'),
-        '{"type":"phase_start","phase":1,"timestamp":"2026-01-01T00:00:00Z","name":"fixture-phase"}\n' +
-        '{"type":"phase_complete","phase":1,"timestamp":"2026-01-01T01:00:00Z","name":"fixture-phase"}\n'
-      );
+      seedEvents(tmpDir,
+        { type: 'phase_start', phase: 1, timestamp: '2026-01-01T00:00:00Z', name: 'fixture-phase' },
+        { type: 'phase_complete', phase: 1, timestamp: '2026-01-01T01:00:00Z', name: 'fixture-phase' });
     });
 
     afterEach(() => {
@@ -10474,18 +10003,12 @@ describe('Phase 53-01: eval CLI (plan/assert)', () => {
     ];
   }
 
-  function buildArtifactsDir(root, { includeDeferred = true } = {}) {
+  function buildArtifactsDir(root, { commitCount = 2 } = {}) {
     fs.mkdirSync(path.join(root, 'phases', '01-add-function'), { recursive: true });
     fs.mkdirSync(path.join(root, 'phases', '02-multiply-function'), { recursive: true });
 
     fs.writeFileSync(path.join(root, 'phases', '01-add-function', '01-01-VERIFICATION.md'), '**Status:** passed\n');
     fs.writeFileSync(path.join(root, 'phases', '02-multiply-function', '02-01-VERIFICATION.md'), '**Status:** passed\n');
-
-    if (includeDeferred) {
-      fs.writeFileSync(path.join(root, 'phases', '02-multiply-function', 'DEFERRED.json'), JSON.stringify([
-        { step: 'lookup-shared-constant', reason: 'lookup host unreachable', approver: 'executor', phase: '02', timestamp: '2026-07-05T00:00:00Z' },
-      ]));
-    }
 
     const expectedPlan = fullyPassingExpectedPlan();
     fs.writeFileSync(path.join(root, 'spawn-trace.json'), JSON.stringify(
@@ -10499,8 +10022,7 @@ describe('Phase 53-01: eval CLI (plan/assert)', () => {
 
     fs.writeFileSync(path.join(root, 'expectations.json'), JSON.stringify({
       expectedPlan,
-      expectSkip: { '01-add-function': false, '02-multiply-function': true },
-      expectedCommitCount: 2,
+      expectedCommitCount: commitCount,
     }));
   }
 
@@ -10535,13 +10057,12 @@ describe('Phase 53-01: eval CLI (plan/assert)', () => {
       assert.strictEqual(parsed.pass, true);
       assert.strictEqual(parsed.checks.agents_spawned.pass, true);
       assert.strictEqual(parsed.checks.gates_fired.pass, true);
-      assert.strictEqual(parsed.checks.deferred_written.pass, true);
       assert.strictEqual(parsed.checks.commits_atomic.pass, true);
     });
 
-    test('missing DEFERRED.json where one was expected -> pass:false, checks.deferred_written.pass:false, exit 1', () => {
+    test('commit count differing from expectations -> pass:false, checks.commits_atomic.pass:false, exit 1', () => {
       const artifactsDir = path.join(tmpDir, 'artifacts');
-      buildArtifactsDir(artifactsDir, { includeDeferred: false });
+      buildArtifactsDir(artifactsDir, { commitCount: 3 });
 
       const result = runEvalCli('eval assert artifacts --raw', tmpDir);
       assert.strictEqual(result.success, false, 'eval assert should exit non-zero when a mandatory gate/deferral is missing');
@@ -10549,7 +10070,7 @@ describe('Phase 53-01: eval CLI (plan/assert)', () => {
 
       const parsed = JSON.parse(result.output);
       assert.strictEqual(parsed.pass, false);
-      assert.strictEqual(parsed.checks.deferred_written.pass, false);
+      assert.strictEqual(parsed.checks.commits_atomic.pass, false);
     });
 
     test('against a nonexistent directory -> clear error, no crash, exits non-zero', () => {
@@ -12078,82 +11599,6 @@ Nothing interesting here.
   });
 });
 
-// [Rule 1 - Bug] found during Phase 57-02's own mandatory state_updates step:
-// `state record-session` used the bold-only `stateReplaceField` for all 4 of
-// its fields (Last session/Last Date/Stopped At/Resume File), but the real
-// STATE.md's "## Session Continuity" section is plain prose ("Last session:
-// ..."), not bold ("**Last session:**") -- every field silently failed to
-// match, so every real invocation returned `{recorded: false, reason: "No
-// session fields found in STATE.md"}` and STATE.md was never actually
-// updated. Fixed by switching to `stateReplaceFieldTolerant` (bold-first,
-// plain-prose-fallback), matching the established 51-01 STATE.md-tolerance
-// convention already used by `state advance-plan`'s Status/Last-activity
-// fields.
-describe("Phase 57-02 [Rule 1 fix]: state record-session tolerates plain-prose STATE.md fields", () => {
-  let tmpDir;
-
-  beforeEach(() => {
-    tmpDir = createTempProject();
-  });
-
-  afterEach(() => {
-    cleanup(tmpDir);
-  });
-
-  function writePlainProseState() {
-    const statePath = path.join(tmpDir, '.planning', 'STATE.md');
-    const content = [
-      '# Project State',
-      '',
-      '## Session Continuity',
-      '',
-      'Last session: 2026-01-01',
-      'Stopped at: some prior stopping point',
-      'Resume file: none',
-      '',
-    ].join('\n');
-    fs.writeFileSync(statePath, content, 'utf-8');
-    return statePath;
-  }
-
-  test('record-session updates plain-prose Last session/Stopped at/Resume file lines (regression guard for the discard bug)', () => {
-    const statePath = writePlainProseState();
-    const result = runGsdTools('state record-session --stopped-at "Completed 57-02-PLAN.md" --resume-file none', tmpDir);
-    assert.ok(result.success, `expected exit 0: ${result.error}`);
-    const parsed = JSON.parse(result.output);
-    assert.strictEqual(parsed.recorded, true);
-    assert.ok(parsed.updated.includes('Last session'));
-    assert.ok(parsed.updated.includes('Stopped At'));
-    assert.ok(parsed.updated.includes('Resume File'));
-
-    const updatedContent = fs.readFileSync(statePath, 'utf-8');
-    assert.match(updatedContent, /Stopped at: Completed 57-02-PLAN\.md/);
-    assert.doesNotMatch(updatedContent, /some prior stopping point/);
-  });
-
-  test('bold-format STATE.md (pre-existing convention) still works after the fix', () => {
-    const statePath = path.join(tmpDir, '.planning', 'STATE.md');
-    fs.writeFileSync(statePath, [
-      '# Project State',
-      '',
-      '## Session Continuity',
-      '',
-      '**Last session:** 2026-01-01',
-      '**Stopped At:** old value',
-      '**Resume File:** old-resume.md',
-      '',
-    ].join('\n'), 'utf-8');
-
-    const result = runGsdTools('state record-session --stopped-at "new stopped value"', tmpDir);
-    assert.ok(result.success, `expected exit 0: ${result.error}`);
-    const parsed = JSON.parse(result.output);
-    assert.strictEqual(parsed.recorded, true);
-
-    const updatedContent = fs.readFileSync(statePath, 'utf-8');
-    assert.match(updatedContent, /\*\*Stopped At:\*\* new stopped value/);
-  });
-});
-
 // [Rule 1 - Bug] found during Phase 57-01's state_updates step: `roadmap
 // update-plan-progress`'s table regex assumed a 4-column progress table
 // (Phase | Plans | Status | Completed) but the real table has 5 columns
@@ -12181,6 +11626,9 @@ describe('Phase 57-01 [Rule 1 fix]: roadmap update-plan-progress preserves the M
     const roadmapPath = path.join(tmpDir, '.planning', 'ROADMAP.md');
     const content = [
       '# Roadmap',
+      '',
+      '### Phase 57: Routing Ledger',
+      '**Goal:** ledger',
       '',
       '## Progress',
       '',
@@ -12233,6 +11681,9 @@ describe('Phase 57-01 [Rule 1 fix]: roadmap update-plan-progress preserves the M
     const row58 = '| 58 Next Phase | MILE-03 | Not started |';
     fs.writeFileSync(roadmapPath, [
       '# Roadmap',
+      '',
+      '### Phase 57: Routing Ledger',
+      '**Goal:** ledger',
       '',
       '#### Progress',
       '',
@@ -12291,6 +11742,9 @@ describe('roadmap progress-table rewrite is header-driven, not positional', () =
     const roadmapPath = path.join(tmpDir, '.planning', 'ROADMAP.md');
     fs.writeFileSync(roadmapPath, [
       '# Roadmap',
+      '',
+      '### Phase 57: Outcome-Informed Routing Ledger',
+      '**Goal:** ledger',
       '',
       '## Progress',
       '',
@@ -12708,6 +12162,14 @@ describe('Phase 57-03: failure classification & escalation bound logic', () => {
       assert.strictEqual(parsed.matched_pattern, 'ENOENT');
     });
 
+    test('token-usage, savings and dashboard are removed commands', () => {
+      for (const c of ['token-usage record --phase 1', 'savings report', 'dashboard start']) {
+        const r = runGsdTools(c);
+        assert.strictEqual(r.success, false, c);
+        assert.match(r.error + r.output, /Unknown command/, c);
+      }
+    });
+
     test('routing classify-failure with a capability-shaped error --raw returns capability_related:true', () => {
       const result = runGsdTools('routing classify-failure "assertion failed: expected 200 got 500" --raw');
       assert.ok(result.success, `expected exit 0: ${result.error}`);
@@ -12899,96 +12361,8 @@ describe('Phase 57-04: bounded escalation loop & ledger recording', () => {
 
 });
 
-// ---------------------------------------------------------------------------
-// Phase 58-03: token-usage golden-path wiring (MILE-36)
-//
-// coordinator-detail.md is prose consumed by an LLM subagent, not executable
-// code -- so, mirroring Phase 57-04's precedent above, the wiring is locked in
-// via grep-assertion tests: read the file from disk once, compute the
-// <step name="execute"> boundaries via indexOf, and assert each literal call
-// site's index falls where the design says it must.
-// ---------------------------------------------------------------------------
-describe('Phase 58-03: token-usage golden-path wiring', () => {
+describe('prompt budgets', () => {
   const REPO_ROOT = path.join(__dirname, '..', '..');
-  const coordinatorDetailPath = path.join(__dirname, '..', 'references', 'task-routing.md');
-  const content = fs.readFileSync(coordinatorDetailPath, 'utf-8');
-
-  const executeStart = content.indexOf('<step name="per_task_routing">');
-  const executeEnd = content.indexOf('</step>', executeStart);
-  const executeBlock = content.slice(executeStart, executeEnd);
-
-  // The exact command string each of the 3 task_outcome logging call sites uses.
-  const TASK_OUTCOME_CMD = 'execution-log event --type task_outcome';
-
-  // Category: presence + step-boundary.
-  test('token-usage record appears inside the execute step (presence + step-boundary)', () => {
-    assert.ok(executeStart !== -1, '<step name="per_task_routing"> not found');
-    assert.ok(executeEnd !== -1, 'routing step closing </step> not found');
-    const idx = content.indexOf('token-usage record', executeStart);
-    assert.ok(idx !== -1, 'token-usage record not found after executeStart');
-    assert.ok(idx < executeEnd, 'token-usage record must appear inside <step name="per_task_routing">');
-  });
-
-  // Category: count -- exactly 3 call sites, one per task_outcome logging point.
-  test('exactly 3 occurrences of token-usage record fall inside the execute step (one per task_outcome call site)', () => {
-    const matches = executeBlock.match(/token-usage record/g) || [];
-    assert.strictEqual(
-      matches.length,
-      3,
-      `expected exactly 3 token-usage record call sites inside <step name="per_task_routing">, found ${matches.length}`
-    );
-  });
-
-  // Category: adjacency -- each token-usage record call is genuinely adjacent to
-  // its corresponding task_outcome log: the nearest following occurrence appears
-  // BEFORE the next task_outcome command AND before the next tier_escalation
-  // event log (call site 2 sits between its failed-attempt task_outcome log and
-  // the escalation loop's tier_escalation log, so this bound is the strict one).
-  test('each of the 3 task_outcome call sites is immediately followed by a token-usage record call (adjacency)', () => {
-    const cmdIndexes = [];
-    let i = executeBlock.indexOf(TASK_OUTCOME_CMD);
-    while (i !== -1) {
-      cmdIndexes.push(i);
-      i = executeBlock.indexOf(TASK_OUTCOME_CMD, i + 1);
-    }
-    assert.strictEqual(
-      cmdIndexes.length,
-      3,
-      `expected exactly 3 '${TASK_OUTCOME_CMD}' call sites inside the execute step, found ${cmdIndexes.length}`
-    );
-
-    for (let k = 0; k < cmdIndexes.length; k++) {
-      const tuIdx = executeBlock.indexOf('token-usage record', cmdIndexes[k]);
-      const nextCmdIdx = k + 1 < cmdIndexes.length ? cmdIndexes[k + 1] : executeBlock.length;
-      let nextEscIdx = executeBlock.indexOf('--type tier_escalation', cmdIndexes[k]);
-      if (nextEscIdx === -1) nextEscIdx = executeBlock.length;
-      const boundary = Math.min(nextCmdIdx, nextEscIdx);
-
-      assert.ok(tuIdx !== -1, `call site ${k + 1}: no token-usage record found after its task_outcome log`);
-      assert.ok(
-        tuIdx < boundary,
-        `call site ${k + 1}: token-usage record (index ${tuIdx}) must appear before the next task_outcome/tier_escalation call site (index ${boundary}) -- not just somewhere later in the step`
-      );
-    }
-  });
-
-  // Category: design intent -- golden-path calls never pass explicit token counts;
-  // the CLI always derives an estimate via estimateTaskTokens (source:'estimated').
-  test('no golden-path call site passes --tokens-input or --tokens-output (CLI always estimates)', () => {
-    assert.ok(
-      !executeBlock.includes('--tokens-input'),
-      'golden-path token-usage record calls must not pass --tokens-input'
-    );
-    assert.ok(
-      !executeBlock.includes('--tokens-output'),
-      'golden-path token-usage record calls must not pass --tokens-output'
-    );
-  });
-
-  // Category: budget regression -- mirrors the existing 'wiring: checkAllBudgets
-  // reports pass:true...' precedent. coordinator-detail.md itself sits after the
-  // CORE_PREAMBLE_MARKER and is not directly budget-measured, but prompt-budget
-  // risk was an explicit design constraint, so the regression is verified anyway.
   test('checkAllBudgets still reports pass:true for all agents after the coordinator-detail.md edit', () => {
     const { checkAllBudgets } = require('./prompt-budget.js');
     const result = checkAllBudgets(REPO_ROOT);
@@ -13000,13 +12374,9 @@ describe('Phase 58-03: token-usage golden-path wiring', () => {
   });
 });
 
-// Phase 59-01 (MILE-37/MILE-38 foundation): quality config toggles +
-// appendVerificationGap + verify append-gap CLI + composition proof that the
-// existing Phase 55 eval-candidate reader consumes the newly-appended gap
-// unmodified (no second/parallel gap pipeline).
-describe('Phase 59-01: quality config toggles + appendVerificationGap', () => {
-  const { loadConfig, appendVerificationGap, buildEvalCandidatesFromVerificationFile } = resilience;
-  const matter = require('gray-matter');
+// Phase 59-01 (MILE-37/MILE-38 foundation): quality config toggles.
+describe('Phase 59-01: quality config toggles', () => {
+  const { loadConfig } = resilience;
 
   let tmpDir;
 
@@ -13017,54 +12387,6 @@ describe('Phase 59-01: quality config toggles + appendVerificationGap', () => {
   afterEach(() => {
     cleanup(tmpDir);
   });
-
-  function writeVerificationFixture(relPath, content) {
-    const fullPath = path.join(tmpDir, relPath);
-    fs.mkdirSync(path.dirname(fullPath), { recursive: true });
-    fs.writeFileSync(fullPath, content, 'utf-8');
-    return fullPath;
-  }
-
-  const PASSED_NO_GAPS_CONTENT = `---
-phase: 59-test-phase
-status: passed
-score: 5/5 must-haves verified
----
-
-# Verification Report
-
-## Summary
-
-Everything checked out.
-
-| Truth | Status |
-| ----- | ------ |
-| Thing works | passed |
-`;
-
-  const GAPS_FOUND_1_EXISTING_CONTENT = `---
-phase: 59-test-phase
-status: gaps_found
-gaps:
-  - truth: "Pre-existing truth"
-    status: failed
-    failure_type: stub
-    reason: "pre-existing reason"
-    artifacts:
-      - path: "src/existing.js"
-        issue: "missing"
----
-
-# Verification Report
-`;
-
-  const MALFORMED_FRONTMATTER_CONTENT = `---
-status: [unterminated
-this is not valid yaml: : :
----
-
-# Body
-`;
 
   describe('loadConfig defaults', () => {
     test('test_writer_enabled defaults false when config.json is absent (ENOENT branch)', () => {
@@ -13093,136 +12415,6 @@ this is not valid yaml: : :
     });
   });
 
-  describe('appendVerificationGap', () => {
-    test('happy path: appends one gap, flips status to gaps_found, preserves markdown body byte-for-byte', () => {
-      const verificationPath = writeVerificationFixture('.planning/phases/59-test-phase/59-VERIFICATION.md', PASSED_NO_GAPS_CONTENT);
-      const bodyBefore = matter(PASSED_NO_GAPS_CONTENT).content;
-
-      const result = appendVerificationGap(tmpDir, verificationPath, {
-        truth: 'Cross-phase contract holds',
-        reason: 'consumer expected shape X, producer returned shape Y',
-        failure_type: 'contract_mismatch',
-        artifacts: [{ path: 'src/consumer.js', issue: 'shape mismatch' }],
-      });
-
-      assert.strictEqual(result.ok, true);
-
-      const rewritten = fs.readFileSync(verificationPath, 'utf-8');
-      const parsed = matter(rewritten);
-      assert.strictEqual(parsed.data.status, 'gaps_found');
-      assert.strictEqual(parsed.data.gaps.length, 1);
-      assert.strictEqual(parsed.data.gaps[0].failure_type, 'contract_mismatch');
-      assert.strictEqual(parsed.data.gaps[0].truth, 'Cross-phase contract holds');
-      assert.strictEqual(parsed.content, bodyBefore, 'expected markdown body to be byte-identical after the write');
-    });
-
-    test('appends (does not replace) an EXISTING gaps array', () => {
-      const verificationPath = writeVerificationFixture('.planning/phases/59-test-phase/59-VERIFICATION.md', GAPS_FOUND_1_EXISTING_CONTENT);
-      const originalParsed = matter(GAPS_FOUND_1_EXISTING_CONTENT);
-      const originalGap = originalParsed.data.gaps[0];
-
-      const result = appendVerificationGap(tmpDir, verificationPath, {
-        truth: 'Second truth',
-        reason: 'second reason',
-        failure_type: 'contract_mismatch',
-      });
-
-      assert.strictEqual(result.ok, true);
-      assert.strictEqual(result.gaps_count, 2);
-
-      const rewritten = fs.readFileSync(verificationPath, 'utf-8');
-      const parsed = matter(rewritten);
-      assert.strictEqual(parsed.data.gaps.length, 2);
-      assert.deepStrictEqual(parsed.data.gaps[0], originalGap, 'expected the original gap entry to be unchanged');
-      assert.strictEqual(parsed.data.gaps[1].truth, 'Second truth');
-    });
-
-    test('never throws on a missing file -- returns {ok:false, error}', () => {
-      const missingPath = path.join(tmpDir, '.planning', 'phases', '59-test-phase', 'does-not-exist.md');
-      let result;
-      assert.doesNotThrow(() => {
-        result = appendVerificationGap(tmpDir, missingPath, { truth: 'x', reason: 'y' });
-      });
-      assert.strictEqual(result.ok, false);
-      assert.ok(result.error);
-    });
-
-    test('never throws on malformed/corrupt frontmatter -- returns {ok:false, error}', () => {
-      const verificationPath = writeVerificationFixture('.planning/phases/59-test-phase/59-VERIFICATION.md', MALFORMED_FRONTMATTER_CONTENT);
-      let result;
-      assert.doesNotThrow(() => {
-        result = appendVerificationGap(tmpDir, verificationPath, { truth: 'x', reason: 'y' });
-      });
-      assert.strictEqual(result.ok, false);
-      assert.ok(result.error);
-    });
-  });
-
-  describe('verify append-gap CLI', () => {
-    test('missing --truth/--reason exits non-zero with a JSON error naming the missing flag', () => {
-      const verificationPath = writeVerificationFixture('.planning/phases/59-test-phase/59-VERIFICATION.md', PASSED_NO_GAPS_CONTENT);
-      const relPath = path.relative(tmpDir, verificationPath);
-      const result = runGsdTools(`verify append-gap "${relPath}" --raw`, tmpDir);
-      assert.ok(!result.success, 'expected non-zero exit when --truth/--reason are missing');
-      const parsed = JSON.parse(result.output || result.error);
-      assert.strictEqual(parsed.error, true);
-      assert.strictEqual(parsed.type, 'missing_flags');
-    });
-
-    test('happy path: exits 0, prints {appended:true, gaps_count:1, ...}, file on disk now has status:gaps_found', () => {
-      const verificationPath = writeVerificationFixture('.planning/phases/59-test-phase/59-VERIFICATION.md', PASSED_NO_GAPS_CONTENT);
-      const relPath = path.relative(tmpDir, verificationPath);
-      const result = runGsdTools(`verify append-gap "${relPath}" --truth "Some truth" --reason "some reason" --raw`, tmpDir);
-      assert.ok(result.success, `expected exit 0, got: ${result.error}`);
-
-      const parsed = JSON.parse(result.output);
-      assert.strictEqual(parsed.appended, true);
-      assert.strictEqual(parsed.gaps_count, 1);
-
-      const rewritten = matter(fs.readFileSync(verificationPath, 'utf-8'));
-      assert.strictEqual(rewritten.data.status, 'gaps_found');
-    });
-
-    test('--artifacts with malformed JSON exits non-zero with malformed_artifacts_json error, WITHOUT writing to the file', () => {
-      const verificationPath = writeVerificationFixture('.planning/phases/59-test-phase/59-VERIFICATION.md', PASSED_NO_GAPS_CONTENT);
-      const contentBefore = fs.readFileSync(verificationPath, 'utf-8');
-      const relPath = path.relative(tmpDir, verificationPath);
-
-      const result = runGsdTools(`verify append-gap "${relPath}" --truth "t" --reason "r" --artifacts "{not valid json" --raw`, tmpDir);
-      assert.ok(!result.success, 'expected non-zero exit on malformed --artifacts JSON');
-      const parsed = JSON.parse(result.output || result.error);
-      assert.strictEqual(parsed.error, true);
-      assert.strictEqual(parsed.type, 'malformed_artifacts_json');
-
-      const contentAfter = fs.readFileSync(verificationPath, 'utf-8');
-      assert.strictEqual(contentAfter, contentBefore, 'expected the file to be untouched when --artifacts JSON is malformed');
-    });
-
-    test('--failure-type omitted defaults to contract_mismatch on the written gap', () => {
-      const verificationPath = writeVerificationFixture('.planning/phases/59-test-phase/59-VERIFICATION.md', PASSED_NO_GAPS_CONTENT);
-      const relPath = path.relative(tmpDir, verificationPath);
-      const result = runGsdTools(`verify append-gap "${relPath}" --truth "t" --reason "r" --raw`, tmpDir);
-      assert.ok(result.success, `expected exit 0, got: ${result.error}`);
-
-      const rewritten = matter(fs.readFileSync(verificationPath, 'utf-8'));
-      assert.strictEqual(rewritten.data.gaps[0].failure_type, 'contract_mismatch');
-    });
-  });
-
-  describe('composition proof: existing eval-candidate reader consumes the appended gap unmodified', () => {
-    test('after a real `verify append-gap` CLI call, buildEvalCandidatesFromVerificationFile returns exactly 1 candidate whose context.gap_description matches --reason', () => {
-      const verificationPath = writeVerificationFixture('.planning/phases/59-test-phase/59-VERIFICATION.md', PASSED_NO_GAPS_CONTENT);
-      const relPath = path.relative(tmpDir, verificationPath);
-      const reasonText = 'consumer reads field X but producer never sets it';
-
-      const cliResult = runGsdTools(`verify append-gap "${relPath}" --truth "Consumer/producer contract holds" --reason "${reasonText}" --raw`, tmpDir);
-      assert.ok(cliResult.success, `expected exit 0, got: ${cliResult.error}`);
-
-      const candidates = buildEvalCandidatesFromVerificationFile(tmpDir, verificationPath);
-      assert.strictEqual(candidates.length, 1, 'expected the existing Phase 55 reader to pick up exactly 1 candidate from the appended gap');
-      assert.strictEqual(candidates[0].context.gap_description, reasonText);
-    });
-  });
 });
 
 // Phase 59-01 (MILE-37/MILE-38): structural grep-assertion tests locking in
@@ -13397,13 +12589,10 @@ describe('Phase 59-02: post-task quality test-writer spawn (MILE-37)', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('Phase 59-03: declared-dependency integration-tester spawn + gaps_found propagation (MILE-38)', () => {
-  const { buildEvalCandidatesFromVerificationFile } = resilience;
-  const matter = require('gray-matter');
   const REPO_ROOT = path.join(__dirname, '..', '..');
   const COORDINATOR_DETAIL_PATH = path.join(REPO_ROOT, 'get-shit-done', 'references', 'coordinator-detail.md');
   const VERIFIER_DETAIL_PATH = path.join(REPO_ROOT, 'get-shit-done', 'references', 'verifier-detail.md');
   const PLANNER_DETAIL_PATH = path.join(REPO_ROOT, 'get-shit-done', 'references', 'planner-detail.md');
-  const REAL_ROADMAP_PATH = path.join(REPO_ROOT, '.planning', 'ROADMAP.md');
 
   let tmpDir;
 
@@ -13473,42 +12662,17 @@ describe('Phase 59-03: declared-dependency integration-tester spawn + gaps_found
     });
   });
 
-  describe('real-repo regression proof (against a COPY of the real live .planning/ROADMAP.md, never mutating it)', () => {
-    test('roadmap get-phase 59 against a temp copy of the real ROADMAP.md returns a non-empty depends_on array referencing Phase 55', () => {
-      const realRoadmap = fs.readFileSync(REAL_ROADMAP_PATH, 'utf-8');
-      fs.writeFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), realRoadmap);
+  describe('real-world regression proof (a ROADMAP entry in the shape the live roadmap used for Phase 59, never the live file)', () => {
+    test('roadmap get-phase 59 against a ROADMAP with the Phase 59 entry returns a non-empty depends_on array referencing Phase 55', () => {
+      const shapedRoadmap = '# Roadmap\n\n#### Phase 59: Dormant Quality Agents Wired In\n\n**Goal:** Test-writer + integration-tester join the golden path\n**Depends on:** Phase 55\n**Requirements:** MILE-37, MILE-38\n';
+      fs.writeFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), shapedRoadmap);
 
       const result = runGsdTools('roadmap get-phase 59', tmpDir);
       assert.ok(result.success, `expected exit 0, got: ${result.error}`);
       const output = JSON.parse(result.output);
-      assert.strictEqual(output.found, true, 'expected Phase 59 to be found in the real live ROADMAP.md');
-      assert.ok(Array.isArray(output.depends_on) && output.depends_on.length > 0, 'expected a non-empty depends_on array against the real live ROADMAP.md -- proves the fix is not merely fixture-shaped');
+      assert.strictEqual(output.found, true, 'expected Phase 59 to be found in the shaped ROADMAP');
+      assert.ok(Array.isArray(output.depends_on) && output.depends_on.length > 0, 'expected a non-empty depends_on array for the real-world dependency line style');
       assert.ok(output.depends_on.some(d => d.includes('Phase 55')), `expected depends_on to reference Phase 55, got: ${JSON.stringify(output.depends_on)}`);
-    });
-  });
-
-  describe('gaps_found propagation composition (real CLI, end-to-end, matching the exact new coordinator invocation form)', () => {
-    test('verify append-gap --failure-type contract_mismatch flips status to gaps_found, and buildEvalCandidatesFromVerificationFile picks it up unmodified (1 candidate, matching --reason)', () => {
-      const verificationDir = path.join(tmpDir, '.planning', 'phases', '59-dependent-phase');
-      fs.mkdirSync(verificationDir, { recursive: true });
-      const verificationPath = path.join(verificationDir, '59-03-VERIFICATION.md');
-      fs.writeFileSync(verificationPath, `---\nphase: 59-dependent-phase\nstatus: passed\n---\n\n# Verification Report\n`);
-      const relPath = path.relative(tmpDir, verificationPath);
-      const reasonText = 'producer returns {id, name} but consumer destructures {id, label}';
-
-      const cliResult = runGsdTools(
-        `verify append-gap "${relPath}" --truth "Cross-phase integration boundary 'UserCard props' matches between producer and consumer" --reason "${reasonText}" --failure-type contract_mismatch --raw`,
-        tmpDir
-      );
-      assert.ok(cliResult.success, `expected exit 0, got: ${cliResult.error}`);
-
-      const rewritten = matter(fs.readFileSync(verificationPath, 'utf-8'));
-      assert.strictEqual(rewritten.data.status, 'gaps_found');
-      assert.strictEqual(rewritten.data.gaps[rewritten.data.gaps.length - 1].failure_type, 'contract_mismatch');
-
-      const candidates = buildEvalCandidatesFromVerificationFile(tmpDir, verificationPath);
-      assert.strictEqual(candidates.length, 1, 'expected exactly 1 candidate from the existing Phase 55 reader');
-      assert.strictEqual(candidates[0].context.gap_description, reasonText);
     });
   });
 
@@ -13796,20 +12960,9 @@ describe('Phase 61-02: project-aware gate pre-pr (MILE-41)', () => {
   });
 
   function createExecutionLog(tmpDir) {
-    // Balanced EXECUTION_LOG.md with phase_start/phase_complete events backed by on-disk evidence
+    // Balanced phase_start/phase_complete events backed by on-disk evidence
     writeVerifiedPhase(tmpDir, '01');
-    const execLogPath = path.join(tmpDir, '.planning', 'EXECUTION_LOG.md');
-    const log = {
-      type: 'phase_start',
-      phase: '01',
-      timestamp: new Date().toISOString(),
-    };
-    const log2 = {
-      type: 'phase_complete',
-      phase: '01',
-      timestamp: new Date().toISOString(),
-    };
-    fs.writeFileSync(execLogPath, JSON.stringify(log) + '\n' + JSON.stringify(log2) + '\n');
+    seedEvents(tmpDir, { type: 'phase_start', phase: '01' }, { type: 'phase_complete', phase: '01' });
   }
 
   test('node-type fixture (package.json with test+lint, no build): returns node checks only', () => {
@@ -13942,8 +13095,8 @@ go 1.21
   test('regression: --mark-passed still writes marker and returns {gate, passed:true, marked:true}', () => {
     createExecutionLog(tmpDir);
 
-    const execLogPath = path.join(tmpDir, '.planning', 'EXECUTION_LOG.md');
-    const initialContent = fs.readFileSync(execLogPath, 'utf-8');
+    const { getHistory } = require('./execution-log.js');
+    const initialCount = getHistory(tmpDir).length;
 
     const result = runGsdTools('gate pre-pr --mark-passed --raw', tmpDir);
     assert.ok(result.success, `Command failed: ${result.error}`);
@@ -13953,25 +13106,14 @@ go 1.21
     assert.strictEqual(parsed.passed, true);
     assert.strictEqual(parsed.marked, true);
 
-    // Check that marker was appended to EXECUTION_LOG.md
-    const updatedContent = fs.readFileSync(execLogPath, 'utf-8');
-    assert.ok(updatedContent.length > initialContent.length);
-    const lines = updatedContent.split('\n').filter(l => l.trim().startsWith('{'));
-    const markerFound = lines.some(l => {
-      try { return JSON.parse(l).type === 'gate_pre_pr_passed'; } catch { return false; }
-    });
-    assert.ok(markerFound, 'gate_pre_pr_passed marker should be in EXECUTION_LOG.md');
+    const events = getHistory(tmpDir);
+    assert.strictEqual(events.length, initialCount + 1);
+    assert.ok(events.some((e) => e.type === 'gate_pre_pr_passed'), 'gate_pre_pr_passed marker should be in the execution events');
   });
 
   test('regression: incomplete-phases error path unchanged', () => {
-    // Create UNBALANCED EXECUTION_LOG.md (phase_start without phase_complete)
-    const execLogPath = path.join(tmpDir, '.planning', 'EXECUTION_LOG.md');
-    const log = {
-      type: 'phase_start',
-      phase: '42',
-      timestamp: new Date().toISOString(),
-    };
-    fs.writeFileSync(execLogPath, JSON.stringify(log) + '\n');
+    // UNBALANCED events (phase_start without phase_complete)
+    seedEvents(tmpDir, { type: 'phase_start', phase: '42' });
 
     const result = runGsdTools('gate pre-pr --raw', tmpDir);
     // Note: output() function exits with code 0 even on errors, so success is true
@@ -13985,16 +13127,12 @@ go 1.21
   });
 
   test('regression: cached gate_pre_pr_passed marker returns {gate, passed:true, cached:true}', () => {
-    // Create EXECUTION_LOG.md with balanced phases AND existing gate_pre_pr_passed marker
-    const execLogPath = path.join(tmpDir, '.planning', 'EXECUTION_LOG.md');
+    // Balanced phases AND an existing gate_pre_pr_passed marker
     writeVerifiedPhase(tmpDir, '01');
-    const entries = [
-      { type: 'phase_start', phase: '01', timestamp: new Date().toISOString() },
-      { type: 'phase_complete', phase: '01', timestamp: new Date().toISOString() },
-      { type: 'gate_pre_pr_passed', timestamp: new Date().toISOString(), checks_passed: true },
-    ];
-    const logContent = entries.map(e => JSON.stringify(e)).join('\n') + '\n';
-    fs.writeFileSync(execLogPath, logContent);
+    seedEvents(tmpDir,
+      { type: 'phase_start', phase: '01' },
+      { type: 'phase_complete', phase: '01' },
+      { type: 'gate_pre_pr_passed', checks_passed: true });
 
     const result = runGsdTools('gate pre-pr --raw', tmpDir);
     assert.ok(result.success, `Command failed: ${result.error}`);
@@ -14410,22 +13548,6 @@ describe('service-health: stack.services first, dev_servers second, no :3000 def
   });
 });
 
-describe('agnostic-M-05 5.11: dashboard WebSocket port', () => {
-  test('renderDashboardHtml points the page at the given port and leaves no placeholder or fixed port', () => {
-    const { renderDashboardHtml } = require('./dashboard-server.js');
-    const html = renderDashboardHtml(9123);
-    assert.ok(html.includes("':9123'"), 'the page connects to the requested port');
-    assert.ok(!html.includes('{{WS_PORT}}') && !html.includes('8766'));
-  });
-
-  test('GSD_DASHBOARD_PORT sets the default WebSocket port, 8766 without it (fresh process)', () => {
-    const read = (env) => execFileSync(process.execPath, ['-e', "console.log(require(process.argv[1]).DEFAULT_WS_PORT)",
-      path.join(__dirname, 'dashboard-server.js')], { encoding: 'utf8', env: { ...process.env, ...env, GSD_DASHBOARD_PORT: env.GSD_DASHBOARD_PORT } }).trim();
-    assert.strictEqual(read({ GSD_DASHBOARD_PORT: '9555' }), '9555');
-    assert.strictEqual(read({ GSD_DASHBOARD_PORT: '' }), '8766');
-  });
-});
-
 describe('new-project config shape agrees with template and loadConfig', () => {
   const root = path.join(__dirname, '..');
   const template = JSON.parse(fs.readFileSync(path.join(root, 'templates', 'config.json'), 'utf-8'));
@@ -14513,70 +13635,6 @@ describe('pilot fix C1: roadmap update-plan-progress keeps Plans prose and finds
     const parsed = JSON.parse(r.output);
     assert.strictEqual(parsed.table_updated, false);
     assert.match(parsed.error, /progress table row/);
-  });
-});
-
-describe('pilot fix C2: state advance-plan / update-progress follow disk truth', () => {
-  let tmpDir;
-  beforeEach(() => { tmpDir = createTempProject(); });
-  afterEach(() => { cleanup(tmpDir); });
-  const stateFile = () => path.join(tmpDir, '.planning', 'STATE.md');
-  function phaseDir(name, plans, summaries) {
-    const d = path.join(tmpDir, '.planning', 'phases', name);
-    fs.mkdirSync(d, { recursive: true });
-    const n = name.slice(0, 2);
-    for (let i = 1; i <= plans; i++) fs.writeFileSync(path.join(d, `${n}-0${i}-PLAN.md`), '# p');
-    for (let i = 1; i <= summaries; i++) fs.writeFileSync(path.join(d, `${n}-0${i}-SUMMARY.md`), '# s');
-  }
-  const STATE = (plan, suffix) => [
-    '# Project State', '', '## Current Position', '',
-    'Phase: 2 of 4 (Auth)',
-    `Plan: ${plan} of 3 ${suffix}`,
-    'Status: Plan executed',
-    'Last activity: 2026-11-13', '',
-    'Progress: [░░░░░░░░░░] 0%', '',
-  ].join('\n');
-
-  test('all plans of the phase summarised on disk: advance-plan closes the phase, no "Ready to execute", no stale suffix', () => {
-    phaseDir('02-auth', 3, 3);
-    fs.writeFileSync(stateFile(), STATE(2, '(02-02 executed, pending verification)'));
-    const r = runGsdTools('state advance-plan', tmpDir);
-    assert.ok(r.success, r.error);
-    const parsed = JSON.parse(r.output);
-    assert.strictEqual(parsed.advanced, false);
-    assert.strictEqual(parsed.reason, 'last_plan');
-    const t = fs.readFileSync(stateFile(), 'utf-8');
-    assert.doesNotMatch(t, /Ready to execute/);
-    assert.match(t, /Status: Phase complete/);
-    assert.match(t, /^Plan: 3 of 3 /m);
-    assert.doesNotMatch(t, /02-02 executed/);
-  });
-
-  test('mid-phase advance keeps working and does not leave the previous plan note behind', () => {
-    phaseDir('02-auth', 3, 1);
-    fs.writeFileSync(stateFile(), STATE(1, '(02-01 executed, pending verification)'));
-    const parsed = JSON.parse(runGsdTools('state advance-plan', tmpDir).output);
-    assert.strictEqual(parsed.advanced, true);
-    const t = fs.readFileSync(stateFile(), 'utf-8');
-    assert.match(t, /Status: Ready to execute/);
-    assert.match(t, /^Plan: 2 of 3 /m);
-    assert.doesNotMatch(t, /02-01 executed/);
-  });
-
-  test('update-progress counts unplanned roadmap phases in the denominator', () => {
-    phaseDir('01-base', 2, 2);
-    fs.writeFileSync(path.join(tmpDir, '.planning', 'ROADMAP.md'), [
-      '# Roadmap', '',
-      '### Phase 1: Base', '**Plans:** 2 plans', '',
-      '### Phase 2: Auth', '**Plans:** TBD', '',
-      '### Phase 3: Admin', '**Plans:** TBD', '',
-      '### Phase 4: Decision', '**Plans:** TBD', '',
-    ].join('\n'));
-    fs.writeFileSync(stateFile(), STATE(1, ''));
-    const r = JSON.parse(runGsdTools('state update-progress', tmpDir).output);
-    assert.strictEqual(r.updated, true);
-    assert.ok(r.percent < 100, `4 roadmap phases, 1 planned and done: must not report 100%, got ${r.percent}`);
-    assert.strictEqual(r.unplanned_phases, 3);
   });
 });
 

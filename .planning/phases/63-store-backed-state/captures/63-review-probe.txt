@@ -1,0 +1,89 @@
+# 63 final review probe: command bash .tmp/p63rev/probe.sh (script below), run 2026-12-17 on HEAD 945e5373
+```sh
+set -u
+T=<repo>/get-shit-done/bin/gsd-tools.js
+D=$(mktemp -d)
+cd $D && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m i
+mkdir -p .planning/phases/01-a
+printf '# Project State\n\n## Current Position\n\nPhase: 01 of 02 (A)\nStatus: executing\n\n## Blockers\n\nNone\n' > .planning/STATE.md
+printf '# Roadmap\n\n## v1.0 X\n\n- [ ] Phase 01: A\n- [ ] Phase 02: B\n\n### Phase 01: A\n\n**Goal:** g\n' > .planning/ROADMAP.md
+printf -- '---\nwave: 1\n---\n' > .planning/phases/01-a/01-01-PLAN.md
+printf -- '---\nwave: 1\n---\n' > .planning/phases/01-a/01-02-PLAN.md
+node $T state migrate; echo "rc=$?"
+node $T state add-blocker "B1"; echo "rc=$?"
+node $T state render >/dev/null; echo "render rc=$?"
+echo "--- advance-plan with no Plan: line (main inserted a stub)"
+node $T state advance-plan; echo "rc=$?"
+echo "--- milestone status before re-migrate"; sqlite3 .git/gsd-state.db "select name,status from milestones" 2>/dev/null || node -e "const D=require('$(dirname $T)/../../node_modules/better-sqlite3');console.log(new D('.git/gsd-state.db').prepare('select name,status from milestones').all())"
+node $T state migrate; echo "remigrate rc=$?"
+echo "--- milestone status after re-migrate"; sqlite3 .git/gsd-state.db "select name,status from milestones" 2>/dev/null
+echo "--- recovery: delete store, migrate committed views"
+rm .git/gsd-state.db*
+node $T state migrate; echo "rc=$?"
+node $T state get Status; echo "rc=$?"
+```
+## output
+{
+  "migrated": true,
+  "counts": {
+    "milestones": 1,
+    "phases": 2,
+    "plans": 2,
+    "decisions": 0,
+    "fields": 2,
+    "items": 0
+  },
+  "skipped": []
+}rc=0
+{
+  "error": "text required"
+}rc=0
+render rc=0
+--- advance-plan with no Plan: line (main inserted a stub)
+state advance-plan: cannot parse STATE.md no "Plan:" line found (expected "Plan: N of M ..."); STATE.md left unchanged
+{
+  "advanced": false,
+  "reason": "unparseable_position",
+  "warning": "state advance-plan: cannot parse STATE.md no \"Plan:\" line found (expected \"Plan: N of M ...\"); STATE.md left unchanged"
+}rc=0
+--- milestone status before re-migrate
+v1.0 X|active
+{
+  "migrated": true,
+  "counts": {
+    "milestones": 1,
+    "phases": 2,
+    "plans": 2,
+    "decisions": 0,
+    "fields": 2,
+    "items": 0
+  },
+  "skipped": [
+    ".planning/STATE.md",
+    ".planning/ROADMAP.md",
+    ".planning/DECISIONS.md"
+  ]
+}remigrate rc=0
+--- milestone status after re-migrate
+v1.0 X|draft
+--- recovery: delete store, migrate committed views
+{
+  "migrated": true,
+  "counts": {
+    "milestones": 0,
+    "phases": 0,
+    "plans": 0,
+    "decisions": 0,
+    "fields": 0,
+    "items": 0
+  },
+  "skipped": [
+    ".planning/STATE.md",
+    ".planning/ROADMAP.md",
+    ".planning/DECISIONS.md"
+  ]
+}rc=0
+{
+  "error": "store has no project state",
+  "hint": "run gsd-tools state migrate"
+}rc=1

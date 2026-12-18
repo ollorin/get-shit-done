@@ -13,7 +13,7 @@ const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), {
 const plan = (rel, { n = 1, files = [], deps = [] }) => write(rel, `---\nphase: 1\nplan: ${n}\ndepends_on: [${deps.join(', ')}]\nfiles_modified: [${files.join(', ')}]\n---\nbody\n`);
 const run = (args) => spawnSync('node', [TOOL, ...args], { cwd: dir, encoding: 'utf8' });
 
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-overlap-')); });
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-overlap-')); spawnSync('git', ['init', '-q'], { cwd: dir }); });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('plan overlap', () => {
@@ -97,47 +97,5 @@ describe('claims check', () => {
   test('no claims file means clear', () => {
     plan('p.md', { files: ['src/a.js'] });
     assert.strictEqual(run(['claims', 'check', 'p.md']).status, 0);
-  });
-});
-
-describe('per-plan task checkpoint', () => {
-  const ck = '.planning/phases/01-x/TASK-CHECKPOINT';
-  test('a per-plan file wins; the phase-scoped file is the fallback; an unrelated name never falls back', () => {
-    write(`${ck}.json`, '{"plan":"1-02"}');
-    assert.strictEqual(P.resolveTaskCheckpoint(path.join(dir, `${ck}-1-02.json`), 1), path.join(dir, `${ck}.json`));
-    write(`${ck}-1-02.json`, '{}');
-    assert.strictEqual(P.resolveTaskCheckpoint(path.join(dir, `${ck}-1-02.json`), 1), path.join(dir, `${ck}-1-02.json`));
-    assert.strictEqual(P.resolveTaskCheckpoint(path.join(dir, 'other.json'), 1), path.join(dir, 'other.json'));
-  });
-  test('the phase-scoped file is the fallback for one open executor lease only, not for two', () => {
-    write(`${ck}.json`, '{"plan":"1-02"}');
-    const want = path.join(dir, `${ck}-1-02.json`);
-    assert.strictEqual(P.resolveTaskCheckpoint(want, 1), path.join(dir, `${ck}.json`));
-    assert.strictEqual(P.resolveTaskCheckpoint(want, 2), want);
-  });
-  test('a legacy phase-scoped file naming another plan is not used for this plan', () => {
-    write(`${ck}.json`, '{"plan":"1-03"}');
-    const want = path.join(dir, `${ck}-1-02.json`);
-    assert.strictEqual(P.resolveTaskCheckpoint(want, 1), want);
-  });
-  test('a legacy phase-scoped file without a plan field is not used', () => {
-    write(`${ck}.json`, '{}');
-    const want = path.join(dir, `${ck}-1-02.json`);
-    assert.strictEqual(P.resolveTaskCheckpoint(want, 1), want);
-  });
-  test('resilience check-staleness does not read the phase-scoped file while two executors are open', () => {
-    plan('a.md', { n: 1, files: ['a.js'] }); plan('b.md', { n: 2, files: ['b.js'] });
-    write(`${ck}.json`, '{"plan":"1-02"}');
-    const begin = (id, p) => run(['dispatch', 'begin', '--phase', '1', '--role', 'executor', '--id', id, '--plan', p]);
-    assert.strictEqual(begin('a', 'a.md').status, 0);
-    assert.strictEqual(JSON.parse(run(['resilience', 'check-staleness', `${ck}-1-02.json`]).stdout).file_exists, true);
-    assert.strictEqual(begin('b', 'b.md').status, 0);
-    assert.strictEqual(JSON.parse(run(['resilience', 'check-staleness', `${ck}-1-02.json`]).stdout).file_exists, false);
-  });
-  test('resilience check-staleness reads the per-plan file, and the legacy one when absent', () => {
-    write(`${ck}.json`, '{"plan":"1-02"}');
-    assert.strictEqual(JSON.parse(run(['resilience', 'check-staleness', `${ck}-1-02.json`]).stdout).file_exists, true);
-    fs.rmSync(path.join(dir, `${ck}.json`));
-    assert.strictEqual(JSON.parse(run(['resilience', 'check-staleness', `${ck}-1-02.json`]).stdout).file_exists, false);
   });
 });

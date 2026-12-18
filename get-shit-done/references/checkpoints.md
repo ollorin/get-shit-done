@@ -861,11 +861,11 @@ Checkpoints formalize human-in-the-loop points for verification and decisions, n
 
 <coordinator_checkpoint_semantics>
 
-## Coordinator Lifecycle Checkpoints (CHECKPOINT.json)
+## Coordinator Lifecycle Checkpoints (phase checkpoint)
 
-These are DISTINCT from execution checkpoints (checkpoint:human-verify, checkpoint:decision, etc.) described above. Coordinator lifecycle checkpoints track which lifecycle steps have run — they are written to CHECKPOINT.json in the phase directory.
+These are DISTINCT from execution checkpoints (checkpoint:human-verify, checkpoint:decision, etc.) described above. Coordinator lifecycle checkpoints track which lifecycle steps have run — they are stored with `gsd-tools phase checkpoint` (a store row; no file is hand-written).
 
-### CHECKPOINT.json Fields
+### Phase checkpoint fields
 
 | Field | Values | Meaning |
 |-------|--------|---------|
@@ -877,7 +877,7 @@ These are DISTINCT from execution checkpoints (checkpoint:human-verify, checkpoi
 
 ### Outcome vs Lifecycle
 
-**CHECKPOINT.json is lifecycle-only.** It answers "what steps ran?" not "did the phase succeed?"
+**The phase checkpoint is lifecycle-only.** It answers "what steps ran?" not "did the phase succeed?"
 
 **VERIFICATION.md is the outcome authority.** It answers "did the phase achieve its goal?"
 
@@ -887,7 +887,7 @@ The verify step completing means the verifier agent ran — the actual outcome i
 - `status: "gaps_found"` — gaps remain, run gap closure before marking complete
 - `status: "human_needed"` — automated checks passed, human testing still required
 
-Never infer phase success from CHECKPOINT.json alone. A coordinator MUST read VERIFICATION.md `status: "passed"` before marking a phase roadmap-complete.
+Never infer phase success from the phase checkpoint alone. A coordinator MUST read VERIFICATION.md `status: "passed"` before marking a phase roadmap-complete.
 
 ### Hard Gate Contract
 
@@ -896,7 +896,7 @@ Never infer phase success from CHECKPOINT.json alone. A coordinator MUST read VE
 1. `{N}-VERIFICATION.md` (exact name) exists with `status: "passed"`
 2. Every PLAN.md in the phase directory has a matching SUMMARY.md whose `## Self-Check` is PASSED
 3. Every plan has at least one commit tagged `{N}-{NN}`
-4. CHECKPOINT.json has `last_step: "verify"`
+4. The phase checkpoint has `last_step: "verify"`
 
 A missing phase directory is a hard failure, never a silent skip.
 

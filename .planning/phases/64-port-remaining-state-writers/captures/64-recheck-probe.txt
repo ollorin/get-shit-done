@@ -1,0 +1,27 @@
+$ gsd-tools state migrate -> exit 0
+PASS migrate
+$ gsd-tools decisions add --kind decision --source owner --prd p --question Q one? --answer yes --global -> exit 0
+{"id":"D-01","kind":"decision","ts":"2026-12-17T20:02:43.407Z","source":"owner","prd":"p","question":"Q one?","phases":[],"global":true,"answer":"yes","status":"active"}
+
+PASS decisions add exit 0 -- {"id":"D-01","kind":"decision","ts":"2026-12-17T20:02:43.407Z","source":"owner","prd":"p","question"
+PASS DECISIONS.md view holds the row
+PASS DECISIONS.jsonl written with the view
+$ gsd-tools state migrate -> exit 0
+{
+  "migrated": true,
+  "counts": {
+    "milestones": 1,
+    "phases": 1,
+    "plans": 0,
+    "decisions": 1,
+    "fields": 2,
+    "items": 0,
+    "events": 0,
+    "waivers": 0,
+    "outcomes": 0
+  }
+}
+$ gsd-tools decisions list --json -> exit 0
+PASS decision survives lost-store rebuild (A-04) -- [{"id":"D-01","kind":"decision","ts":"2026-12-17T20:02:43.407Z","source":"owner","prd":"p","question":"Q one?","phases":
+failures: 0
+exit 0

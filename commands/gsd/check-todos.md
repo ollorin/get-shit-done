@@ -17,7 +17,7 @@ Routes to the check-todos workflow which handles:
 - Interactive selection with full context loading
 - Roadmap correlation checking
 - Action routing (work now, add to phase, brainstorm, create phase)
-- STATE.md updates and git commits
+- Git commits
 </objective>
 
 <execution_context>
@@ -36,8 +36,7 @@ The workflow handles all logic including:
 4. Full context loading with file summaries
 5. Roadmap correlation checking
 6. Action offering and execution
-7. STATE.md updates
-8. Git commits
+7. Git commits
 
 On any failure to load or execute the workflow, follow @~/.claude/get-shit-done/references/dispatcher-contract.md — STOP, do not improvise, report what failed and what state was written.
 </process>

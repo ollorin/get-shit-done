@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { makeProject, gsd, git, phaseDir, events } = require('./helpers/roadmap-fixture.js');
+const { makeProject, gsd, git, phaseDir, events, append } = require('./helpers/roadmap-fixture.js');
 const formCheck = require('../get-shit-done/bin/form-check.js');
 const budget = require('../get-shit-done/bin/phase-budget.js');
 const dispatch = require('../get-shit-done/bin/roadmap-dispatch.js');
@@ -94,7 +94,7 @@ describe('R7-4: per-task routing is the standard path', () => {
 describe('R7-5: `roadmap next --retry-parked` on a parked phase with a CHECKPOINT is always resumed', () => {
   test('unit: a retried parked phase resumes only when it has a checkpoint', () => {
     const phases = [{ number: '1', name: 'one', depends_on: 'None' }];
-    const run = (hasCheckpoint) => dispatch.next({ phases, events: [{ type: 'phase_parked', phase: '1' }], truth: () => false, retryParked: true, hasCheckpoint, config: {} });
+    const run = (hasCheckpoint) => dispatch.next({ phases, events: [{ type: 'phase_parked', phase: '1' }], truth: () => false, retryParked: true, hasCheckpoint, config: { max_phases: 2 } });
     assert.strictEqual(run(() => true).resumed, true);
     assert.strictEqual(run(() => false).resumed, false);
   });
@@ -103,7 +103,7 @@ describe('R7-5: `roadmap next --retry-parked` on a parked phase with a CHECKPOIN
     write(phaseDir(dir, 1), 'CHECKPOINT.json', JSON.stringify({ phase: '1', last_step: 'execute' }));
     git(dir, 'add', '-A');
     git(dir, 'commit', '-q', '-m', 'cp');
-    write(dir, '.planning/EXECUTION_LOG.md', `${JSON.stringify({ type: 'phase_parked', phase: '1', timestamp: new Date().toISOString() })}\n`);
+    append(dir, { type: 'phase_parked', phase: '1' });
     const a = gsd(dir, ['roadmap', 'next', '--retry-parked']).json;
     const b = gsd(dir, ['roadmap', 'next', '--retry-parked']).json;
     assert.deepStrictEqual([a.phase, a.resumed, b.phase, b.resumed], ['1', true, '1', true], JSON.stringify([a, b, events(dir)]));

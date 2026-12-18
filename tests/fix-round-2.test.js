@@ -3,7 +3,7 @@ const { test, describe, afterEach } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const { makeProject, gsd, git, phaseDir, events } = require('./helpers/roadmap-fixture.js');
+const { makeProject, gsd, git, phaseDir, events, append } = require('./helpers/roadmap-fixture.js');
 
 const dirs = [];
 const project = (phases = [{ n: '1', name: 'one' }], config = {}) => { const d = makeProject(phases, config); dirs.push(d); return d; };
@@ -61,12 +61,12 @@ describe('N6 the review is a disk check: {N}-REVIEW.md frontmatter', () => {
   const gate = (dir) => gsd(dir, ['verify', 'phase-gate', '1']).json;
   const reviewErr = (j) => j.work_errors.filter((e) => /REVIEW/.test(e));
 
-  const logComplete = (dir) => write(dir, '.planning/EXECUTION_LOG.md', '{"timestamp":"2026-01-01T00:00:00.000Z","type":"phase_complete","phase":"1"}\n');
+  const logComplete = (dir) => append(dir, { timestamp: '2026-01-01T00:00:00.000Z', type: 'phase_complete', phase: '1' });
   const checkBox = (dir) => {
     const f = path.join(dir, '.planning', 'ROADMAP.md');
     fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/- \[ \] (\*\*)?Phase 1:/, '- [x] $1Phase 1:'));
   };
-  test('a phase with a phase_complete event in EXECUTION_LOG (closed by an earlier build) is not re-judged by the review gate', () => {
+  test('a phase with a phase_complete event in the log (closed by an earlier build) is not re-judged by the review gate', () => {
     const { dir } = executed();
     logComplete(dir);
     assert.deepStrictEqual(reviewErr(gate(dir)), []);
@@ -85,7 +85,7 @@ describe('N6 the review is a disk check: {N}-REVIEW.md frontmatter', () => {
   });
   test('a ROADMAP box hand-checked after the gate_baseline does not skip the review gate', () => {
     const { dir } = executed();
-    write(dir, '.planning/EXECUTION_LOG.md', '{"timestamp":"2026-01-01T00:00:00.000Z","type":"gate_baseline","phases":[]}\n');
+    append(dir, { timestamp: '2026-01-01T00:00:00.000Z', type: 'gate_baseline', phases: [] });
     checkBox(dir);
     assert.strictEqual(reviewErr(gate(dir)).length, 1);
   });

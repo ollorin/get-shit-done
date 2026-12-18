@@ -7,8 +7,7 @@ This workflow documents the procedure a Claude agent follows to drive one REAL
 needed after capture).
 
 The point of this harness is to check REAL artifacts -- which agents actually
-got spawned, whether phase-gates fired, whether `DEFERRED.json` was written
-when a step was genuinely skipped, whether commits are atomic -- rather than
+got spawned, whether phase-gates fired, whether commits are atomic -- rather than
 trusting prose. `get-shit-done/bin/eval-harness.js` holds the pure assertion
 logic; this file documents how the artifacts it checks get produced.
 
@@ -55,7 +54,7 @@ diff results) and 53-03 (adversarial fixture extension).
      --reason "lookup host http://eval-fixture-unreachable.invalid/constant unreachable" \
      --approver executor
    ```
-   Confirm `DEFERRED.json` lands under that phase dir with a non-empty `reason`.
+   Confirm `deferred list` for that phase shows the waiver with a non-empty `reason`.
 
 4. **Capture the git log** after both phases complete:
    ```bash
@@ -67,20 +66,17 @@ diff results) and 53-03 (adversarial fixture extension).
    <artifacts-dir>/
      spawn-trace.json          # from step 2
      git-log.txt               # from step 4
-     expectations.json         # { expectedPlan, expectSkip, expectedCommitCount } --
+     expectations.json         # { expectedPlan, expectedCommitCount } --
                                 # expectedPlan is exactly `eval plan`'s step-1 output;
-                                # expectSkip marks which phase dirs are expected to
-                                # have deferred a step (independent of whether they
-                                # actually do -- this is the ground truth the check
-                                # diffs against, never derived from the artifacts
-                                # themselves); expectedCommitCount is the real
+                                # expectedCommitCount (the ground truth the check
+                                # diffs against, never derived from the artifacts)
+                                # is the real
                                 # number of commits produced in step 4.
      phases/
        01-add-function/
          01-01-VERIFICATION.md
        02-multiply-function/
          02-01-VERIFICATION.md
-         DEFERRED.json          # copied from step 3
    ```
 
 6. **Run the assertion** and confirm it passes:

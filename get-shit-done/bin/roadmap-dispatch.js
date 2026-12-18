@@ -133,19 +133,26 @@ function next(input) {
   const og = input.ownerGate || {};
   const waiting = (kind, status) => ({ ...base, action: WAITING, status: WAITING, blocked_by_owner_gate: kind, gate_status: status || 'pending', log: [] });
   if (og.blocked_by && og.blocked_by !== 'pr') return waiting(og.blocked_by, og.status);
-  for (const p of phases) {
+  const free = Math.max(0, cfg.max_phases - exclude.size);
+  const item = (p) => {
     const k = phaseKey(p.number);
-    if (done.has(k) || blocked.has(k) || exclude.has(k)) continue;
-    if (!parseDeps(p.depends_on).every((d) => done.has(d))) continue;
     const s = stateOf(k);
     const common = { ...base, phase: k, name: p.name, model: base.models.coordinator, phase_risk_domains: input.riskDomains ? input.riskDomains(k) : [] };
     if (s.state === 'gap_pending') {
-      log.push({ type: 'gap_cycle', phase: k });
-      return { ...common, action: 'gap_cycle', args: `${k} --gaps --auto`, log };
+      return { started: true, ...common, action: 'gap_cycle', args: `${k} --gaps --auto`, log: [{ type: 'gap_cycle', phase: k }] };
     }
     const resumed = s.state === 'running' || (s.state === 'parked' && input.retryParked === true && !!input.hasCheckpoint && input.hasCheckpoint(k));
-    log.push({ type: 'phase_start', phase: k, name: p.name, resumed });
-    return { ...common, action: 'spawn_coordinator', args: `${k} --auto${cfg.legacy ? ' --legacy' : ''}`, resumed, log };
+    return { started: resumed, ...common, action: 'spawn_coordinator', args: `${k} --auto${cfg.legacy ? ' --legacy' : ''}`, resumed, log: [{ type: 'phase_start', phase: k, name: p.name, resumed }] };
+  };
+  const ready = phases.filter((p) => {
+    const k = phaseKey(p.number);
+    return !done.has(k) && !blocked.has(k) && !exclude.has(k) && parseDeps(p.depends_on).every((d) => done.has(d));
+  }).map(item);
+  const items = [...ready.filter((i) => i.started), ...ready.filter((i) => !i.started)].slice(0, free)
+    .map(({ started, ...rest }) => rest);
+  if (items.length > 0) {
+    const { log: _first, ...head } = items[0];
+    return { ...head, phases: items.map(({ log: _l, ...rest }) => rest), free_slots: free - items.length, log: items.flatMap((i) => i.log) };
   }
 
   for (const p of phases) {
@@ -154,7 +161,7 @@ function next(input) {
       log.push({ type: 'phase_parked', phase: k, reason: 'dependency_parked' });
     }
   }
-  if (exclude.size > 0) return { ...base, action: 'nothing_ready', excluded: [...exclude], log };
+  if (exclude.size > 0 || ready.length > 0) return { ...base, action: 'nothing_ready', excluded: [...exclude], free_slots: free, log };
   const remaining = phases.map((p) => phaseKey(p.number)).filter((k) => !done.has(k));
   if (blocked.size > 0) {
     return { ...base, action: 'done', complete: false, parked: [...blocked], completed_phases: [...done], log };
@@ -216,16 +223,7 @@ function record(input) {
     try { result = JSON.parse(result); } catch { /* keep text */ }
   }
   if (typeof result === 'string' && STATUS_WORDS.has(result.trim())) result = { status: result.trim() };
-  if (typeof result === 'string' && ALIAS_STATUS.test(result.trim())) {
-    // A bare synonym is read as the status it names; disk truth still decides (a `completed` over an incomplete phase is recorded incomplete).
-    const w = result.trim().toLowerCase();
-    if (w === 'retry') return failure(input, k, 'coordinator reported "retry"');
-    if (w === 'deferred') {
-      if (truth.complete) return completeAction(k, truth);
-      return { phase: k, events: [], usage_error: 'roadmap record: --result "deferred" is ambiguous (it needs the deferred list); pass JSON {"status":"completed_with_deferrals","deferred":["execute"|"verify"|"ui_qa"]}' };
-    }
-    result = { status: w === 'gaps' ? 'gaps_found' : 'completed' };
-  }
+  if (typeof result === 'string' && /^[a-z_]+$/i.test(result.trim())) return unknownStatus(k, result.trim());
   if (typeof result === 'string' || result == null) {
     const text = String(result == null ? '' : result);
     if (DEATH_RE.test(text)) {
@@ -256,7 +254,7 @@ function record(input) {
     case 'failed':
       return failure(input, k, result.error || 'phase failed', result.step, false);
     default:
-      return failure(input, k, `unknown coordinator status: ${result.status}`);
+      return unknownStatus(k, String(result.status));
   }
 }
 
@@ -269,7 +267,7 @@ const completeAction = (k, truth, reportedCompleted = false) => ({ phase: k, act
 const formDebtAction = (k, truth) => ({ phase: k, action: 'complete_form_debt', command: `phase complete ${k} --form-debt`, form_errors: truth.form_errors, events: [] });
 
 const STATUS_WORDS = new Set(['completed', 'gaps_found', 'completed_with_deferrals', 'blocked', 'human_needed', 'failed']);
-const ALIAS_STATUS = /^(complete|done|success|succeeded|ok|passed|pass|finished|gaps|deferred|retry)$/i;
+const unknownStatus = (k, word) => ({ phase: k, events: [], usage_error: `roadmap record: unknown status "${word}"; allowed: ${[...STATUS_WORDS].join('|')}` });
 
 // Disk is truth: a failure report over a phase that is already complete on disk is no failure and never walks the ladder,
 // except a red gate (5a/5b): the gates run after completion, so a red one parks the phase instead of re-requesting itself.

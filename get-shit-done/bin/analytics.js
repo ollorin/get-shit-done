@@ -3,31 +3,14 @@
 /**
  * analytics.js — GSD Execution Analytics
  *
- * generateReport(projectPath) — reads EXECUTION_LOG.md + SUMMARY.md files,
+ * generateReport(projectPath) — reads the run events + SUMMARY.md files,
  * returns a human-readable markdown analytics report.
  */
 
 const fs = require('fs');
 const path = require('path');
 
-// Lazy-load execution-log to avoid circular dependency issues
-function getHistory(projectPath) {
-  try {
-    const { getHistory: _getHistory } = require('./execution-log.js');
-    return _getHistory(projectPath);
-  } catch (e) {
-    // Fallback: parse EXECUTION_LOG.md manually
-    const logPath = path.join(projectPath, '.planning', 'EXECUTION_LOG.md');
-    if (!fs.existsSync(logPath)) return [];
-    const lines = fs.readFileSync(logPath, 'utf8').split('\n');
-    const events = [];
-    for (const line of lines) {
-      if (!line.trim() || line.startsWith('#')) continue;
-      try { events.push(JSON.parse(line)); } catch (e2) { /* skip */ }
-    }
-    return events;
-  }
-}
+const { getHistory } = require('./execution-log.js');
 
 // Lazy-load telemetry helpers from gsd-tools.js (same directory, no
 // cross-boundary fragility) -- never let a telemetry read crash the report.
@@ -116,7 +99,7 @@ function pad(str, width) {
 }
 
 /**
- * Generate an analytics report from EXECUTION_LOG.md and SUMMARY.md files.
+ * Generate an analytics report from the run events and SUMMARY.md files.
  *
  * @param {string} projectPath — root of the project (contains .planning/)
  * @returns {string} markdown report

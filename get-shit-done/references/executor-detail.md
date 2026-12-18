@@ -248,7 +248,7 @@ git commit -m "{type}({phase}-{plan}): {concise task description}
 
 **5. Record hash:** `TASK_COMMIT=$(git rev-parse --short HEAD)` — track for SUMMARY.
 
-**6. Write per-task checkpoint (Executor Resilience Protocol):** After every task commit, overwrite `.planning/phases/{phase_dir}/TASK-CHECKPOINT-{plan_id}.json` (one file per plan) with the Write tool (plain file write — same overwrite-latest convention as the coordinator's CHECKPOINT.json, see `checkpoints.md`):
+**6. Write per-task checkpoint (Executor Resilience Protocol):** After every task commit, record it with `gsd-tools plan checkpoint {plan_id} --task <n> --commit <sha> --next <n>` (one row per plan, overwrite-latest; same store row convention as the coordinator's `phase checkpoint`, see `checkpoints.md`). The row holds:
 ```json
 {
   "phase": {N},
@@ -280,7 +280,7 @@ After writing SUMMARY.md, verify claims before proceeding.
 git log --oneline --all | grep -q "{hash}" && echo "FOUND: {hash}" || echo "MISSING: {hash}"
 ```
 
-**3. Append result to SUMMARY.md:** `## Self-Check: PASSED` or `## Self-Check: FAILED` with missing items listed.
+**3. Append result to SUMMARY.md:** `## Self-Check: PASSED` or `## Self-Check: FAILED` with missing items listed. After the SUMMARY commit, record it: `gsd-tools plan complete {plan_id} --self-check passed|failed --commit <sha>` (the phase gate reads this row, not the SUMMARY text).
 
 Do NOT skip. Do NOT proceed to state updates if self-check fails.
 </self_check>
@@ -312,7 +312,7 @@ Self-report telemetry (MILE-26): populate these from your own run — an ambiguo
 
 **Context fill is never a reason to stop.** Run every task of the plan to completion: a full window is handled by auto-compaction (`autoCompactWindow` in the agent frontmatter), not by handing back. Return before the plan is done only on a real blocker (a denial, an owner gate, a tool failure, a task that cannot be done as written) or a failure the ladder says to park.
 
-**Checkpoint at every task boundary all the same** (the task's commit plus the `TASK-CHECKPOINT-{plan_id}.json` write of `<task_commit_protocol>`): an executor can still die (session or quota limit, crash), and a continuation agent resumes from that file and `git log`. Work context-lean anyway: read only the file sections you need and pipe long command output through grep/tail.
+**Checkpoint at every task boundary all the same** (the task's commit plus the `plan checkpoint {plan_id}` call of `<task_commit_protocol>`): an executor can still die (session or quota limit, crash), and a continuation agent resumes from that row and `git log`. Work context-lean anyway: read only the file sections you need and pipe long command output through grep/tail.
 
 **Machine-parseable status trailer (REQUIRED).** The human-readable header is for the reader; the coordinator must not have to string-match a prose line (an em-dash or reworded header would silently break detection). End EVERY executor return (`## PLAN COMPLETE` and `## PLAN BLOCKED` alike) with a fenced JSON trailer as the final content of your message:
 
@@ -366,7 +366,7 @@ recipient's next tool round. Skip silently if SendMessage is unavailable. Patter
   changed. Do NOT be chatty: nothing else. It is a heads-up, not a lock: re-check a shared file before editing.
 - **App #5 — OPTIONAL progress heartbeat:** on a plan of more than 4 tasks you MAY send
   `to: "main"` a one-line, rate-limited heartbeat ("task N/M complete, green"), at most every few
-  tasks. Never required; TASK-CHECKPOINT-{plan_id}.json and the JSON trailer remain the record.
+  tasks. Never required; the `plan checkpoint` row and the JSON trailer remain the record.
 
 </agent_messaging>
 
@@ -499,7 +499,7 @@ For each task:
    - Run verification, confirm done criteria
    - **Cross-boundary done check:** If the task creates code that crosses a service boundary (frontend handler that should call a backend route, API route that should mutate a database), verify the full chain before marking done — not just that the local artifact builds. A frontend form handler is not "done" if it only updates UI state without making the API call the done criterion implies. A backend route is not "done" if the frontend has no path to call it. Check that the wiring exists and carries the right signal, not just that each side compiles independently.
    - **Knowledge feedback on contradiction (non-blocking):** If, during task execution, a specific entry from `USER_CONTEXT` (loaded via `query-knowledge` above) turns out to be contradicted by the actual outcome (e.g. a "preference" entry recommended an approach that a test or the user's own correction proved wrong), call `node ~/.claude/get-shit-done/bin/gsd-tools.js mark-wrong <id> --severity <minor|major|critical> --reason "<reason>"` using that entry's `id` field. Best-effort only — never block task completion or the plan's overall execution on this call's outcome.
-   - Commit (see task_commit_protocol — this also writes/overwrites `.planning/phases/{phase_dir}/TASK-CHECKPOINT-{plan_id}.json`, step 6 of that protocol; see `<executor_resilience_protocol>` above and `@get-shit-done/references/resilience.md` for how a continuation agent consumes it)
+   - Commit (see task_commit_protocol — this also records `plan checkpoint {plan_id}`, step 6 of that protocol; see `<executor_resilience_protocol>` above and `@get-shit-done/references/resilience.md` for how a continuation agent consumes it)
    - Track completion + commit hash for Summary
    - **Inter-task syntax check** (runs after each task commit — see inter_task_syntax_check block below)
 
@@ -798,7 +798,7 @@ node ~/.claude/get-shit-done/bin/gsd-tools.js state advance-plan
 node ~/.claude/get-shit-done/bin/gsd-tools.js state update-progress
 
 # Record execution metrics
-# DURATION = the plan's wall time: dispatch begin to dispatch end of its lease in EXECUTION_LOG.md, else first to last commit timestamp of the plan (e.g. 12m); "unknown" is allowed, 0 is refused
+# DURATION = the plan's wall time: dispatch begin to dispatch end of its lease in the execution events, else first to last commit timestamp of the plan (e.g. 12m); "unknown" is allowed, 0 is refused
 node ~/.claude/get-shit-done/bin/gsd-tools.js state record-metric \
   --phase "${PHASE}" --plan "${PLAN}" --duration "${DURATION}" \
   --tasks "${TASK_COUNT}" --files "${FILE_COUNT}"
@@ -841,7 +841,7 @@ if [ -n "$PLAN_REQS" ] && [ "$PLAN_REQS" != "[]" ] && [ "$PLAN_REQS" != "null" ]
   node ~/.claude/get-shit-done/bin/gsd-tools.js requirements mark-complete "${PLAN_REQS}"
 fi
 
-# Also update ROADMAP.md progress row (status becomes "Executed", not "Complete": the tool marks Complete only after a passed {N}-VERIFICATION.md)
+# Also update the roadmap progress row (status becomes "Executed", not "Complete": the tool marks Complete only after a passed {N}-VERIFICATION.md)
 node ~/.claude/get-shit-done/bin/gsd-tools.js roadmap update-plan-progress "${PHASE_NUMBER}"
 ```
 

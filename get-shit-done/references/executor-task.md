@@ -49,7 +49,7 @@ Fix loops: rerun the failed test files and specs by name, never the whole select
 
 1. `git status --short`; stage the task's files individually by path (never `git add .` or `-A`), tests and code together.
 2. `git commit -m "{type}({phase}-{plan}): {what}"` with `{type}` one of feat, fix, test, refactor, chore, docs, perf, style.
-3. Overwrite `.planning/phases/{phase_dir}/TASK-CHECKPOINT-{plan_id}.json` (one file per plan: two executors may share the phase) with the Write tool (`last_completed_task`, `task_commit_hash`, `next_task_index`, `timestamp`); do not commit it per task.
+3. Record the checkpoint: `gsd-tools plan checkpoint {plan_id} --task <n> --commit <sha> --next <n>` (one row per plan: two executors may share the phase; it stores `last_completed_task`, `task_commit_hash`, `next_task_index`, `timestamp`); nothing to commit.
 4. When behaviour moved, the same commit updates every comment, doc line, test title and `file:line` cite that describes it. A test fixture or assertion you changed is named in your return with the reason. A row whose test cannot be run is reported as such, never assumed green.
 
 Never run `git reset`, `clean`, `checkout --`, `stash`, `rebase` or `restore`; use `git -C <abs-path>`.

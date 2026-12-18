@@ -124,7 +124,7 @@ reference file.
 > **This is NEVER a warning — it is a hard verification failure.**
 
 **Step 8d (implementation file test coverage, QGATE-10):**
-> **Hard rule:** Every implementation file must be exercised by a test: a unit or integration test imports it or calls its exported route/RPC, or the SUMMARY `## Test Delta` cites a REUSE. Only a file that consists solely of `export ... from` re-export statements (any length), and is on no risk-domain path (`risk_domains` in the init output; session and credential paths count), is exempt. Unexercised files → `gaps_found`, unless a `deferred add --step test` entry in the phase's DEFERRED.json waives them (the same single rule `verify phase-gate` applies; no other waiver exists). This is NEVER a warning.
+> **Hard rule:** Every implementation file must be exercised by a test: a unit or integration test imports it or calls its exported route/RPC, or the SUMMARY `## Test Delta` cites a REUSE. Only a file that consists solely of `export ... from` re-export statements (any length), and is on no risk-domain path (`risk_domains` in the init output; session and credential paths count), is exempt. Unexercised files → `gaps_found`, unless a `deferred add --step test` entry in the phase's deferred waiver rows waives them (the same single rule `verify phase-gate` applies; no other waiver exists). This is NEVER a warning.
 
 **Step 8e (migration timestamp conflict check, QGATE-05):**
 > **Hard rule:** Unresolved duplicate migration timestamps detected by this check cause `gaps_found`. This is NEVER a warning.
@@ -189,7 +189,6 @@ Create `.planning/phases/{phase_dir}/{phase}-VERIFICATION.md`:
 ---
 phase: XX-name
 verified: YYYY-MM-DDTHH:MM:SSZ
-status: passed | gaps_found | human_needed
 ui_qa_ran: true | false # REQUIRED YAML boolean. true only if a UI QA run for this phase is recorded (Step 8c). verify phase-gate reads this for phases touching UI files.
 re_verification: # Only if previous VERIFICATION.md existed
   previous_status: gaps_found
@@ -279,6 +278,8 @@ _Verified: {timestamp}_
 _Verifier: Claude (gsd-verifier)_
 ```
 
+After writing the file, record the verdict (the phase gate reads this row, never a status line in the file): `node $HOME/.claude/get-shit-done/bin/gsd-tools.js phase verdict {N} --status passed|gaps_found|human_needed --commit <HEAD sha>`.
+
 ## Write Regression Candidates (MILE-32)
 
 If `status: gaps_found`, invoke:
@@ -328,7 +329,7 @@ Automated checks passed. Awaiting human verification.
 ```
 ````
 
-`status` is one of `"passed"` | `"gaps_found"` | `"human_needed"` and MUST equal the VERIFICATION.md frontmatter `status` field exactly — the prose header and the JSON status must always agree.
+`status` is one of `"passed"` | `"gaps_found"` | `"human_needed"` and MUST equal the `--status` you passed to `phase verdict` exactly — the prose header and the JSON status must always agree.
 
 Self-report telemetry (MILE-26): populate these from your own run — an ambiguous must-have derivation counts as an ambiguity; a grep/tool call that failed and was silently skipped during verification counts toward tool_errors_swallowed. Best-effort, never blocks completion.
 

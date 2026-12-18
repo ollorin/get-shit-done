@@ -1,0 +1,37 @@
+--- reap
+{
+  "removed": [
+    {
+      "path": "/private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/p65rc2.9VZr/.tmp/wt-2",
+      "branch": "wt/2",
+      "phase": "2",
+      "plan": null
+    }
+  ],
+  "kept": [
+    {
+      "path": "/private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/p65rc2.9VZr/.tmp/wt-1",
+      "branch": "wt/1",
+      "phase": "1",
+      "plan": null,
+      "reason": "contains_worktree"
+    },
+    {
+      "path": "/private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/p65rc2.9VZr/.tmp/wt-1/.tmp/wt-1-1-01",
+      "branch": "wt/1-1-01",
+      "phase": "1",
+      "plan": "1-01",
+      "reason": "dirty"
+    }
+  ],
+  "live": 0
+}
+PASS reports contains_worktree
+PASS work.txt preserved
+PASS lane without nested worktree reaped
+--- remove lane without --force
+Error: worktree remove refused: /private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/p65rc2.9VZr/.tmp/wt-1 (1) is contains_worktree; merge it, or pass --force
+rc=1
+PASS remove refused
+PASS work.txt still preserved
+exit=0

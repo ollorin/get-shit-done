@@ -9,7 +9,6 @@
  * - compressContext(phaseDir) - Compress SUMMARYs to key points only
  * - injectRelevantContext(targetPhase, archives) - Select relevant archives for injection
  * - cleanupEphemeralCheckpoints(phaseNumber) - Remove phase checkpoints after archive
- * - updateStateWithArchive(phaseNumber, summary) - Update STATE.md
  */
 
 const fs = require('fs');
@@ -409,46 +408,6 @@ async function cleanupEphemeralCheckpoints(phaseNumber) {
   }
 }
 
-// ─── Update State with Archive ─────────────────────────────────────────────
-
-/**
- * Update STATE.md with archive summary
- * @param {number} phaseNumber - Phase number
- * @param {object} summary - Archive summary object
- * @returns {Promise<{updated: boolean}>}
- */
-async function updateStateWithArchive(phaseNumber, summary) {
-  const projectRoot = process.cwd();
-  const statePath = path.join(projectRoot, '.planning', 'STATE.md');
-
-  if (!fs.existsSync(statePath)) {
-    return { updated: false, error: 'STATE.md not found' };
-  }
-
-  // Read STATE.md
-  let content = fs.readFileSync(statePath, 'utf8');
-
-  // Add archive reference to appropriate section
-  const archiveNote = `\n### Phase ${phaseNumber} Archive\n\n` +
-    `Archived: ${summary.plans_executed} plans, ` +
-    `${summary.files_modified.length} files modified, ` +
-    `status: ${summary.verification_status}\n`;
-
-  // Insert before "## Accumulated Context" if it exists
-  if (content.includes('## Accumulated Context')) {
-    content = content.replace(
-      '## Accumulated Context',
-      archiveNote + '\n## Accumulated Context'
-    );
-  } else {
-    content += '\n' + archiveNote;
-  }
-
-  fs.writeFileSync(statePath, content, 'utf8');
-
-  return { updated: true };
-}
-
 // ─── Exports ───────────────────────────────────────────────────────────────
 
 module.exports = {
@@ -456,5 +415,4 @@ module.exports = {
   compressContext,
   injectRelevantContext,
   cleanupEphemeralCheckpoints,
-  updateStateWithArchive
 };

@@ -1,0 +1,38 @@
+# 63 recheck probe: command bash /tmp/p63rc.sh on b4433627 (script body = review probe scenario + render/delete/migrate)
+migrate rc=0
+{
+  "error": "text required"
+}add-blocker rc=0
+render rc=0
+--- before:
+{
+  "Status": "executing"
+}--- R02: re-migrate over views
+{
+  "migrated": true,
+  "counts": {
+[ { name: 'v1.0 X', status: 'active' } ]
+--- R01: delete store, migrate views
+{
+  "migrated": true,
+  "counts": {
+    "milestones": 1,
+    "phases": 2,
+    "plans": 1,
+    "decisions": 0,
+    "fields": 2,
+    "items": 0
+  }
+}rc=0
+{
+  "Status": "executing"
+}rc=0
+STATE.md identical after rebuild
+--- R10: resolve blocker
+{
+  "error": "text required"
+}rc=0
+
+## Blockers
+
+None
