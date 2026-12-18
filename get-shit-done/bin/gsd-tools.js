@@ -192,7 +192,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
-const { VIEW_MARKER } = require('./state-store.js');
+const { VIEW_MARKER, newId } = require('./state-store.js');
 const { EVENT_TYPES, appendEvent, insertEvent, readEvents, getHistory, getCurrentPhase, getExecutionStats } = require('./execution-log.js');
 const { parseRoadmap, buildDAG, getExecutionOrder, detectParallelOpportunities } = require('./roadmap-parser.js');
 const { TokenBudgetMonitor } = require('./token-monitor.js');
@@ -2040,7 +2040,7 @@ function cmdStateRecordMetric(cwd, options, raw) {
   return withStateWrite(cwd, raw, 'record-metric', (db) => {
     if (!knownPhase(cwd, db, phase)) return refusal(`Phase not found: ${phase}`);
     if (!knownPlan(cwd, db, phase, plan)) return refusal(`Plan not found: ${phase}-${plan}`);
-    db.prepare(`INSERT INTO state_items (list, text) VALUES ('metrics', ?)`).run(row);
+    db.prepare(`INSERT INTO state_items (id, list, text) VALUES (?, 'metrics', ?)`).run(newId(), row);
     const total = fieldRead(db, 'Total plans completed');
     if (total !== null) fieldWrite(db, 'Total plans completed', total.replace(/^(\s*)(\d+)/, (_m, lead, n) => `${lead}${Number(n) + 1}`));
     const createdTable = !hasPlaceholder(db, 'metrics');
@@ -2117,7 +2117,7 @@ function cmdStateAddDecision(cwd, options, raw) {
   return withStateWrite(cwd, raw, 'add-decision', (db) => {
     if (phase && !knownPhase(cwd, db, phase)) return refusal(`Phase not found: ${phase}`);
     if (!hasPlaceholder(db, 'decisions')) return { out: { added: false, reason: 'Decisions section not found in STATE.md' }, rawValue: 'false' };
-    db.prepare(`INSERT INTO state_items (list, text) VALUES ('decisions', ?)`).run(text);
+    db.prepare(`INSERT INTO state_items (id, list, text) VALUES (?, 'decisions', ?)`).run(newId(), text);
     return { out: { added: true, decision: `- ${text}` }, rawValue: 'true' };
   });
 }
@@ -2126,7 +2126,7 @@ function cmdStateAddBlocker(cwd, text, raw) {
   if (!text) return output({ error: 'text required' }, raw);
   return withStateWrite(cwd, raw, 'add-blocker', (db) => {
     if (!hasPlaceholder(db, 'blockers')) return { out: { added: false, reason: 'Blockers section not found in STATE.md' }, rawValue: 'false' };
-    db.prepare(`INSERT INTO state_items (list, text) VALUES ('blockers', ?)`).run(text);
+    db.prepare(`INSERT INTO state_items (id, list, text) VALUES (?, 'blockers', ?)`).run(newId(), text);
     return { out: { added: true, blocker: text }, rawValue: 'true' };
   });
 }
@@ -3001,10 +3001,6 @@ function migrateState(cwd) {
   const planningDir = path.join(cwd, '.planning');
   const dumpDir = path.join(planningDir, 'state');
   const hasRows = (f) => fs.existsSync(path.join(dumpDir, f)) && fs.statSync(path.join(dumpDir, f)).size > 0;
-  if (fs.existsSync(dumpDir) && fs.readdirSync(dumpDir).some((f) => f.endsWith('.jsonl') && hasRows(f))) {
-    const restored = restoreFromDump(cwd, dumpDir);
-    if (!restored.proceed) return restored;
-  }
   const readOpt = (name) => {
     const p = path.join(planningDir, name);
     return fs.existsSync(p) ? fs.readFileSync(p, 'utf-8') : null;
@@ -3059,8 +3055,8 @@ function migrateState(cwd) {
         db.prepare(`DELETE FROM state_items`).run();
         putKv.run('view:STATE.md', state.template);
         state.fields.forEach((f) => putKv.run(`field:${f.name}`, f.value));
-        const putItem = db.prepare(`INSERT INTO state_items (list, text) VALUES (?, ?)`);
-        state.items.forEach((it) => putItem.run(it.list, it.text));
+        const putItem = db.prepare(`INSERT INTO state_items (id, list, text) VALUES (?, ?, ?)`);
+        state.items.forEach((it) => putItem.run(newId(), it.list, it.text));
       }
       if (roadmap) {
         putKv.run('view:ROADMAP.md', roadmapText);
@@ -3101,26 +3097,6 @@ const countsOf = (db) => db.prepare(`SELECT
   (SELECT COUNT(*) FROM run_events) AS events,
   (SELECT COUNT(*) FROM kv WHERE key LIKE 'waivers:%') AS waivers,
   (SELECT COUNT(*) FROM kv WHERE key LIKE 'verdict:%' OR key LIKE 'plan-outcome:%') AS outcomes`).get();
-
-// An empty store takes the dump as it is (open leases closed so nothing restored blocks a new dispatch);
-// a store with rows and no STATE view refuses when the dump holds one (a project's backup, not a dispatch-only dump); otherwise `{ proceed: true }` and the markdown import runs.
-function restoreFromDump(cwd, dumpDir) {
-  return runStore(cwd, (db, store) => {
-    const empty = store.dumpTables(db).every((t) => db.prepare(`SELECT 1 FROM "${t}" LIMIT 1`).get() === undefined);
-    if (!empty) {
-      const kvDump = path.join(dumpDir, 'kv.jsonl');
-      const dumpHasView = fs.existsSync(kvDump) && fs.readFileSync(kvDump, 'utf-8').includes('"key":"view:STATE.md"');
-      return stateTemplate(db) === null && dumpHasView
-        ? refusal(`store: has rows but no STATE view while .planning/state holds a dump; move ${store.resolveStorePath(cwd)} aside and rerun gsd-tools state migrate`)
-        : { proceed: true };
-    }
-    return store.tx(db, () => {
-      store.restoreDump(db, dumpDir);
-      dispatchLease.closeOpen(db, 'store restored from dump', Date.now());
-      return stateTemplate(db) === null ? { proceed: true } : { out: { migrated: true, restored: true, counts: countsOf(db) } };
-    }, { restoring: true });
-  });
-}
 
 // Pure: template + store rows -> STATE.md body (marker added by the caller). Values are inserted once, never re-scanned.
 function renderStateText(template, fields, items) {

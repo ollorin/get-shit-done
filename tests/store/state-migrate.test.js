@@ -4,6 +4,7 @@ const path = require('path')
 const { execFileSync, spawnSync } = require('child_process')
 const { test, before, after } = require('node:test')
 const assert = require('node:assert/strict')
+const Database = require('better-sqlite3')
 const store = require('../../get-shit-done/bin/state-store.js')
 
 const TOOLS = path.resolve(__dirname, '../../get-shit-done/bin/gsd-tools.js')
@@ -74,14 +75,14 @@ function migrate(dir) {
   return { status: r.status, json: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr }
 }
 
-// Re-migrating stamps updated_at with the clock, so the comparison leaves the *_at columns out.
-const withoutClock = (row) => Object.fromEntries(Object.entries(row).filter(([k]) => !/_at$/.test(k)))
+// Re-migrating stamps updated_at with the clock and re-inserts the rows it replaces (new rev, new item id), so the comparison leaves those columns out.
+const withoutClock = (row) => Object.fromEntries(Object.entries(row).filter(([k]) => !/_at$|^(rev|prev)$/.test(k)))
 
 function dump(dir) {
   const db = store.openStore(dir)
   try {
     return ['phases', 'plans', 'decisions', 'kv', 'state_items']
-      .map((t) => JSON.stringify(db.prepare(`SELECT * FROM ${t} ORDER BY 1`).all().map(withoutClock)))
+      .map((t) => JSON.stringify(db.prepare(t === 'state_items' ? 'SELECT list, text, status FROM state_items ORDER BY id' : `SELECT * FROM ${t} ORDER BY 1`).all().map(withoutClock)))
       .join('\n')
   } finally {
     db.close()
@@ -123,7 +124,7 @@ test('an unparseable DECISIONS.jsonl line refuses with the file named and writes
   assert.equal(refused.status, 1)
   assert.match(refused.json.error, /^\.planning\/DECISIONS\.jsonl: /)
   const db = store.openStore(dir)
-  assert.equal(db.pragma('user_version', { simple: true }), 4)
+  assert.equal(db.pragma('user_version', { simple: true }), 5)
   for (const t of ['milestones', 'phases', 'plans', 'decisions', 'kv', 'state_items']) {
     assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n, 0, `${t} must stay empty`)
   }
@@ -252,7 +253,7 @@ function richProject(name) {
   const db = store.openStore(dir)
   store.tx(db, () => {
     db.prepare("INSERT INTO kv (key, value) VALUES ('waivers:07', '[]')").run()
-    db.prepare("INSERT INTO kv (key, value) VALUES ('leases', ?)").run(JSON.stringify([{ id: 'c1', role: 'research', phase: '07', begin: '2026-12-01T00:00:00.000Z', end: '2026-12-01T01:00:00.000Z', closed: 'end' }]))
+    db.prepare("INSERT INTO local_kv (key, value) VALUES ('leases', ?)").run(JSON.stringify([{ id: 'c1', role: 'research', phase: '07', begin: '2026-12-01T00:00:00.000Z', end: '2026-12-01T01:00:00.000Z', closed: 'end' }]))
     db.prepare("INSERT INTO run_events (event_type, data) VALUES ('probe', '{}')").run()
     db.prepare("INSERT INTO worktrees (path, branch, base, phase_id) VALUES ('/x/wt', 'wt/7', 'main', '07')").run()
   })
@@ -260,63 +261,39 @@ function richProject(name) {
   return dir
 }
 
-test('delete the store: migrate restores every table from the dump, byte for byte, and a second migrate changes nothing', () => {
+test('delete the store: the next open imports every table from the dump, byte for byte, and a second open changes nothing', () => {
   const dir = richProject('restore')
   const before = dumpFiles(dir)
   assert.ok(before['run_events.jsonl'].includes('probe'))
   assert.equal(before['worktrees.jsonl'], undefined)
+  assert.equal(before['local_kv.jsonl'], undefined)
+  assert.ok(!before['kv.jsonl'].includes('leases'))
   deleteStore(dir)
-  const restored = migrate(dir)
-  assert.equal(restored.status, 0, restored.stderr)
-  assert.equal(restored.json.restored, true)
+  store.openStore(dir).close()
   assert.deepEqual(dumpFiles(dir), before)
-  const again = migrate(dir)
-  assert.equal(again.status, 0)
-  assert.equal(again.json.restored, undefined)
+  const db = store.openStore(dir)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM local_kv WHERE key = ?').get('leases').n, 0)
+  db.close()
+  assert.deepEqual(dumpFiles(dir), before)
 })
 
-test('restore closes an open lease, so dispatch begin and worktree add are not blocked', () => {
-  const dir = richProject('neutral')
-  assert.equal(gsd(dir, 'dispatch', 'begin', '--phase', '7', '--role', 'executor', '--id', 'e1').status, 0)
-  deleteStore(dir)
-  assert.equal(migrate(dir).status, 0)
-  const check = store.openStore(dir)
-  const lease = JSON.parse(check.prepare("SELECT value FROM kv WHERE key = 'leases'").get().value).find((l) => l.id === 'e1')
-  assert.equal(lease.closed, 'stale')
-  assert.equal(lease.reason, 'store restored from dump')
-  assert.equal(check.prepare('SELECT COUNT(*) AS n FROM worktrees').get().n, 0)
-  check.close()
-  const begin = gsd(dir, 'dispatch', 'begin', '--phase', '7', '--role', 'executor', '--id', 'e2')
-  assert.equal(begin.status, 0, begin.stdout)
-  const add = gsd(dir, 'worktree', 'add', '--phase', '8')
-  assert.equal(add.status, 0, add.stdout + add.stderr)
-})
-
-test('a corrupt or foreign-key-torn dump refuses the whole restore and every table stays empty', () => {
+test('a corrupt or foreign-key-torn dump refuses on open, names the file and line, and writes nothing', () => {
   const dir = richProject('torn')
   const clean = dumpFiles(dir)
-  const restoreWith = (file, text) => {
+  const attempt = (file, text, code) => {
     deleteStore(dir)
     fs.writeFileSync(path.join(stateDir(dir), file), text)
-    return migrate(dir)
+    const r = migrate(dir)
+    assert.equal(r.status, 1)
+    assert.match(r.json.error, code)
+    assert.equal(fs.readFileSync(path.join(stateDir(dir), file), 'utf-8'), text)
+    fs.writeFileSync(path.join(stateDir(dir), file), clean[file])
   }
-  const corrupt = restoreWith('kv.jsonl', `${clean['kv.jsonl']}{not json\n`)
-  assert.equal(corrupt.status, 1)
-  assert.match(corrupt.json.error, /kv\.jsonl:\d+/)
-  assert.ok(rowCounts(dir).every((n) => n === 0))
-
+  attempt('kv.jsonl', `${clean['kv.jsonl']}{not json\n`, /DUMP_CORRUPT: kv\.jsonl:\d+/)
   const tornRow = { ...JSON.parse(clean['plans.jsonl'].split('\n')[0]), phase_id: '99' }
-  fs.writeFileSync(path.join(stateDir(dir), 'kv.jsonl'), clean['kv.jsonl'])
-  const tornText = `  ${JSON.stringify(tornRow)}\n`
-  const torn = restoreWith('plans.jsonl', tornText)
-  assert.equal(torn.status, 1)
-  assert.ok(rowCounts(dir).every((n) => n === 0))
-  assert.equal(fs.readFileSync(path.join(stateDir(dir), 'plans.jsonl'), 'utf-8'), tornText)
-
-  fs.writeFileSync(path.join(stateDir(dir), 'plans.jsonl'), clean['plans.jsonl'])
-  fs.writeFileSync(path.join(stateDir(dir), 'kv.jsonl'), clean['kv.jsonl'])
+  attempt('plans.jsonl', `${JSON.stringify(tornRow)}\n`, /DUMP_TORN: plans\.jsonl:1/)
+  deleteStore(dir)
   assert.equal(migrate(dir).status, 0)
-  assert.deepEqual(dumpFiles(dir), clean)
 })
 
 test('a legacy DECISIONS.jsonl is imported once when no dump exists, then deleted; a later one is ignored', () => {
@@ -330,8 +307,8 @@ test('a legacy DECISIONS.jsonl is imported once when no dump exists, then delete
   assert.equal(migrate(dir).json.counts.decisions, 2)
 })
 
-test('a store with rows but no STATE view refuses to merge with a migrated project dump; a dump without a view imports normally', () => {
-  const dir = writeFixture(makeRepo('rows-no-view'))
+test('a store with rows and a project dump merge by union on open: neither side loses a row', () => {
+  const dir = writeFixture(makeRepo('rows-and-dump'))
   assert.equal(migrate(dir).status, 0)
   const saved = dumpFiles(dir)
   deleteStore(dir)
@@ -339,16 +316,10 @@ test('a store with rows but no STATE view refuses to merge with a migrated proje
   db.prepare("INSERT INTO run_events (event_type, data) VALUES ('probe', '{}')").run()
   db.close()
   Object.entries(saved).forEach(([f, text]) => fs.writeFileSync(path.join(stateDir(dir), f), text))
-  const refused = migrate(dir)
-  assert.equal(refused.status, 1)
-  assert.match(refused.json.error, /move .* aside/)
-  assert.equal(rowCounts(dir).reduce((a, n) => a + n, 0), 1)
-
-  const control = writeFixture(makeRepo('rows-no-view-control'))
-  const cdb = store.openStore(control)
-  store.tx(cdb, () => cdb.prepare("INSERT INTO run_events (event_type, data) VALUES ('probe', '{}')").run())
-  cdb.close()
-  assert.equal(migrate(control).status, 0)
+  const merged = store.openStore(dir)
+  assert.equal(merged.prepare('SELECT COUNT(*) AS n FROM phases').get().n, 3)
+  assert.equal(merged.prepare("SELECT COUNT(*) AS n FROM run_events WHERE event_type = 'probe'").get().n, 1)
+  merged.close()
 })
 
 test('a dispatch-only dump (no STATE view) restores, then the markdown import still runs; the nested .gitignore ignores state tmp files', () => {
@@ -387,17 +358,16 @@ test('a plain file in .planning/phases does not stop the migrate (ENOTDIR)', () 
   assert.equal(r.json.migrated, true)
 })
 
-test('a write on a deleted store refuses and leaves the committed dump rows; migrate then restores them', () => {
+test('a write on a deleted store imports the committed dump first, so no dump row is lost', () => {
   const dir = richProject('empty-write')
   const before = dumpFiles(dir)
   deleteStore(dir)
   const write = gsd(dir, 'dispatch', 'begin', '--phase', '7', '--role', 'executor', '--id', 'e9')
-  assert.equal(write.status, 1)
-  assert.match(write.stdout, /STORE_EMPTY/)
-  assert.deepEqual(dumpFiles(dir), before)
-  const restored = migrate(dir)
-  assert.equal(restored.json.restored, true)
-  assert.deepEqual(dumpFiles(dir), before)
+  assert.equal(write.status, 0, write.stdout)
+  const after = dumpFiles(dir)
+  assert.deepEqual({ ...after, 'run_events.jsonl': '' }, { ...before, 'run_events.jsonl': '' })
+  assert.ok(after['run_events.jsonl'].startsWith(before['run_events.jsonl']))
+  assert.match(after['run_events.jsonl'], /dispatch_begin/)
 })
 
 test('re-importing a ROADMAP whose milestone heading changed updates the milestone in place', () => {
@@ -427,9 +397,9 @@ test('re-importing a ROADMAP whose milestone heading changed updates the milesto
 
 test('the milestone-version migration merges existing duplicate-version rows into the lowest id', () => {
   const dir = makeRepo('dupes')
-  const db = store.openStore(dir)
+  const db = new Database(store.resolveStorePath(dir))
+  store.MIGRATIONS.slice(0, 3).forEach((m) => db.exec(m))
   db.pragma('user_version = 3')
-  db.exec('DROP INDEX milestones_version')
   db.prepare("INSERT INTO milestones (id, name, version, status) VALUES (1, 'old', 'v1', 'draft'), (2, 'new', 'v1', 'completed')").run()
   db.prepare("INSERT INTO phases (id, milestone_id, name, goal, status) VALUES ('01', 2, 'p', 'g', 'pending')").run()
   db.close()
