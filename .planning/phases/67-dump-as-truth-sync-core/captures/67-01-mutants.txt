@@ -1,0 +1,12 @@
+Mutants run once each in a throwaway worktree against tests/store/sync.test.js (hand script, not committed).
+tx skips importIfChanged            KILLED  a refused import writes nothing
+hash compare removed                KILLED  two heads
+trigger prev single step            KILLED  rev chain
+column check removed                KILLED  unknown column
+foreign_key_check dropped           KILLED  torn dump (refuses helper)
+read error treated as unchanged     KILLED  unreadable dump file
+leases not moved to local_kv        KILLED  upgrade from v1.16.0
+local_kv left in dump               KILLED  no dump file holds a lease
+conflict lines not re-emitted       KILLED  two heads
+newId sequence removed              KILLED  event ids ordered
+open import tx .immediate()->.deferred()  SURVIVED: import is idempotent and busy_timeout serialises the writers; no deterministic test separates them (concurrent openers test stays green).
