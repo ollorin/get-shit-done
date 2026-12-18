@@ -19,7 +19,7 @@ const { openStore, tx } = require('./state-store.js');
 // Runs one lease call in a store transaction, as `dispatch` does.
 const inTx = (fn) => (a) => { const db = openStore(a.cwd); try { return tx(db, () => fn({ db, ...a })); } finally { db.close(); } };
 const P = { begin: inTx(L.begin), end: inTx(L.end), reapDead: inTx(L.reapDead) };
-const setLeases = (cwd, leases) => { const db = openStore(cwd); try { db.prepare(`INSERT INTO kv (key, value) VALUES ('leases', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(JSON.stringify(leases)); } finally { db.close(); } };
+const setLeases = (cwd, leases) => { const db = openStore(cwd); try { db.prepare(`INSERT INTO local_kv (key, value) VALUES ('leases', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(JSON.stringify(leases)); } finally { db.close(); } };
 const events = (...evs) => evs.map((e) => ({ phase: '1', ...e }));
 
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-lease-')); spawnSync('git', ['init', '-q'], { cwd: dir }); write('.planning/ROADMAP.md', '# Roadmap\n\n### Phase 1: One\n**Goal**: g\n'); write('.planning/STATE.md', '# s\n'); });

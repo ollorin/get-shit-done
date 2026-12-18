@@ -1,0 +1,18 @@
+{
+  "id": "verify-63-store-backed-state-state-md-writers-outside-state-do-not-lo-1797526115907-1",
+  "source": "verifier",
+  "created_at": "2026-12-17T16:48:35.908Z",
+  "title": "STATE.md writers outside state * do not lose edits to the next render",
+  "context": {
+    "phase": "63-store-backed-state",
+    "root_cause": null,
+    "gap_description": "phase remove/complete and milestone complete patch the view file (gsd-tools.js:9196,9828,10300); the next state write re-renders from the store. Finding 63-R03, needs a D-NN ruling (recommended owner Phase 64).",
+    "debug_file": null,
+    "verification_file": ".planning/phases/63-store-backed-state/63-VERIFICATION.md"
+  },
+  "expected": {
+    "type": "file_exists",
+    "file": "get-shit-done/bin/gsd-tools.js"
+  },
+  "status": "pending"
+}

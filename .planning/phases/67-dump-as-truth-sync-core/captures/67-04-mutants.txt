@@ -1,0 +1,12 @@
+67-04 mutants, run once each against tests/store/merge.test.js (15 tests) in a throwaway worktree, file restored after each.
+RED importIfChanged in tx removed        -> sync.test.js "a refused import writes nothing" (merge.test.js alone stays green: openStore imports first)
+RED merge=union lines removed            -> 12 fail, converge (merge/rebase) tests
+RED superseded ignores prev              -> 5 fail, converge tests
+RED losers not kept as conflicts         -> 7 fail, probe/both-edit/edit-vs-remove
+RED listing omits store row              -> 5 fail, both-edit / edit-vs-remove / same-number
+RED resolve prev omits loser revs        -> "resolve keeps the chosen version on both clones"
+RED empty listing exits 1                -> "a clean clone lists no conflicts"
+RED empty git log throws                 -> "an uncommitted version is listed with who uncommitted"
+RED empty git log -> unknown             -> same test
+SURVIVED conflicts check outside the tx  -> resolveConflict re-reads the conflicts itself, so a second process refuses anyway; the read-then-write window inside resolveConflict has no test seam
+NOT RUN  removed rows deleted again (67-03 owns it), event id from rowid default, winner chosen silently

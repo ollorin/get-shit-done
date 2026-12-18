@@ -1,0 +1,10 @@
+# 67-02 mutants: one in-place edit per mutant, affected test file run, original bytes restored and verified
+# test files: get-shit-done/bin/decisions.test.js (M1-M6), tests/review-gate.test.js (M7), get-shit-done/bin/preset-affected.test.js (M8)
+M1 nextId back to max+1 (decision): RED (# fail 7) first red: different answer after a consumer completed -> rework ticket for the built phases only | answers and the late-answer rule | add assigns the next id and refuses an invalid record without writing
+M2 redraw loop removed (local collision kept): RED (# fail 1) first red: a suffix that already exists locally is redrawn before the id is returned | random ids: six-character suffix, numbered ids stay valid
+M3 R- rework id back to numbered max+1: RED (# fail 1) first red: answer that issues an R- rework id gives it the new shape | random ids: six-character suffix, numbered ids stay valid
+M4 CITE_RE numeric only: RED (# fail 3) first red: check-plan is phase-wide: a single plan fails on ids its sibling cites (with a hint), all plans together pass | decisions CLI strictness, amend/supersede, gate and check-plan output | a plan citing a numbered and a new-shape id passes; citing only the numbered one names the new id as missing
+M5 validate numeric only: RED (# fail 18) first red: add, delete the db, migrate: the row is back from the dump; no DECISIONS.jsonl is written | decisions survive a lost store | different answer after a consumer completed -> rework ticket for the built phases only
+M6 suffix widened to any 6 alnum (A-series lookalike): RED (# fail 1) first red: plan text that only starts like an id is not a citation; a new-shape lookalike is unknown | random ids: six-character suffix, numbered ids stay valid
+M7 review-gate RULING_ID numeric only: RED (# fail 1) first red: an owner of the new D- shape is accepted when in the ledger; a D- id of neither shape or absent from it is not | findings table: the open count is computed from rows
+M8 review-record scope numeric only: RED (# fail 1) first red: a scope line cites a new-shape D- id as its decision; a numbered id still parses; a non-id is refused | selection record and run plan

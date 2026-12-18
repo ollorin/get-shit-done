@@ -1,0 +1,18 @@
+{
+  "id": "verify-69-git-phase-claims-a-rejected-push-pulls-imports-and-re-che-1797615962269-0",
+  "source": "verifier",
+  "created_at": "2026-12-18T17:46:02.270Z",
+  "title": "A rejected push pulls, imports and re-checks, and the loser does not start the phase (ROADMAP 69 criterion 1; threat T1)",
+  "context": {
+    "phase": "69-git-phase-claims",
+    "root_cause": null,
+    "gap_description": "upstreamOwner reads the first dump line of claim:<k> from @{u}, not the head; a union-merged upstream dump with the superseded line first makes the loser see the phase as free, keep its own claim and start it (probe P4)",
+    "debug_file": null,
+    "verification_file": ".planning/phases/69-git-phase-claims/69-VERIFICATION.md"
+  },
+  "expected": {
+    "type": "file_exists",
+    "file": "get-shit-done/bin/phase-claims.js"
+  },
+  "status": "pending"
+}

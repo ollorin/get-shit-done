@@ -39,7 +39,7 @@ describe('R4-1: a one-time gate_baseline keeps phases finished by older builds c
     const r = gsd(dir, ['roadmap', 'next']).json;
     assert.notStrictEqual(r.action, 'spawn_coordinator');
     assert.ok(!events(dir).some((e) => e.type === 'phase_start'));
-    gsd(dir, ['roadmap', 'next']);
+    gsd(dir, ['roadmap', 'next', '--start']);
     const base = events(dir).filter((e) => e.type === 'gate_baseline');
     assert.strictEqual(base.length, 1);
     assert.deepStrictEqual(base[0].phases, ['1']);
@@ -47,7 +47,7 @@ describe('R4-1: a one-time gate_baseline keeps phases finished by older builds c
   test('a box ticked after the baseline does not skip the gates', () => {
     const dir = project();
     executed(dir);
-    assert.strictEqual(gsd(dir, ['roadmap', 'next']).json.action, 'spawn_coordinator');
+    assert.strictEqual(gsd(dir, ['roadmap', 'next', '--start']).json.action, 'spawn_coordinator');
     tick(dir);
     assert.strictEqual(reviewErrs(dir).length, 1);
   });
@@ -86,11 +86,11 @@ describe('R4-3: a retried parked spike phase gets its own ruling', () => {
   test('park -> retry -> ruling again, then park', () => {
     const dir = spikeProject();
     executed(dir, '---\nstatus: passed\nopen_critical_high: 2\ncriteria_decided: 1/1\n---\n# V\n');
-    assert.strictEqual(gsd(dir, ['roadmap', 'next']).json.action, 'spawn_coordinator');
+    assert.strictEqual(gsd(dir, ['roadmap', 'next', '--start']).json.action, 'spawn_coordinator');
     assert.strictEqual(rec(dir).action, 'ruling');
     gsd(dir, ['execution-log', 'event', '--type', 'spike_ruling', '--data', '{"phase":"1"}']);
     assert.strictEqual(rec(dir).action, 'park');
-    assert.strictEqual(gsd(dir, ['roadmap', 'next', '--retry-parked']).json.action, 'spawn_coordinator');
+    assert.strictEqual(gsd(dir, ['roadmap', 'next', '--retry-parked', '--start']).json.action, 'spawn_coordinator');
     assert.strictEqual(rec(dir).action, 'ruling');
     gsd(dir, ['execution-log', 'event', '--type', 'spike_ruling', '--data', '{"phase":"1"}']);
     assert.strictEqual(rec(dir).action, 'park');

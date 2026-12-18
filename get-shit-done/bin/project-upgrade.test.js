@@ -335,6 +335,7 @@ describe('project upgrade: review fixes', () => {
     const committed = git(a.root, 'show', '--name-only', '--format=', 'HEAD');
     ['.planning/state/kv.jsonl', '.planning/.gitattributes', '.planning/.gitignore'].forEach((f) => assert.ok(committed.split('\n').includes(f), `${f} committed`));
     assert.ok(!committed.split('\n').some((f) => f.endsWith('.db')), 'no .db staged');
+    assert.ok(git(a.root, 'show', 'HEAD:.planning/.gitattributes').split('\n').includes('state/*.jsonl merge=union'), 'union attribute lands in the upgrade commit');
     assert.strictEqual(git(a.root, 'status', '--porcelain'), '');
   });
 

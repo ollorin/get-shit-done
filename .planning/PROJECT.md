@@ -10,7 +10,21 @@ A fork of the Get Shit Done framework (glittercowboy/get-shit-done) with major e
 
 Every feedback loop the framework produces now closes itself: failures (debugger root-causes + verification gaps) become permanent CI regression evals; eval failures + telemetry drive diagnosed, budget-and-eval-gated prompt-revision diffs (human-approved, never auto-applied); the task-router consults a real outcome ledger and bounded-escalates failing tasks up the tier ladder; token savings are reported from actually-recorded usage instead of theoretical baselines; gsd-test-writer and gsd-integration-tester — designed in earlier milestones but never spawned — are now wired into the golden path (toggleable); high-risk plans get adversarial attacker/defender/judge review; structured handoff briefs and verbatim invariant re-injection keep long runs on-constraint across agent boundaries and resumes; and the pre-PR gate is project-aware, self-hosting on GSD's own repo.
 
-## Current Milestone: v1.16.0 SQLite Project State
+## Current Milestone: v1.17.0 Multi-User Project State
+
+**Goal:** Let two or more people (or one owner on two machines) work on one GSD project through ordinary git with no server, without losing or duplicating project state.
+
+**Target features:**
+- The committed dump is the source of truth; the per-clone store is a cache that imports a changed dump automatically
+- `merge=union` dump files collapsed per row at import (tombstones for deletions); a same-row conflict is reported with a resolve command
+- Ids unique across clones (time-ordered event ids, random-suffix D-/A-/R- ids; existing ids never renumbered)
+- Leases and worktree rows stay out of the dump; a phase is claimed through git (first push wins)
+- `roadmap next` answers in about 1 s on large projects and writes nothing unless a phase starts
+
+**Design constraints:** Simple and elegant, no server, git is the transport. PRD: `.planning/prds/pending/multi-user-project-state.md`.
+
+<details>
+<summary>v1.16.0 SQLite Project State (shipped 2026-12-18, PR #6)</summary>
 
 **Goal:** Move GSD project state into one SQLite store shared by all worktrees, port or delete the markdown-patching gsd-tools commands, make parallel phases/plans a reliably planned and dispatched default with balance, and add a worktree reaper.
 
@@ -22,6 +36,8 @@ Every feedback loop the framework produces now closes itself: failures (debugger
 - Readable generated views (STATE.md, ROADMAP.md, DECISIONS.md) committed at phase/milestone end
 
 **Design constraints:** Simple and elegant. No daemons, sync services, merge drivers, or two-way markdown↔DB sync. Code deleted counts as progress. Every phase should leave the codebase smaller or equal.
+</details>
+
 
 **Still-open candidates for later:** reconcile v1.13.0 (phases 41-43 completed on disk but never formally verified/archived through this workflow — still unreconciled after two milestone closures); gsd-tools.js module split + coverage raise; knowledge-system file consolidation (19 → ~6 files); Charlotte QA 3-mode (ui-qa/ux-audit/e2e) end-to-end wiring; cross-process file locking for STATE.md/ROADMAP.md/config.json; auto-applied prompt revisions (currently human-approved by deliberate MVP boundary); judge-panel calibration against human corrections; Windows path handling.
 
@@ -189,4 +205,4 @@ Node.js (CommonJS gsd-tools.js + ESM modules), TypeScript (telegram-mcp), SQLite
 | Pre-PR gate derives checks from the project's own manifest files (package.json scripts etc.) rather than a hardcoded tool list | Must self-host on GSD and degrade gracefully on unknown project types | ✓ Good — self-hosting proof passed against the real repo root, 905/905 |
 
 ---
-*Last updated: 2026-12-17 after v1.16.0 milestone started (SQLite Project State) — previously: 2026-07-06 after v1.15.0 milestone (Self-Improving Quality Loop, 8 phases 54-61, 27 plans, 905/905 tests); 2026-07-06 v1.15.0 started; 2026-07-06 v1.14.0 shipped (PR #3); 2026-07-02 deep-dive audit in docs/analysis/*
+*Last updated: 2026-12-18 after v1.17.0 milestone started (Multi-User Project State) — previously: 2026-12-17 v1.16.0 started; 2026-07-06 after v1.15.0 milestone (Self-Improving Quality Loop, 8 phases 54-61, 27 plans, 905/905 tests); 2026-07-06 v1.15.0 started; 2026-07-06 v1.14.0 shipped (PR #3); 2026-07-02 deep-dive audit in docs/analysis/*

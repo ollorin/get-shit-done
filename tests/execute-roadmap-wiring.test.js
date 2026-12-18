@@ -214,7 +214,7 @@ describe('F65-04 parallel phase coordinators', () => {
     assert.match(PHASE, /`wt\/\{N\}` lane worktree[^\n]*skip this step/);
   });
   test('lane merge recovery: views are committed, a conflict is resolved in the lane, a refused add waits', () => {
-    assert.match(ROADMAP, /`gsd-tools state render`[^\n]*`git add` the regenerated files and `git commit --no-edit`/);
+    assert.match(ROADMAP, /dump and views merge with `merge=union`[^\n]*`gsd-tools state conflicts`[^\n]*`state resolve`/);
     assert.match(ROADMAP, /`git merge --abort`[^\n]*`git merge <run branch>` inside that lane[^\n]*merge `wt\/\{N\}` again with `--no-ff`/);
     assert.match(ROADMAP, /refused `worktree add --phase \{N\}`[^\n]*`--exclude`/);
   });
@@ -227,11 +227,23 @@ describe('F65-04 parallel phase coordinators', () => {
   test('the two-executor plan merge resolves a store-file conflict with state render before any abort', () => {
     assert.match(PHASE, /conflict confined to store files[^\n]*`gsd-tools state render`[^\n]*`git commit --no-edit`; any other conflict stops the pair: run `git merge --abort`/);
   });
-  test('F-66-5 state render is scoped to lanes of one clone', () => {
-    assert.match(ROADMAP, /correct only between lanes of one clone[^\n]*`state migrate`/);
-  });
   test('the roadmap next command block passes --exclude', () => {
     assert.match(ROADMAP, /NEXT=\$\(node [^\n]*roadmap next [^\n]*--exclude /);
+  });
+  test('the claim contract names roadmap release and claimed, and part C reports state conflicts', () => {
+    assert.ok(ROADMAP.includes('roadmap release'));
+    assert.ok(ROADMAP.includes('`claimed`'));
+    assert.match(ROADMAP, /ends the run, with that list printed[^\n]*once no coordinator of this run is live; until then treat it as `nothing_ready`/);
+    assert.match(ROADMAP, /a branch without an upstream is pushed with `-u`/);
+    assert.ok(ROADMAP.slice(ROADMAP.indexOf('**C. On `done`**')).includes('state conflicts'));
+  });
+  test('every roadmap next command in execute-roadmap.md uses --start', () => {
+    const cmds = ROADMAP.split('\n').filter((l) => /gsd-tools\.js roadmap next\b/.test(l));
+    assert.ok(cmds.length >= 1);
+    for (const l of cmds) assert.match(l, / --start\b/);
+    // A prose instruction to run `roadmap next` (the read-only probe never precedes a spawn) must carry --start.
+    const bareInstructions = ROADMAP.split('\n').filter((l) => /\b(call|re-run|run|use) `roadmap next`/.test(l));
+    assert.deepStrictEqual(bareInstructions, []);
   });
   test('every executor lease carries --plan', () => {
     for (const text of [PHASE, COORD]) assert.match(text, /every executor lease carries `--plan \{plan_id\}`/);

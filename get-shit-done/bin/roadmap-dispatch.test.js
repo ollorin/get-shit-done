@@ -112,6 +112,35 @@ describe('next', () => {
   });
 });
 
+describe('next with claims', () => {
+  const claimed = (m) => ({ claimed: new Map(Object.entries(m)) });
+  test('a phase claimed by another owner is not offered; the answer names the owner', () => {
+    const r = nextOf([], [], { ...claimed({ 1: 'b@t' }) });
+    assert.strictEqual(r.phase, '3');
+    assert.ok(!r.phases.some((x) => x.phase === '1'));
+    assert.deepStrictEqual(r.claimed, [{ phase: '1', owner: 'b@t' }]);
+    assert.strictEqual(nextOf([], [], {}).phase, '1');
+  });
+  test('all ready phases claimed: nothing_ready with the owner, no phase_start', () => {
+    const one = [{ number: '1', name: 'one', depends_on: 'None' }];
+    const r = d.next({ phases: one, events: [], truth: truthOf(), config: { max_phases: 1 }, ...claimed({ 1: 'b@t' }) });
+    assert.strictEqual(r.action, 'nothing_ready');
+    assert.deepStrictEqual(r.claimed, [{ phase: '1', owner: 'b@t' }]);
+    assert.ok(!r.log.some((e) => e.type === 'phase_start'));
+  });
+  test('a dependent of a claimed phase waits instead of deadlocking', () => {
+    const two = [{ number: '1', name: 'one', depends_on: 'None' }, { number: '2', name: 'two', depends_on: 'Phase 1' }];
+    const r = d.next({ phases: two, events: [], truth: truthOf(), config: { max_phases: 2 }, ...claimed({ 1: 'b@t' }) });
+    assert.strictEqual(r.action, 'nothing_ready');
+    assert.notStrictEqual(r.action, 'done');
+  });
+  test('a completed claimed phase is not listed', () => {
+    const r = nextOf([], ['1'], { ...claimed({ 1: 'b@t' }) });
+    assert.strictEqual(r.claimed, undefined);
+    assert.strictEqual(r.phase, '2');
+  });
+});
+
 describe('record', () => {
   const rec = (result, truth, events = [], ladder) => d.record({ phase: '2', result, truth, events, ladder });
   test('completed with disk truth logs phase_complete', () => {

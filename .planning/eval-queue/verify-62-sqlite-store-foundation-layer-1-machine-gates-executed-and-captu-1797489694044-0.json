@@ -1,0 +1,18 @@
+{
+  "id": "verify-62-sqlite-store-foundation-layer-1-machine-gates-executed-and-captu-1797489694044-0",
+  "source": "verifier",
+  "created_at": "2026-12-17T06:41:34.044Z",
+  "title": "Layer-1 machine gates executed and captured in .planning/phases/62-sqlite-store-foundation/captures/gates.txt",
+  "context": {
+    "phase": "62-sqlite-store-foundation",
+    "root_cause": null,
+    "gap_description": "No gates.txt capture found; stack.gates not defined but repo ships gate scripts that must run and be captured",
+    "debug_file": null,
+    "verification_file": ".planning/phases/62-sqlite-store-foundation/62-sqlite-store-foundation-VERIFICATION.md"
+  },
+  "expected": {
+    "type": "file_exists",
+    "file": ".planning/phases/62-sqlite-store-foundation/captures/"
+  },
+  "status": "pending"
+}

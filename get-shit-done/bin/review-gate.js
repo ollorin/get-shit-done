@@ -8,8 +8,9 @@
 // frontmatter open_critical_high, ruled_by), so phases already in flight are not refused on parse.
 const fs = require('fs');
 const path = require('path');
+const { ID_SUFFIX } = require('./decisions.js');
 
-const RULING_ID = /^D-\d+$/;
+const RULING_ID = new RegExp(`^D-${ID_SUFFIX}$`);
 const rulings = (data) => (Array.isArray(data.ruled_by) ? data.ruled_by : data.ruled_by ? [data.ruled_by] : []).map((x) => String(x).trim()).filter(Boolean);
 // null: absent; a number only for a whole count ("2 high", 1.5 and -1 are invalid)
 const countOf = (v) => (v === undefined || v === null || v === '' ? undefined : typeof v === 'number' ? v : /^\d+$/.test(String(v).trim()) ? Number(String(v).trim()) : NaN);
@@ -59,8 +60,8 @@ function findingErrors(file, rows, { ledger, phaseSection } = {}) {
   const unrefuted = [];
   for (const r of rows.filter((x) => x.id && SEVERITY[x.sev] && isOpen(x))) {
     const owner = r.owner.replace(/`/g, '').trim();
-    const d = /^D-\d+$/.test(owner);
-    const a = /^A-\d+$/.test(owner);
+    const d = RULING_ID.test(owner);
+    const a = new RegExp(`^A-${ID_SUFFIX}$`).test(owner);
     const inLedger = ledger instanceof Map ? ledger.has(owner) && (!d || ledger.get(owner) === 'decision') : true;
     if (SEVERITY[r.sev] === 'ch' && !(d && inLedger)) { unruled.push(r.id); continue; }
     if (/^refuted\b/.test(r.state) && !(d && inLedger)) { unrefuted.push(r.id); continue; }
@@ -125,14 +126,23 @@ const rulingLedgerErrors = (label, ruled, ledger) => {
 // returns { stdout }.
 const trimZeros = (p) => String(p).replace(/^0+(?=\d)/, '');
 const reEsc = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const readLog = (execGit, cwd, phaseNumber) => {
-  const out = (execGit(cwd, ['log', 'HEAD', '-F', '--grep', `${trimZeros(phaseNumber)}-`, '--reverse', '--name-only', '--format=%x01%H%x00%ct%x00%s']).stdout) || '';
-  return out.split('\x01').filter(Boolean).map((chunk) => {
-    const [head, ...files] = chunk.split('\n');
-    const [sha, ts, subject] = head.split('\x00');
-    return { sha, ts: Number(ts) || 0, subject, files: files.map((f) => f.trim()).filter(Boolean) };
-  });
+// One full `git log HEAD` per (execGit, cwd) per process; every phase filters the same list.
+const fullLogs = new WeakMap();
+const parseFullLog = (out) => out.split('\x01').filter(Boolean).map((chunk) => {
+  const [head, ...files] = chunk.split('\n');
+  const [sha, ts, subject] = head.split('\x00');
+  return { sha, ts: Number(ts) || 0, subject, files: files.map((f) => f.trim()).filter(Boolean) };
+});
+const fullLog = (execGit, cwd) => {
+  const byCwd = fullLogs.get(execGit) || new Map();
+  fullLogs.set(execGit, byCwd);
+  if (!byCwd.has(cwd)) {
+    const out = (execGit(cwd, ['log', 'HEAD', '--reverse', '--name-only', '--format=%x01%H%x00%ct%x00%s']).stdout) || '';
+    byCwd.set(cwd, parseFullLog(out));
+  }
+  return byCwd.get(cwd);
 };
+const readLog = (execGit, cwd, phaseNumber) => fullLog(execGit, cwd).filter((c) => (c.subject || '').includes(`${trimZeros(phaseNumber)}-`));
 function phaseCommits(execGit, cwd, phaseNumber, planNum) {
   const plan = planNum === undefined ? '[0-9a-z]' : `${reEsc(String(planNum).padStart(2, '0'))}(?![0-9a-z])`;
   const tag = new RegExp(`\\(0*${reEsc(trimZeros(phaseNumber))}-${plan}`);

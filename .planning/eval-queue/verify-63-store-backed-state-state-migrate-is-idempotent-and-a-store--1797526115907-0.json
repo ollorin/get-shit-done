@@ -1,0 +1,18 @@
+{
+  "id": "verify-63-store-backed-state-state-migrate-is-idempotent-and-a-store--1797526115907-0",
+  "source": "verifier",
+  "created_at": "2026-12-17T16:48:35.907Z",
+  "title": "state migrate is idempotent and a store can be rebuilt from the committed views",
+  "context": {
+    "phase": "63-store-backed-state",
+    "root_cause": null,
+    "gap_description": "migrate skips generated views (gsd-tools.js:2977,2984-2990) so a lost store or fresh clone imports nothing and reports migrated:true; a re-migrate demotes the active milestone (gsd-tools.js:3024). Findings 63-R01, 63-R02.",
+    "debug_file": null,
+    "verification_file": ".planning/phases/63-store-backed-state/63-VERIFICATION.md"
+  },
+  "expected": {
+    "type": "file_exists",
+    "file": "get-shit-done/bin/gsd-tools.js"
+  },
+  "status": "pending"
+}

@@ -129,7 +129,10 @@ function next(input) {
   const blocked = blockedSet(phases, folded, done, input.retryParked);
   const exclude = new Set(input.exclude || []);
 
-  const base = { models: { coordinator: cfg.coordinator_model || 'sonnet' } };
+  const claims = input.claimed instanceof Map ? input.claimed : new Map();
+  const claimedList = phases.map((p) => phaseKey(p.number)).filter((k) => !done.has(k) && claims.has(k)).map((k) => ({ phase: k, owner: claims.get(k) }));
+  const claimedKeys = new Set(claimedList.map((c) => c.phase));
+  const base = { models: { coordinator: cfg.coordinator_model || 'sonnet' }, ...(claimedList.length > 0 ? { claimed: claimedList } : {}) };
   const og = input.ownerGate || {};
   const waiting = (kind, status) => ({ ...base, action: WAITING, status: WAITING, blocked_by_owner_gate: kind, gate_status: status || 'pending', log: [] });
   if (og.blocked_by && og.blocked_by !== 'pr') return waiting(og.blocked_by, og.status);
@@ -146,7 +149,7 @@ function next(input) {
   };
   const ready = phases.filter((p) => {
     const k = phaseKey(p.number);
-    return !done.has(k) && !blocked.has(k) && !exclude.has(k) && parseDeps(p.depends_on).every((d) => done.has(d));
+    return !done.has(k) && !blocked.has(k) && !exclude.has(k) && !claimedKeys.has(k) && parseDeps(p.depends_on).every((d) => done.has(d));
   }).map(item);
   const items = [...ready.filter((i) => i.started), ...ready.filter((i) => !i.started)].slice(0, free)
     .map(({ started, ...rest }) => rest);
@@ -161,7 +164,7 @@ function next(input) {
       log.push({ type: 'phase_parked', phase: k, reason: 'dependency_parked' });
     }
   }
-  if (exclude.size > 0 || ready.length > 0) return { ...base, action: 'nothing_ready', excluded: [...exclude], free_slots: free, log };
+  if (exclude.size > 0 || ready.length > 0 || claimedList.some((c) => !blocked.has(c.phase))) return { ...base, action: 'nothing_ready', excluded: [...exclude], free_slots: free, log };
   const remaining = phases.map((p) => phaseKey(p.number)).filter((k) => !done.has(k));
   if (blocked.size > 0) {
     return { ...base, action: 'done', complete: false, parked: [...blocked], completed_phases: [...done], log };

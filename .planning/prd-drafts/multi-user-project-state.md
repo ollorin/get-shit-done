@@ -24,6 +24,11 @@ Two or more people can work on one GSD project through ordinary git (pull, merge
 4. **Machine-local rows stay out of the dump.** Leases join worktrees (already excluded).
 5. **Cross-person coordination through git.** Taking a phase writes an owner field into the dump and is pushed at once; first push wins. No shared lock service.
 
+## Also in scope (found during the v1.16.0 rollout, 2026-12-18)
+
+- `roadmap next` took ~2.5 minutes on igaming-platform (61 phases, large history): it runs `git log HEAD -F --grep <phase>-` once per phase to find tagged commits. Read the phase/plan completion from the store (64 already records plan completion and verdicts there) or run one `git log` for all phases, so it answers in about a second.
+- `roadmap next` logs a `phase_start` event even when the caller only inspects the next action; a read-only probe should not write the store (or the event is idempotent per phase start).
+
 ## Out of scope
 
 A shared database server (Postgres or similar) and real-time sync. Revisit only if a real team needs concurrent edits without git merges.

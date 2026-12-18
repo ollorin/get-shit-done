@@ -1,0 +1,8 @@
+# command: node .planning/phases/69-git-phase-claims/captures/69-review-probe.js $PWD (HEAD f45aaf60)
+# exit=0
+P1 claim: {"phases":[{"phase":"1","owner":"gsd-test@example.com","status":"pushed","reason":"commit_skipped","push":"pushed"}],"notice":null} remote has claim:1 = false
+P2 claim: {"phases":[{"phase":"1","owner":"gsd-test@example.com","status":"local","reason":"committed","push":"no_upstream"}],"notice":"phase 1 claim is local only (no_upstream): git push to publish it, or gsd-tools roadmap release 1 to free it"} stderr: 
+# claims suite: node --test tests/store/claims.test.js exit=0
+# tests 17
+# pass 17
+# fail 0

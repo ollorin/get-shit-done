@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { makeProject, gsd, git, events } = require('./helpers/roadmap-fixture.js');
+const { makeProject, gsd, git, events, writeEvidence, TOOLS } = require('./helpers/roadmap-fixture.js');
 const reviewGate = require('../get-shit-done/bin/review-gate.js');
 
 const dirs = [];
@@ -203,13 +203,34 @@ describe('the docs check reads the phase-level docs step commit', () => {
   });
 });
 
-describe('roadmap next does not log a repeated look at a running phase', () => {
-  test('three next calls on one running phase log one phase_start', () => {
+describe('roadmap next: a bare probe writes nothing; --start logs once', () => {
+  const probe = (dir) => JSON.parse(execFileSync(process.execPath, [TOOLS, 'roadmap', 'next', '--raw'], { cwd: dir, encoding: 'utf-8', env: { ...process.env, GSD_LEGACY: '1' } }));
+  const stateBytes = (dir) => {
+    const d = path.join(dir, '.planning', 'state');
+    return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith('.jsonl')).map((f) => [f, fs.readFileSync(path.join(d, f), 'utf-8')]) : [];
+  };
+  test('two bare probes write no event and no dump byte; --start then logs the start', () => {
+    const dir = makeProject([{ n: '1', name: 'one' }, { n: '2', name: 'two', deps: 'Phase 1' }]);
+    dirs.push(dir);
+    writeEvidence(dir, 1, { verification: null });
+    const bytes = stateBytes(dir);
+    const ev = events(dir);
+    assert.strictEqual(probe(dir).phase, '1');
+    assert.strictEqual(probe(dir).phase, '1');
+    assert.deepStrictEqual(stateBytes(dir), bytes);
+    assert.deepStrictEqual(events(dir), ev);
+    assert.strictEqual(gsd(dir, ['roadmap', 'next', '--start']).json.phase, '1');
+    assert.ok(events(dir).some((e) => e.type === 'phase_start'));
+    assert.ok(events(dir).some((e) => e.type === 'gate_baseline'));
+  });
+  test('three --start calls on one running phase log one phase_start and one gate_baseline', () => {
     const dir = makeProject([{ n: '1', name: 'one' }]);
     dirs.push(dir);
-    for (let i = 0; i < 3; i++) assert.strictEqual(gsd(dir, ['roadmap', 'next']).json.phase, '1');
+    for (let i = 0; i < 3; i++) assert.strictEqual(gsd(dir, ['roadmap', 'next', '--start']).json.phase, '1');
     const starts = events(dir).filter((e) => e.type === 'phase_start');
+    const baselines = events(dir).filter((e) => e.type === 'gate_baseline');
     assert.strictEqual(starts.length, 1);
+    assert.strictEqual(baselines.length, 1);
   });
 });
 

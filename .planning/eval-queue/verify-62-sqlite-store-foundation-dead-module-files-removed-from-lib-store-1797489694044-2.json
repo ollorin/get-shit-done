@@ -1,0 +1,18 @@
+{
+  "id": "verify-62-sqlite-store-foundation-dead-module-files-removed-from-lib-store-1797489694044-2",
+  "source": "verifier",
+  "created_at": "2026-12-17T06:41:34.044Z",
+  "title": "Dead module files removed from lib/store/ (errors.js, transaction.js, status.js, and per-entity DAO modules)",
+  "context": {
+    "phase": "62-sqlite-store-foundation",
+    "root_cause": null,
+    "gap_description": "Plan 02 SUMMARY.md states all 13 per-entity modules and 17 individual test files deleted, but errors.js, transaction.js, status.js still exist in lib/store/",
+    "debug_file": null,
+    "verification_file": ".planning/phases/62-sqlite-store-foundation/62-sqlite-store-foundation-VERIFICATION.md"
+  },
+  "expected": {
+    "type": "file_exists",
+    "file": "lib/store/errors.js"
+  },
+  "status": "pending"
+}
