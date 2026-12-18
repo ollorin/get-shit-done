@@ -6,14 +6,14 @@
 See: .planning/PROJECT.md (updated 2026-12-17)
 
 **Core value:** Claude learns to make autonomous decisions based on the user's reasoning patterns, only stopping for actions that are irreversible, external, or cost money — dramatically reducing interaction overhead while preserving safety
-**Current focus:** v1.16.0 SQLite Project State: phases 63-66 complete, milestone audit gaps closed
+**Current focus:** v1.17.0 Multi-User Project State: defining roadmap
 
 ## Current Position
 
-Phase: 66 of 66 (Store backup in git)
-Plan: Not started
-Status: Milestone complete
-Last activity: 2026-12-18
+Phase: Not started (defining requirements)
+Plan: —
+Status: Defining requirements
+Last activity: 2026-12-18 — Milestone v1.17.0 started
 
 Progress: [██████████] 4 of 4 phases complete (63-66)
 
@@ -67,11 +67,11 @@ None
 
 ### Next Steps
 
-- Owner: review and merge feature/sqlite-project-state, then `npm run install:gsd` and `gsd-tools project upgrade`
+- Owner gate: approve the v1.17.0 composition
 
 ## Session Continuity
 
 Last session: 2026-12-18
-Stopped at: Phase 66 complete; v1.16.0 milestone complete
+Stopped at: v1.17.0 milestone started
 Current: Nothing in progress
 Resume file: None
