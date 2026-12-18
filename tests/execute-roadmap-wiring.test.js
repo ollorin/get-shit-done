@@ -191,11 +191,8 @@ describe('execute-phase branch guard uses the base branch from init', () => {
     assert.match(guard, /`base_branch` from init/);
     assert.doesNotMatch(guard, /`CURRENT_BRANCH` is `main` or `master`/);
   });
-  test('the 5a/5b synonym list in the workflow names every completed-alias of roadmap-dispatch, and `gates_pending` is honoured', () => {
-    const src = read('get-shit-done/bin/roadmap-dispatch.js');
-    const words = src.match(/ALIAS_STATUS = \/\^\(([^)]*)\)\$/)[1].split('|').filter((w) => !['gaps', 'deferred', 'retry'].includes(w));
-    const line = ROADMAP.split('\n').find((l) => l.includes('a bare synonym of it'));
-    for (const w of words) assert.ok(line.includes('`' + w + '`'), `synonym ${w} missing from the 5a/5b line`);
+  test('`gates_pending` is honoured and the workflow names no status synonym', () => {
+    assert.doesNotMatch(ROADMAP, /a bare synonym of it/);
     assert.match(ROADMAP, /`gates_pending`[^|]*run the listed gates 5a then 5b/);
   });
 });
@@ -206,5 +203,37 @@ describe('milestone-end UI selection (step A)', () => {
     assert.match(stepA, /its UI stage runs the whole UI suite, the milestone's only full UI run/);
     assert.match(stepA, /Only an active owner decision narrows that UI run/);
     assert.doesNotMatch(stepA, /manual owner command only|run the full suite ONCE/);
+  });
+});
+
+describe('F65-04 parallel phase coordinators', () => {
+  const PHASE = read('get-shit-done/workflows/execute-phase.md');
+  test('each parallel coordinator gets a phase worktree, merged --no-ff then removed', () => {
+    assert.match(ROADMAP, /2\+ entries[^\n]*`gsd-tools worktree add --phase \{N\}`/);
+    assert.match(ROADMAP, /`git merge --no-ff`[^\n]*`worktree remove --phase \{N\}`/);
+    assert.match(PHASE, /`wt\/\{N\}` lane worktree[^\n]*skip this step/);
+  });
+  test('lane merge recovery: views are committed, a conflict is resolved in the lane, a refused add waits', () => {
+    assert.match(ROADMAP, /`gsd-tools state render`[^\n]*`git add` the regenerated files and `git commit --no-edit`/);
+    assert.match(ROADMAP, /`git merge --abort`[^\n]*`git merge <run branch>` inside that lane[^\n]*merge `wt\/\{N\}` again with `--no-ff`/);
+    assert.match(ROADMAP, /refused `worktree add --phase \{N\}`[^\n]*`--exclude`/);
+  });
+  test('F-66-4 the dirty store views and dump are committed before a lane merge and before the milestone checks', () => {
+    const commit = 'gsd-tools commit "chore(gsd): state" --files .planning/STATE.md';
+    assert.match(ROADMAP, /first commit the store views and dump[^\n]*then merge `wt\/\{N\}`/);
+    assert.match(ROADMAP, /first commit the store views and dump \(`gsd-tools commit[^\n]*`git-status-clean`/);
+    assert.equal(ROADMAP.split(commit).length - 1, 2);
+  });
+  test('the two-executor plan merge resolves a store-file conflict with state render before any abort', () => {
+    assert.match(PHASE, /conflict confined to store files[^\n]*`gsd-tools state render`[^\n]*`git commit --no-edit`; any other conflict stops the pair: run `git merge --abort`/);
+  });
+  test('F-66-5 state render is scoped to lanes of one clone', () => {
+    assert.match(ROADMAP, /correct only between lanes of one clone[^\n]*`state migrate`/);
+  });
+  test('the roadmap next command block passes --exclude', () => {
+    assert.match(ROADMAP, /NEXT=\$\(node [^\n]*roadmap next [^\n]*--exclude /);
+  });
+  test('every executor lease carries --plan', () => {
+    for (const text of [PHASE, COORD]) assert.match(text, /every executor lease carries `--plan \{plan_id\}`/);
   });
 });

@@ -68,7 +68,7 @@ Removing Phase {target}: {Name}
 This will:
 - Delete: .planning/phases/{target}-{slug}/
 - Renumber all subsequent phases
-- Update: ROADMAP.md, STATE.md
+- Update the roadmap and state through `gsd-tools phase remove`
 
 Proceed? (y/n)
 ```

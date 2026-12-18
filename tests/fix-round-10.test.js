@@ -7,6 +7,7 @@ const path = require('path');
 const spikeCheck = require('../get-shit-done/bin/spike-check.js');
 const reviewGate = require('../get-shit-done/bin/review-gate.js');
 const budget = require('../get-shit-done/bin/phase-budget.js');
+const { leaseTx } = require('./helpers/roadmap-fixture.js');
 
 const root = path.join(__dirname, '..');
 const doc = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -57,11 +58,14 @@ describe('R10-G: cumulative budget totals across windows', () => {
   test('lease spend reports totals that survive a completion', () => {
     const L = require('../get-shit-done/bin/dispatch-lease.js');
     const t0 = Date.parse('2026-01-01T00:00:00Z');
-    L.begin({ cwd: tmpDir, phase: '1', role: 'reviewer', id: 'a', events: [], now: t0 });
-    L.end({ cwd: tmpDir, id: 'a', events: [], now: t0 + 30 * 60000 });
+    require('child_process').execFileSync('git', ['init', '-q'], { cwd: tmpDir });
+    const begin = leaseTx(L.begin);
+    const end = leaseTx(L.end);
+    begin({ cwd: tmpDir, phase: '1', role: 'reviewer', id: 'a', events: [], now: t0 });
+    end({ cwd: tmpDir, id: 'a', events: [], now: t0 + 30 * 60000 });
     const ev = [{ type: 'phase_complete', phase: '1', timestamp: t(40) }];
-    L.begin({ cwd: tmpDir, phase: '1', role: 'reviewer', id: 'b', events: ev, now: t0 + 1000 * 60000 });
-    L.end({ cwd: tmpDir, id: 'b', events: ev, now: t0 + 1020 * 60000 });
+    begin({ cwd: tmpDir, phase: '1', role: 'reviewer', id: 'b', events: ev, now: t0 + 1000 * 60000 });
+    end({ cwd: tmpDir, id: 'b', events: ev, now: t0 + 1020 * 60000 });
     const s = L.spend(tmpDir, ev, '1');
     assert.deepStrictEqual([s.wall_minutes_spent, s.dispatches_spent, s.total_wall_minutes, s.total_dispatches], [20, 1, 50, 2]);
     const st = budget.status({ cwd: tmpDir, phase: '1', cls: 'spike', events: ev });

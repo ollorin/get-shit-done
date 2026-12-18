@@ -1,6 +1,6 @@
 # Decisions protocol
 
-One ledger for everything the owner (title: `owner_title` in the init output) decided and everything assumed on their behalf: `.planning/DECISIONS.jsonl`, written only through `node "$HOME/.claude/get-shit-done/bin/decisions.js"` (below: `decisions`; a separate script, never a `gsd-tools` command). Append-only; the last line per id wins. `.planning/DECISIONS.md` is its rendering (`decisions render`), never edited by hand. Commit both with the artifact that caused the change.
+One ledger for everything the owner (title: `owner_title` in the init output) decided and everything assumed on their behalf: the `decisions` table of the GSD store, written only through `node "$HOME/.claude/get-shit-done/bin/decisions.js"` (below: `decisions`; a separate script, never a `gsd-tools` command). Ids are allocated inside the writing transaction. `.planning/DECISIONS.md` is its generated view (rewritten by every write, or by `decisions render`), never edited by hand; commit it with the artifact that caused the change. The store's text dump `.planning/state/decisions.jsonl` is its backup; a legacy `DECISIONS.jsonl` is imported once by `gsd-tools state migrate` (only when no dump exists) and then deleted.
 
 ## Records
 

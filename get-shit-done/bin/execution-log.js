@@ -1,6 +1,3 @@
-const fs = require('fs');
-const path = require('path');
-
 const EVENT_TYPES = {
   ROADMAP_START: 'roadmap_start',
   ROADMAP_COMPLETE: 'roadmap_complete',
@@ -18,82 +15,39 @@ const EVENT_TYPES = {
   TIER_ESCALATION: 'tier_escalation'
 };
 
-/**
- * Get path to EXECUTION_LOG.md in project
- */
-function getLogPath(projectPath) {
-  return path.join(projectPath, '.planning', 'EXECUTION_LOG.md');
-}
-
-/**
- * Initialize EXECUTION_LOG.md if it doesn't exist
- */
-function initLog(projectPath) {
-  const logPath = getLogPath(projectPath);
-
-  if (fs.existsSync(logPath)) {
-    return { created: false, path: logPath };
-  }
-
-  const header = '# Autonomous Roadmap Execution Log\n\n';
-  fs.mkdirSync(path.dirname(logPath), { recursive: true });
-  fs.writeFileSync(logPath, header, 'utf8');
-
-  return { created: true, path: logPath };
-}
-
-/**
- * Append event to log in JSONL format
- */
-function appendEvent(projectPath, event) {
-  // Ensure log exists
-  initLog(projectPath);
-
-  // Validate event has type field
+// Events are run_events rows: event_type = type, data = the full event JSON (S-2). Callers inside a store
+// transaction use insertEvent(db, ...): a second connection would wait on the open IMMEDIATE transaction.
+function insertEvent(db, event) {
   if (!event.type) {
     throw new Error('Event must have a type field');
   }
-
-  // Add timestamp
   const timestamp = new Date().toISOString();
-  const fullEvent = { timestamp, ...event };
-
-  // Append as JSONL
-  const logPath = getLogPath(projectPath);
-  fs.appendFileSync(logPath, JSON.stringify(fullEvent) + '\n', 'utf8');
-
+  db.prepare('INSERT INTO run_events (event_type, data) VALUES (?, ?)')
+    .run(event.type, JSON.stringify({ timestamp, ...event }));
   return { success: true, event_id: timestamp };
 }
 
-/**
- * Parse log into events array
- */
+function readEvents(db) {
+  return db.prepare('SELECT event_type, data FROM run_events ORDER BY id').all()
+    .map((r) => ({ type: r.event_type, ...JSON.parse(r.data) }));
+}
+
+function withDb(projectPath, fn) {
+  const store = require('./state-store.js');
+  const db = store.openStore(projectPath);
+  try {
+    return fn(db, store);
+  } finally {
+    db.close();
+  }
+}
+
+function appendEvent(projectPath, event) {
+  return withDb(projectPath, (db, store) => store.tx(db, () => insertEvent(db, event)));
+}
+
 function getHistory(projectPath) {
-  const logPath = getLogPath(projectPath);
-
-  if (!fs.existsSync(logPath)) {
-    return [];
-  }
-
-  const content = fs.readFileSync(logPath, 'utf8');
-  const lines = content.split('\n');
-
-  const events = [];
-  for (const line of lines) {
-    // Skip header lines and empty lines
-    if (!line.trim() || line.startsWith('#')) {
-      continue;
-    }
-
-    try {
-      events.push(JSON.parse(line));
-    } catch (err) {
-      // Skip invalid JSON lines
-      console.warn(`Skipping invalid JSON line: ${line.substring(0, 50)}...`);
-    }
-  }
-
-  return events;
+  return withDb(projectPath, readEvents);
 }
 
 /**
@@ -241,7 +195,8 @@ function getPhaseTimeline(projectPath, phase) {
 
 module.exports = {
   EVENT_TYPES,
-  initLog,
+  insertEvent,
+  readEvents,
   appendEvent,
   getHistory,
   getCurrentPhase,

@@ -27,7 +27,7 @@ export function parseSelectionRecord(text) {
   return done(scopes.length === 0 ? { base: bases[0], additions, keeps: kept } : { base: bases[0], additions, keeps: kept, scope: { patterns, decision: scopes[0][2] } });
 }
 
-// A record's scope stands only on a decision the owner made: the ledger's last row for the id (.planning/DECISIONS.jsonl)
+// A record's scope stands only on a decision the owner made: the ledger's row for the id (the rendered .planning/DECISIONS.md)
 // is an active decision whose source starts with "owner" or the project's owner title (owner-chat, "<title>-answer", "<title> <date>").
 // Any other source, a ruling included, is refused; so is a decision whose answer does not name the record (repo-relative)
 // as a whole path ("x/rec.txt" is not named by "ax/rec.txt" or "x/rec.txt.bak").

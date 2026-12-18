@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { makeProject, gsd, git, phaseDir, events } = require('./helpers/roadmap-fixture.js');
+const { makeProject, gsd, git, phaseDir, events, append } = require('./helpers/roadmap-fixture.js');
 const spikeCheck = require('../get-shit-done/bin/spike-check.js');
 const reviewGate = require('../get-shit-done/bin/review-gate.js');
 const box = require('../get-shit-done/bin/roadmap-box.js');
@@ -40,7 +40,7 @@ describe('R3-1: "closed earlier" is the phase_complete event, never the ROADMAP 
   });
   test('event + open_critical_high: 2 without ruled_by still fails; with ruled_by it passes', () => {
     const { dir, pd } = executed();
-    write(dir, '.planning/EXECUTION_LOG.md', '{"timestamp":"2026-01-01T00:00:00.000Z","type":"phase_complete","phase":"1"}\n');
+    append(dir, { timestamp: '2026-01-01T00:00:00.000Z', type: 'phase_complete', phase: '1' });
     fs.writeFileSync(path.join(pd, '01-VERIFICATION.md'), '---\nstatus: passed\nopen_critical_high: 2\n---\n# V\n');
     assert.ok(gate(dir).work_errors.some((e) => /no ruling id/.test(e)));
     fs.writeFileSync(path.join(pd, '01-VERIFICATION.md'), '---\nstatus: passed\nopen_critical_high: 2\nruled_by: [D-3]\n---\n# V\n');

@@ -2,7 +2,7 @@
 
 Applies to every step that mutates a file another concurrent GSD session (or a
 prior step in this same session) may have changed since you last read it:
-`STATE.md`, `ROADMAP.md`, `config.json`, `REQUIREMENTS.md`, `PROJECT.md`,
+`config.json`, `REQUIREMENTS.md`, `PROJECT.md`,
 `MILESTONES.md`.
 
 **The rule — never blind-overwrite a shared planning file:**
@@ -14,11 +14,8 @@ prior step in this same session) may have changed since you last read it:
    line(s)/section(s) you own; preserve everything else exactly as re-read.
 3. **Prefer the atomic `gsd-tools.js` mutators over raw `Write`** whenever one
    exists — they read-modify-write in a single process and cannot clobber
-   unrelated fields:
-   - `config get` / `config-set <key.path> <value>` for `config.json`
-   - `roadmap update-plan-progress`, `phase add/insert/remove`, `phase complete`
-     for `ROADMAP.md` / phase state
-   - `state ...` helpers for `STATE.md` where available
+   unrelated fields: `config get` / `config-set <key.path> <value>` for `config.json`.
+   `STATE.md` and `ROADMAP.md` are generated views of the project store; never edit them.
 4. **If you must `Write` the whole file** (no mutator fits), re-Read → merge →
    write in the tightest possible window, and never across an intervening
    Agent()/subagent spawn. If you spawned since your last read, re-Read again.

@@ -171,19 +171,13 @@ ACTIVE_MARKERS=$(find .planning -type f \( \
   \) -mmin -30 2>/dev/null)
 ```
 
-Also treat an EXECUTION_LOG entry written in the last 30 minutes as an active session:
-
-```bash
-RECENT_LOG=$(find .planning -type f -name 'EXECUTION_LOG*' -mmin -30 2>/dev/null)
-```
-
-**If `ACTIVE_MARKERS` or `RECENT_LOG` is non-empty:** another GSD session appears active. Show the
+**If `ACTIVE_MARKERS` is non-empty:** another GSD session appears active. Show the
 paths and require explicit confirmation before proceeding:
 
 ```
 ⚠️  Active GSD session detected — updating now can corrupt in-flight state:
 
-{list ACTIVE_MARKERS and RECENT_LOG paths}
+{list ACTIVE_MARKERS paths}
 
 Reinstalling wipes and replaces GSD's own files while that session may be reading them.
 ```
@@ -258,7 +252,7 @@ Run /gsd:reapply-patches to merge your modifications into the new version.
 - [ ] Update skipped if already current
 - [ ] Changelog fetched and displayed BEFORE update
 - [ ] Clean install warning shown
-- [ ] Active-session concurrency guard run before install (blocks/confirms on recent CHECKPOINT/HANDOFF/PAUSED/EXECUTION_LOG markers)
+- [ ] Active-session concurrency guard run before install (blocks/confirms on recent CHECKPOINT/HANDOFF/PAUSED markers)
 - [ ] User confirmation obtained
 - [ ] Update executed successfully
 - [ ] Restart reminder shown

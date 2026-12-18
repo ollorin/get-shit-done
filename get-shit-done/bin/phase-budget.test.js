@@ -3,7 +3,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnSync, execFileSync } = require('child_process');
+const { appendEvent, getHistory } = require('./execution-log.js');
 const b = require('./phase-budget.js');
 
 const TOOL = path.join(__dirname, 'gsd-tools.js');
@@ -11,10 +12,10 @@ let dir;
 const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
 const run = (args) => spawnSync('node', [TOOL, ...args], { cwd: dir, encoding: 'utf8' });
 const json = (args) => JSON.parse(run([...args, '--raw']).stdout);
-const log = (...evs) => write('.planning/EXECUTION_LOG.md', evs.map((e) => JSON.stringify(e)).join('\n') + '\n');
+const log = (...evs) => evs.forEach((e) => appendEvent(dir, e));
 const road = (body) => `# Roadmap\n\n### Phase 1: One\n**Goal**: g\n${body}\n`;
 
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-budget-')); write('.planning/ROADMAP.md', road('')); write('.planning/STATE.md', '# s\n'); });
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-budget-')); execFileSync('git', ['init', '-q'], { cwd: dir }); write('.planning/ROADMAP.md', road('')); write('.planning/STATE.md', '# s\n'); });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('CLI-4: budget', () => {
@@ -37,18 +38,21 @@ describe('CLI-4: budget', () => {
   const L = require('./dispatch-lease.js');
   const T0 = Date.parse('2026-01-01T00:00:00Z');
   const iso = (m) => new Date(T0 + m * 60000).toISOString();
-  const leased = (id, from, to, phase = '1', role = 'reviewer') => { L.begin({ cwd: dir, phase, role, id, events: [], now: T0 + from * 60000 }); if (to !== null) L.end({ cwd: dir, id, events: [], now: T0 + to * 60000 }); };
+  const { openStore, tx } = require('./state-store.js');
+  const inTx = (fn, a) => { const db = openStore(dir); try { return tx(db, () => fn({ db, ...a })); } finally { db.close(); } };
+  const clearLeases = () => { const db = openStore(dir); try { tx(db, () => db.prepare(`DELETE FROM kv WHERE key = 'leases'`).run()); } finally { db.close(); } };
+  const leased = (id, from, to, phase = '1', role = 'reviewer') => { inTx(L.begin, { cwd: dir, phase, role, id, events: [], now: T0 + from * 60000 }); if (to !== null) inTx(L.end, { id, events: [], now: T0 + to * 60000 }); };
   const status = (events = [], phase = '1', cls = 'standard') => b.status({ cwd: dir, phase, cls, events });
   test('budget status at 79 / 80 / 100 percent of the wall minutes; dispatch counts never move pct, warn or breach', () => {
     leased('a', 0, 71.1);
     assert.deepStrictEqual([status().pct, status().warn, status().breach, status().budget_class], [79, false, false, 'standard']);
-    fs.rmSync(L.leasePath(dir));
+    clearLeases();
     leased('a', 0, 72);
     assert.deepStrictEqual([status().pct, status().warn, status().breach], [80, true, false]);
-    fs.rmSync(L.leasePath(dir));
+    clearLeases();
     leased('a', 0, 90);
     assert.deepStrictEqual([status().pct, status().warn, status().breach], [100, true, true]);
-    fs.rmSync(L.leasePath(dir));
+    clearLeases();
     for (let n = 0; n < 50; n += 1) leased(`m${n}`, 0, 1);
     const many = status();
     assert.deepStrictEqual([many.dispatches_spent, many.warn, many.breach, many.budget_dispatches], [50, false, false, undefined]);
@@ -67,7 +71,7 @@ describe('CLI-4: budget', () => {
   });
   test('budget spend is gone: it logs no spend event and no phase_spend type is declared', () => {
     run(['budget', 'spend', '--phase', '1']);
-    assert.ok(!fs.existsSync(path.join(dir, '.planning', 'EXECUTION_LOG.md')) || !/phase_spend/.test(fs.readFileSync(path.join(dir, '.planning', 'EXECUTION_LOG.md'), 'utf8')));
+    assert.ok(!getHistory(dir).some((e) => e.type === 'phase_spend'));
     assert.ok(!Object.values(require('./execution-log.js').EVENT_TYPES).includes('phase_spend'));
   });
   test('the window restarts after phase_complete and after a budget_exceeded park (retry); a recorded phase_complete stays readable', () => {
@@ -86,10 +90,10 @@ describe('CLI-4: budget', () => {
   });
   test('roadmap record prints a spawns_without_lease notice (not a refusal) when the log shows spawn events and no lease', () => {
     log({ type: 'task_outcome', phase: '1', timestamp: iso(1) }, { type: 'model_selected', phase: '1', timestamp: iso(2) });
-    const r = json(['roadmap', 'record', '--phase', '1', '--result', 'retry']);
+    const r = json(['roadmap', 'record', '--phase', '1', '--result', 'agent crashed']);
     assert.deepStrictEqual(r.notices.map((n) => [n.type, n.spawn_events, n.leases]), [['spawns_without_lease', 2, 0]]);
     leased('a', 0, 5);
-    assert.deepStrictEqual(json(['roadmap', 'record', '--phase', '1', '--result', 'retry']).notices.map((n) => [n.spawn_events, n.leases]), []);
+    assert.deepStrictEqual(json(['roadmap', 'record', '--phase', '1', '--result', 'agent crashed']).notices.map((n) => [n.spawn_events, n.leases]), []);
   });
 });
 

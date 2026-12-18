@@ -35,7 +35,7 @@ describe('R4-1: a one-time gate_baseline keeps phases finished by older builds c
     executed(dir);
     tick(dir);
     assert.deepStrictEqual(reviewErrs(dir), []);
-    assert.ok(!fs.existsSync(path.join(dir, '.planning', 'EXECUTION_LOG.md')), 'a gate read does not create the log');
+    assert.strictEqual(events(dir).length, 0, 'a gate read logs no event');
     const r = gsd(dir, ['roadmap', 'next']).json;
     assert.notStrictEqual(r.action, 'spawn_coordinator');
     assert.ok(!events(dir).some((e) => e.type === 'phase_start'));

@@ -1,0 +1,108 @@
+# 64 final review probe, HEAD 0cea93f6, 2026-12-17T19:53:17Z
+$ node .tmp/64-review-probe.js
+== 1 new-project init creates the store
+PASS no store before migrate
+$ gsd-tools state migrate  (cwd=gsd64-newproj-oJkWzk) -> exit 0
+PASS state migrate exit 0 -- {"milestones":1,"phases":2,"plans":0,"decisions":0,"fields":4,"items":0,"events":0,"waivers":0,"outcomes":0}
+PASS store file created in git common dir
+PASS phases imported
+$ gsd-tools state update Status Planning  (cwd=gsd64-newproj-oJkWzk) -> exit 0
+PASS state write after init exit 0
+PASS STATE.md is a generated view
+== 2 phase complete / milestone complete survive state render
+$ gsd-tools plan complete 01-01 --self-check passed --commit 6bb4182  (cwd=gsd64-newproj-oJkWzk) -> exit 0
+PASS plan complete exit 0
+$ gsd-tools phase checkpoint 1 --step verify --status passed  (cwd=gsd64-newproj-oJkWzk) -> exit 0
+PASS phase checkpoint exit 0
+$ gsd-tools phase complete 1  (cwd=gsd64-newproj-oJkWzk) -> exit 1
+PASS phase complete refused without a verdict row (VERIFICATION.md has no status) -- 01-VERIFICATION.md verdict not recorded: run gsd-tools phase verdict
+$ gsd-tools phase verdict 1 --status passed --commit 6bb4182  (cwd=gsd64-newproj-oJkWzk) -> exit 0
+PASS phase verdict exit 0
+$ gsd-tools phase complete 1  (cwd=gsd64-newproj-oJkWzk) -> exit 0
+PASS phase complete exit 0 -- Notice: phase 01 has no **Risk domains:** line; matched from goal/requirements: none
+Notice: phase 1 has no **Risk domains:** line; matched from goal/requirements: none
+
+PASS ROADMAP box ticked after phase complete
+$ gsd-tools state render  (cwd=gsd64-newproj-oJkWzk) -> exit 0
+PASS state render exit 0
+PASS ROADMAP after render equals the post-complete view (hand copy overwritten from store)
+PASS STATE after render equals post-complete STATE
+PASS STATE names phase 2 after phase complete -- Phase: 2 of 2 (Beta)
+$ gsd-tools milestone complete v1.0 --name Probe  (cwd=gsd64-newproj-oJkWzk) -> exit 0
+PASS milestone complete exit 0
+PASS STATE status says milestone complete
+$ gsd-tools state render  (cwd=gsd64-newproj-oJkWzk) -> exit 0
+PASS milestone complete STATE survives state render
+$ gsd-tools state update Last activity 2026-12-18  (cwd=gsd64-newproj-oJkWzk) -> exit 0
+PASS later state update exit 0
+PASS milestone status kept after a later state write
+PASS phase 1 box still ticked after later writes
+== 3 lost store rebuilt by migrate from rendered views
+PASS store file gone
+$ gsd-tools state update Status x  (cwd=gsd64-newproj-oJkWzk) -> exit 1
+PASS write on a lost store refuses with exit 1 (not silently recreating empty state) -- {
+  "error": "store has no project state",
+  "hint": "run gsd-tools state migrate"
+}
+$ gsd-tools state migrate  (cwd=gsd64-newproj-oJkWzk) -> exit 0
+PASS migrate rebuilds from rendered views exit 0 -- {"milestones":1,"phases":2,"plans":1,"decisions":0,"fields":4,"items":0,"events":0,"waivers":0,"outcomes":1}
+$ gsd-tools state render  (cwd=gsd64-newproj-oJkWzk) -> exit 0
+PASS rebuilt STATE.md equals the pre-loss view
+PASS rebuilt ROADMAP.md equals the pre-loss view
+$ gsd-tools roadmap analyze  (cwd=gsd64-newproj-oJkWzk) -> exit 0
+PASS phase 1 still complete after rebuild -- {"number":"1","name":"Alpha","goal":"alpha goal","depends_on":"Nothing","disk_status":"complete","plan_count":1,"summary_count":1,"has_context":false,"has_resea
+== 4 project upgrade adopts a pre-store project
+adoptState(prestore) -> {"out":{"rendered":[".planning/STATE.md",".planning/ROADMAP.md",".planning/DECISIONS.md"]}}
+PASS adopt migrates and renders the views
+$ gsd-tools state get Status  (cwd=gsd64-prestore-9fXdXL) -> exit 0
+PASS store now has STATE view
+adoptState(prestore) rerun -> {"out":{"rendered":[]}}
+PASS rerun is a no-op (nothing rendered)
+PASS rerun leaves views byte-identical
+adoptState(bad) -> {"out":{"error":".planning/STATE.md: no \"## \" heading","hint":"fix the file, then rerun gsd-tools state migrate"},"exitCode":1}
+PASS unparseable STATE.md refuses with exit 1
+PASS refused project STATE.md untouched
+$ gsd-tools state get Status  (cwd=gsd64-bad-XpwNvi) -> exit 1
+PASS refused project store has no STATE view
+== 5 outside a git repo
+$ gsd-tools state get Status  (cwd=gsd64-nogit-klq9XK) -> exit 1
+PASS state get outside git exits 1 with NOT_A_GIT_REPO -- {
+  "error": "NOT_A_GIT_REPO: GSD store needs a git repository: /private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T
+failures: 0
+rc=0
+
+== 6 lost store: decisions recorded after migrate
+$ node .tmp/64-review-probe-decisions.js
+$ gsd-tools state migrate -> exit 0
+PASS migrate
+$ gsd-tools decisions add --kind decision --source owner --prd p --question Q one? --answer yes --global -> exit 0
+{"id":"D-01","kind":"decision","ts":"2026-12-17T19:53:19.714Z","source":"owner","prd":"p","question":"Q one?","phases":[],"global":true,"answer":"yes","status":"active"}
+
+PASS decisions add exit 0 -- {"id":"D-01","kind":"decision","ts":"2026-12-17T19:53:19.714Z","source":"owner","prd":"p","question"
+PASS DECISIONS.md view holds the row
+PASS no DECISIONS.jsonl written
+$ gsd-tools state migrate -> exit 0
+{
+  "migrated": true,
+  "counts": {
+    "milestones": 1,
+    "phases": 1,
+    "plans": 0,
+    "decisions": 0,
+    "fields": 2,
+    "items": 0,
+    "events": 0,
+    "waivers": 0,
+    "outcomes": 0
+  }
+}
+$ gsd-tools decisions list --json -> exit 0
+FAIL decision survives lost-store rebuild (A-04) -- []
+failures: 1
+rc=1
+
+$ node --test get-shit-done/bin/project-upgrade.test.js tests/store/roadmap-cli.test.js
+# tests 36
+# pass 36
+# fail 0
+rc=0

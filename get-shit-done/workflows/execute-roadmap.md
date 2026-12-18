@@ -3,7 +3,7 @@ Execute an entire ROADMAP.md with a lean orchestrator that spawns one phase coor
 </purpose>
 
 <core_principle>
-Disk is truth, the execution log is the audit trail, one writer each. The orchestrator parses nothing it can ask the tool for, tracks no DAG itself and logs no completion by hand. Each phase gets a fresh coordinator context; no state leaks between phases except `.planning/EXECUTION_LOG.md`.
+Disk is truth, the execution log is the audit trail, one writer each. The orchestrator parses nothing it can ask the tool for, tracks no DAG itself and logs no completion by hand. Each phase gets a fresh coordinator context; no state leaks between phases except the execution events in the store.
 </core_principle>
 
 <required_reading>
@@ -13,7 +13,7 @@ Read STATE.md before any operation to load project context.
 </required_reading>
 
 <autonomous_resumption>
-A long roadmap can outlive one session. A process supervisor outside this process (see `docs/host-setup.md` in the GSD fork) can relaunch `claude -p "/gsd:execute-roadmap --auto"` after a session or quota death; each relaunch has no memory and only what is on disk (`.planning/EXECUTION_LOG.md`, ROADMAP.md, STATE.md, each phase's CHECKPOINT.json). That is a different mechanism from step 4a below, which recovers a spawned sub-agent dying while this orchestrator survives (`references/resilience.md`). Nothing inside this workflow can detect the orchestrator process itself dying.
+A long roadmap can outlive one session. A process supervisor outside this process (see `docs/host-setup.md` in the GSD fork) can relaunch `claude -p "/gsd:execute-roadmap --auto"` after a session or quota death; each relaunch has no memory and only what is on disk (the execution events, ROADMAP.md, STATE.md, each phase's checkpoint row). That is a different mechanism from step 4a below, which recovers a spawned sub-agent dying while this orchestrator survives (`references/resilience.md`). Nothing inside this workflow can detect the orchestrator process itself dying.
 
 **A project without a brief or stack profile:** an unattended run exports `GSD_LEGACY=1` before the first command; the flag alone does not reach spawned agents, so every spawn prompt also carries `legacy: {legacy}` from init.
 
@@ -105,7 +105,7 @@ node ~/.claude/get-shit-done/bin/gsd-tools.js execution-log event \
   --type roadmap_start \
   --data '{"total_phases": {N}, "execution_order": [...], "timestamp": "..."}'
 ```
-The log is JSONL under a markdown header, so appends stream. `roadmap_name` is the first heading of ROADMAP.md with a leading "Roadmap: " stripped (fallback "Roadmap"). There is no external notification channel: the orchestrator prints status and any owner question (the owner's title is `owner_title` in init) to the chat, and nothing blocks on a reply. Print "Roadmap execution started" with the phase list.
+The log is JSONL under a markdown header, so appends stream. `roadmap_name` is the first heading of ROADMAP.md with a leading "Roadmap: " stripped (fallback "Roadmap"). There is no external notification channel: the orchestrator prints status and any owner question (the owner's title is `owner_title` in init) to the chat, and nothing blocks on a reply. Print "Roadmap execution started" with the phase list. Run `node ~/.claude/get-shit-done/bin/gsd-tools.js worktree reap` once and print each `kept` entry (path, reason); never delete a kept worktree by hand.
 </step>
 
 <step name="arm_watchdogs">
@@ -116,13 +116,13 @@ Arm the recurring jobs of `@~/.claude/get-shit-done/references/watchdogs.md` (pr
 The loop. Repeat until `roadmap next` returns `done`:
 
 ```bash
-NEXT=$(node ~/.claude/get-shit-done/bin/gsd-tools.js roadmap next $LEGACY_FLAG $RETRY_PARKED_FLAG)
+NEXT=$(node ~/.claude/get-shit-done/bin/gsd-tools.js roadmap next $LEGACY_FLAG $RETRY_PARKED_FLAG --exclude <phases whose coordinators are live>)
 ```
-`$RETRY_PARKED_FLAG` is `--retry-parked` when it is in `$ARGUMENTS`: use it once the owner has answered what parked a phase itself; without it that phase stays parked. Dependents need no flag: `roadmap next` recomputes dependency parking from disk on every call, so a dependent runs as soon as its blocker is complete. `roadmap next` reads the log and disk truth, appends its own events and returns one action; dependencies, parking and the one-gap-cycle ceiling are its job, not yours. No action ever asks the owner anything; the only stop is `waiting_owner_approval`. A resume starts at `init execute-roadmap`: `blocked_by_owner_gate` non-null with `resume_state.status` `waiting_owner_approval` means print the same stop and end; after approval the next `roadmap next` continues.
+`$RETRY_PARKED_FLAG` is `--retry-parked` when it is in `$ARGUMENTS`: use it once the owner has answered what parked a phase itself; without it that phase stays parked. Dependents need no flag: `roadmap next` recomputes dependency parking from disk on every call, so a dependent runs as soon as its blocker is complete. `roadmap next --exclude <phases whose coordinators are live>` reads the log and disk truth, appends its own events and returns the phases to start now in `phases` (each with its own `action`, `args`, `model`, `resumed`; `free_slots` is how many more may start; `nothing_ready` means wait for a live coordinator). Spawn a coordinator for EVERY entry of `phases` as background Agent calls in one message. When `phases` has 2+ entries (or one is still live), each coordinator runs in its own lane: `gsd-tools worktree add --phase {N}` first, its `path` is that coordinator's PROJECT_ROOT, and execute-phase skips `handle_branching` there (it never checks out a branch in another coordinator's tree). When a coordinator returns `completed`, first commit the store views and dump the run branch's own writes left dirty (`gsd-tools commit "chore(gsd): state" --files .planning/STATE.md`; it stages the backup paths, and without it the merge aborts on the dirty `.planning/state/*.jsonl`), then merge `wt/{N}` into the run branch with `git merge --no-ff`, one at a time, then `worktree remove --phase {N}`; on a conflict in a generated view or dump file (`.planning/state/*.jsonl`) run `gsd-tools state render` (correct only between lanes of one clone, which share the store; a dump from another clone is never resolved by `state render`, it drops that clone's rows: restore that dump into a fresh store with `state migrate` or merge the files by hand), then `git add` the regenerated files and `git commit --no-edit`; on any other conflict `git merge --abort`, keep the worktree, run `git merge <run branch>` inside that lane, have the re-run coordinator (PROJECT_ROOT = that lane) resolve it there and re-run the phase gates, then merge `wt/{N}` again with `--no-ff`; a refused `worktree add --phase {N}` means an orphan or live holder: start that phase after the live one finishes (pass it in `--exclude`). wait by notification, record each returned coordinator with `roadmap record`, then call `roadmap next` again; dependencies, parking and the one-gap-cycle ceiling are its job, not yours. No action ever asks the owner anything; the only stop is `waiting_owner_approval`. A resume starts at `init execute-roadmap`: `blocked_by_owner_gate` non-null with `resume_state.status` `waiting_owner_approval` means print the same stop and end; after approval the next `roadmap next` continues.
 
 | `action` | Do |
 |---|---|
-| `spawn_coordinator` | steps 1a-5 below for `phase`, using `args` and `model` |
+| `spawn_coordinator` | steps 1a-5 below for each entry of `phases`, using its `args` and `model` |
 | `gap_cycle` | the same spawn with the returned `args` (`{N} --gaps --auto`): the coordinator runs one gap-closure cycle |
 | `integration_gate` | `<step name="completion">`, part A |
 | `waiting_owner_approval` | end the run now: print `blocked_by_owner_gate` and `gate_status`, the owner summary from `owner-gate status`, and the command that approves it; no phase starts, nothing is logged, nothing is retried. Auto (auto_mode, references/auto-mode.md OG1/OG2/OG3): the run ends here whatever the gate (composition, roadmap or pr) |
@@ -132,7 +132,7 @@ NEXT=$(node ~/.claude/get-shit-done/bin/gsd-tools.js roadmap next $LEGACY_FLAG $
 **1a. Decision queue sweep (never waits; contract `@~/.claude/get-shit-done/references/decisions-protocol.md`).** Before spawning a phase:
 ```bash
 DEC="$HOME/.claude/get-shit-done/bin/decisions.js"
-test -f .planning/DECISIONS.jsonl
+test -f .planning/DECISIONS.md
 ```
 If the file exists, run each as its own command (never chained with `&&`) and read each exit code:
 ```bash
@@ -141,7 +141,7 @@ node "$DEC" digest
 node "$DEC" digest --mark-only
 ```
 - `gate` exit 0: proceed. Exit 2 (an open irreversible assumption feeds this phase): park this phase and its dependents, every other phase continues. Log `phase_parked` with the ids and print each parked question (`decisions list --open`) to the chat; it never ends the run or blocks on a reply. A phase still parked when every other phase is done is reported in `completion` as waiting for the owner.
-- `gate` exit 3 or any other non-zero code (corrupt or unreadable ledger): fail closed exactly like exit 2, with `phase_parked` reason `ledger_error` and the printed errors. `node "$HOME/.claude/get-shit-done/bin/decisions.js" validate` prints the offending lines; `decisions.js repair` fixes duplicate ids and conflict markers; re-run `gate` after.
+- `gate` exit 3 or any other non-zero code (unreadable store): fail closed exactly like exit 2, with `phase_parked` reason `ledger_error` and the printed errors. `node "$HOME/.claude/get-shit-done/bin/decisions.js" validate` prints the offending rows; re-run `gate` after.
 - `digest` non-empty: print it to the chat, never wait, then run `digest --mark-only` (a run that dies in between re-sends rather than loses the questions). A non-zero `digest` exit is handled like `gate` exit 3.
 - Rework tickets (`node "$DEC" reworks` prints the open `R-NN`): insert the decimal rework phase the protocol describes after its last built consumer, before continuing; `node "$DEC" close R-NN --status done` when it verifies.
 
@@ -175,7 +175,7 @@ IS_DEATH=$(node -e "console.log(JSON.parse(process.argv[1]).is_death)" "$DEATH_C
 RESET_TIME_ISO=$(node -e "console.log(JSON.parse(process.argv[1]).reset_time_iso || '')" "$DEATH_CHECK")
 ```
 
-2. Separately, check staleness of the phase's own CHECKPOINT.json (the threshold comes from config `resilience.staleness_threshold_minutes`):
+2. Separately, check staleness of the phase's own checkpoint row (the threshold comes from config `resilience.staleness_threshold_minutes`):
 ```bash
 STALENESS_CHECK=$(node ~/.claude/get-shit-done/bin/gsd-tools.js resilience check-staleness .planning/phases/{phase_dir}/CHECKPOINT.json)
 IS_STALE=$(node -e "console.log(JSON.parse(process.argv[1]).stale)" "$STALENESS_CHECK")
@@ -197,7 +197,7 @@ IS_STALE=$(node -e "console.log(JSON.parse(process.argv[1]).stale)" "$STALENESS_
      BRIEF_TEXT=$(node -e "console.log(JSON.parse(process.argv[1]).brief_text)" "$RESUME_BRIEF")
      RESUME_FROM=$(node -e "console.log(JSON.parse(process.argv[1]).resume_from)" "$RESUME_BRIEF")
      ```
-     A missing CHECKPOINT.json means the coordinator died before its first checkpoint: `resume-brief` already reports `resume_from: "discuss"`; nothing special is needed beyond the loud logging.
+     A missing phase checkpoint row means the coordinator died before its first checkpoint: `resume-brief` already reports `resume_from: "discuss"`; nothing special is needed beyond the loud logging.
    - **Wait-until-reset:** if `RESET_TIME_ISO` is non-empty, compute the wait and cap it at 6 hours; an implausible reset time is escalated, not slept on:
      ```bash
      NOW_EPOCH=$(date -u +%s)
@@ -238,7 +238,7 @@ IS_STALE=$(node -e "console.log(JSON.parse(process.argv[1]).stale)" "$STALENESS_
 **5. Handle result:**
 
 Branch on the coordinator's `status`:
-- `completed`, or a bare synonym of it (`done`, `ok`, `pass`, `passed`, `success`, `succeeded`, `complete`, `finished`; `roadmap record` reads these as `completed`): run **5a** then **5b** first, and only after both pass hand the result to `roadmap record`. A bare `deferred` is refused by `roadmap record` (exit 1): re-read the coordinator's JSON and branch on its `completed_with_deferrals` list.
+- `completed`: run **5a** then **5b** first, and only after both pass hand the result to `roadmap record`. `roadmap record` refuses a status outside its list (exit 1, the list is in the error), a bare `deferred` included: re-read the coordinator's JSON and branch on its `completed_with_deferrals` list.
 - `completed_with_deferrals` (legacy: a coordinator no longer defers steps because of context fill; kept for a coordinator from an older build): spawn a fresh agent for each item of `deferred`. `"execute"`: a fresh coordinator that resumes at execute (same spawn with the resume brief). `"verify"`: a fresh coordinator that resumes at `verify` (same spawn with the resume brief), so the record file, pass 2, rule 12 and the checkpoint all run. `"ui_qa"`: caught by 5a. Then 5a, 5b.
 - every other status (`failed`, `blocked`, `gaps_found`, `human_needed`, `retry`, or unparseable text): straight to `roadmap record`. A coordinator reports `completed` after `phase complete --form-debt` (`references/rigour.md` rule 1); `roadmap record` derives form versus product from disk and never trusts a reported `gap_kind` or `reason`. `blocked` with `reason: budget_exceeded` carries its owner report: print it.
 
@@ -299,7 +299,7 @@ node ~/.claude/get-shit-done/bin/gsd-tools.js execution-log event \
 </step>
 
 <step name="handle_failure">
-**Scope note:** `handle_failure` is entered ONLY for genuine `status: "failed"` task-logic failures. A detected coordinator death (session or quota limit, or CHECKPOINT.json staleness) is handled entirely by step 4a and never reaches this ladder: a death retried immediately here would die again before the reset. The one exception is an implausible reset time, which 4a sends here for visibility.
+**Scope note:** `handle_failure` is entered ONLY for genuine `status: "failed"` task-logic failures. A detected coordinator death (session or quota limit, or checkpoint staleness) is handled entirely by step 4a and never reaches this ladder: a death retried immediately here would die again before the reset. The one exception is an implausible reset time, which 4a sends here for visibility.
 
 `roadmap record` already logged the failure (`phase_retry` or `phase_failed`) and applied the deterministic ladder, which is `gsd-tools execution-state record-failure --phase {N} --error "{error}" --step "{step}" --files "{files}" --raw` at phase granularity (no `--plan`). Auto (auto_mode, references/auto-mode.md K5): follow the returned `action`; there is no retry/skip/stop choice for a human:
 
@@ -315,16 +315,16 @@ Report the failure in the chat: phase, error, last step and, if escalated, the d
 <step name="resume_capability">
 If `resume_state` is set (a previous run was interrupted): `{completed_phases, started_incomplete, parked}`, computed from the log intersected with on-disk truth.
 
-Auto (auto_mode, references/auto-mode.md K2): resume. Never restart; restart overwrites EXECUTION_LOG.md and discards completed-phase history. Log it:
+Auto (auto_mode, references/auto-mode.md K2): resume. Never restart; restart discards completed-phase history. Log it:
 ```bash
 node ~/.claude/get-shit-done/bin/gsd-tools.js execution-log event \
   --type autonomous_resume_auto_selected \
   --data '{"phase": "{resume_state.phase}", "phase_name": "{resume_state.phase_name}", "status": "{resume_state.status}", "reason": "auto_mode: resumed, never restarted"}'
 ```
 
-Otherwise (interactive) show the interrupted run (last phase started, status, `.planning/EXECUTION_LOG.md`) and ask `Type "resume", "restart" (overwrites the log) or "stop".`
+Otherwise (interactive) show the interrupted run (last phase started, status, `gsd-tools execution-log history`) and ask `Type "resume", "restart" (discards the run history) or "stop".`
 
-**Resume flow:** nothing is replayed from the log by hand. `roadmap next` skips every phase whose on-disk truth is complete, re-enters each started-but-incomplete phase through its own CHECKPOINT.json `resume_from` (the spawn carries the resume brief), and keeps a phase that was itself parked parked unless `--retry-parked` was passed.
+**Resume flow:** nothing is replayed from the log by hand. `roadmap next` skips every phase whose on-disk truth is complete, re-enters each started-but-incomplete phase through its own checkpoint row `resume_from` (the spawn carries the resume brief), and keeps a phase that was itself parked parked unless `--retry-parked` was passed.
 </step>
 
 <step name="completion">
@@ -334,11 +334,11 @@ Reached when `roadmap next` returns `integration_gate`, `pr` or `done`.
 ```bash
 GATE_RESULT=$(node ~/.claude/get-shit-done/bin/gsd-tools.js gate pre-pr)
 ```
-Parse the JSON. If `action_required` is true: run EVERY check listed in `checks`; each must exit 0; run `stack.commands.pre_pr_gate` ONCE on the final tree and it must be green (the only full test run, mandatory even when phases ran affected-only gates; its UI stage runs the whole UI suite, the milestone's only full UI run; see gsd-test-protocol.md `test_cost_rule` item 4). A failed spec is rerun by name, never by loosening an assertion. Only an active owner decision narrows that UI run: then write the record it names (`base:`, `review: ok`, its one `scope: ... # D-NN` line) and run the UI gate as `node scripts/run-selected-specs.mjs <record> -- <UI QA command>`, which prints the derived specs the scope drops under NOT RUN. Then mark the gate:
+Parse the JSON. If `action_required` is true: first commit the store views and dump (`gsd-tools commit "chore(gsd): state" --files .planning/STATE.md`), because the check `git-status-clean` fails on a dirty `.planning/state`; run EVERY check listed in `checks`; each must exit 0; run `stack.commands.pre_pr_gate` ONCE on the final tree and it must be green (the only full test run, mandatory even when phases ran affected-only gates; its UI stage runs the whole UI suite, the milestone's only full UI run; see gsd-test-protocol.md `test_cost_rule` item 4). A failed spec is rerun by name, never by loosening an assertion. Only an active owner decision narrows that UI run: then write the record it names (`base:`, `review: ok`, its one `scope: ... # D-NN` line) and run the UI gate as `node scripts/run-selected-specs.mjs <record> -- <UI QA command>`, which prints the derived specs the scope drops under NOT RUN. Then mark the gate:
 ```bash
 node ~/.claude/get-shit-done/bin/gsd-tools.js gate pre-pr --mark-passed
 ```
-`EXECUTION_LOG.md`, `.planning/eval-queue/` and the phase `CHECKPOINT.json` / `TASK-CHECKPOINT-{plan_id}.json` are run state: `git-status-clean` ignores them and nothing commits them for the gate. Any check failing: stop, fix the failure, re-run from the beginning. There is no bypass; `--mark-passed` writes the marker to EXECUTION_LOG.md that the `pr` action requires, and `gate pre-pr` run again afterwards prints `"passed": true`.
+`.planning/eval-queue/` and the phase and plan checkpoint rows are run state: `git-status-clean` ignores them and nothing commits them for the gate. Any check failing: stop, fix the failure, re-run from the beginning. There is no bypass; `--mark-passed` records the marker event that the `pr` action requires, and `gate pre-pr` run again afterwards prints `"passed": true`.
 
 **E2E regression gate:** runs only when `stack.capabilities.ui_qa` and at least one `stack.services[].launch` command exist. Start the services, run the UI QA regression command; every regression-tagged test must pass; on failure spawn a debug agent, fix, re-run only the failed tests by name plus those covering the fix (`test_cost_rule` item 4; at most 3 attempts), and a red gate parks the run with the failure in the report. Demos follow `@~/.claude/get-shit-done/workflows/demo.md` section 2 for each phase of this run whose `*-DEMO.md` says `demo_recorded: false` (skip when `demo.mode` is `off`); a demo that cannot be recorded is reported, not blocking.
 
@@ -401,7 +401,7 @@ A run that ends parked is the intended unattended outcome and must be loud here.
 
 5. **Disarm watchdogs:** `CronDelete` the jobs armed in `arm_watchdogs` (keep them until release finishes if the milestone close runs in this session). Skip when they were never armed.
 
-6. **Clean up:** remove ephemeral checkpoint files; keep EXECUTION_LOG.md.
+6. **Clean up:** remove ephemeral checkpoint files; keep the execution events.
 </step>
 
 </process>
@@ -420,5 +420,5 @@ Orchestrator: about 10-15% context. Each phase coordinator gets a fresh window. 
 </failure_handling>
 
 <parallel_execution>
-`roadmap next` returns one phase at a time and `parallel_opportunities` is always empty: the run is sequential. Parallelism between independent phases is the project's decision (its CLAUDE.md or rules set the ceiling and the file-claim protocol); never run two coordinators in one phase. Plan-ahead (D-281): the plan step of phase N+1 may start once phase N's last executor has ended, and never earlier. Cross-phase lanes: only when `workflow.parallel_phases` is true in `.planning/config.json` (default false), run `roadmap next --exclude <phases your live coordinators hold>` to get a second dependency-free phase beside a running one, up to 3 coordinators; `nothing_ready` means wait for a coordinator to finish; a phase that depends on a running phase is never returned, and the owner's explicit phase order (a parked phase) still wins. Before phase N+1 executes, run `gsd-tools plan rebase-check <plan>` on each of its plans; a plan it flags (exit 1) is revised against the new tree first.
+The cap is `parallel.max_phases` in `.planning/config.json` (default 2); each live coordinator's phase is passed as `--exclude` and counts against the cap. Finish-first (started phases before fresh ones) is `roadmap next`'s job. Never run two coordinators in one phase. Plan-ahead (D-281): the plan step of phase N+1 may start once phase N's last executor has ended, and never earlier; before phase N+1 executes, run `gsd-tools plan rebase-check <plan>` on each of its plans and revise a plan it flags (exit 1) against the new tree first. Every GSD worktree is made by `worktree add`; every parallel phase lane uses `worktree add --phase N` (execute_phases).
 </parallel_execution>

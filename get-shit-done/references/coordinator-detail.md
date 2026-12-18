@@ -31,7 +31,7 @@ Set `$ARGUMENTS` yourself and pass `--auto` to every `init` call: without it exe
 | execute and verify | `@get-shit-done/workflows/execute-phase.md` | `{N} --auto --no-transition [--legacy]` | the `--no-transition` completion trailer; do not run transition |
 | gap closure (at most one cycle) | plan-phase, then execute-phase | `{N} --gaps --auto --no-advance`, then `{N} --gaps-only --auto --no-transition` | still `gaps_found` after the cycle: return it |
 
-Checkpoints: write `CHECKPOINT.json` for the discuss and plan steps with `gsd-tools phase checkpoint {N} --step <discuss|plan> --status <complete|skipped|failed>` (the single writer of that file; execute-phase writes the `verify` checkpoint itself). Never hand-write it, and never call `phase complete`: execute-phase calls it, and you return `completed` only when its trailer says so.
+Checkpoints: record the discuss and plan steps with `gsd-tools phase checkpoint {N} --step <discuss|plan> --status <complete|skipped|failed>` (the single writer of the phase checkpoint row; execute-phase writes the `verify` checkpoint itself). Never hand-write state, and never call `phase complete`: execute-phase calls it, and you return `completed` only when its trailer says so.
 
 Skip rules: when a PLAN.md set already exists on disk, skip discuss and plan (checkpoint `skipped`) and start at execute; when every plan has a SUMMARY.md and VERIFICATION.md exists, run execute-phase anyway: it re-verifies and owns the result.
 

@@ -11,6 +11,9 @@
  * Atomic Commands:
  *   state load                         Load project config + state
  *   state update <field> <value>       Update a STATE.md field
+ *   worktree add --phase N [--plan P] [--lease ID] [--owner-pid PID]   Create or adopt a registered worktree
+ *   worktree remove --phase N [--plan P] [--force]         Remove a registered worktree and its branch
+ *   worktree reap                      Remove clean merged orphan worktrees, report the rest
  *   state get [section]                Get STATE.md content or section
  *   state patch --field val ...        Batch update STATE.md fields
  *   resolve-model <agent-type>         Get model for agent based on profile
@@ -24,7 +27,7 @@
  *   config-ensure-section              Initialize .planning/config.json
  *   history-digest                     Aggregate all SUMMARY.md data
  *   summary-extract <path> [--fields]  Extract structured data from SUMMARY.md
- *   state-snapshot                     Structured parse of STATE.md
+ *   state-snapshot                     Structured parse of the stored STATE view
  *   phase-plan-index <phase>           Index plans with waves and status
  *   websearch <query>                  Search web via Brave API (if configured)
  *     [--limit N] [--freshness day|week|month]
@@ -86,22 +89,20 @@
  *   verify migration-timestamps         Scan migrations/ for duplicate timestamps; auto-resolve by rename
  *   verify phase-gate <phase> [--pre-verifier]  (--pre-verifier: skip verification+ui_qa artifacts the verifier writes)
  *   verify phase-gate <phase>          Deterministic 5-artifact phase gate (test/ui_qa/docs/
- *                                       e2e_plan/verification); honors DEFERRED.json waivers; exits
- *                                       1 on failed checks, 2 on malformed plan/waiver data
- *   deferred add <phase> --step X       Append a waiver entry to DEFERRED.json (the ONLY sanctioned
- *     --reason Y --approver Z            way to satisfy a phase-gate check without the real artifact);
- *     [--plan M]                         fires a best-effort Telegram notification; exits 2 if the
- *                                       existing DEFERRED.json is malformed (refuses to overwrite)
- *   deferred list <phase>              List waiver entries for a phase; exits 2 (not empty array) if
- *                                       DEFERRED.json is malformed
- *   execution-state record-failure     Increment the retry counter for a phase (+ optional plan) in
- *     --phase N [--plan M]               .planning/execution-state.json; returns {action: retry|debug|
- *     --error "msg" --step "..."         escalate} based on attempts vs config-driven max_attempts
- *     --files "a,b,c"                    (default 4); exits 2 if execution-state.json is malformed
+ *                                       e2e_plan/verification); honors the phase's waivers; exits
+ *                                       1 on failed checks, 2 on malformed plan data
+ *   deferred add <phase> --step X       Append a waiver (a store row) and its `waiver_added` event (the ONLY
+ *     --reason Y --approver Z            sanctioned way to satisfy a phase-gate check without the real
+ *     [--plan M]                         artifact); fires a best-effort Telegram notification
+ *   deferred list <phase>              List waiver entries for a phase
+ *   execution-state record-failure     Increment the retry counter for a phase (+ optional plan) in the store;
+ *     --phase N [--plan M]               returns {action: retry|debug|escalate} based on attempts vs
+ *     --error "msg" --step "..."         config-driven max_attempts (default 4)
+ *     --files "a,b,c"
  *   execution-state record-success     Clear the retry counter for a phase (+ optional plan); no-op
- *     --phase N [--plan M]               (not an error) if no entry existed; exits 2 if malformed
+ *     --phase N [--plan M]               (not an error) if no entry existed
  *   execution-state get                Read-only lookup; returns {attempts: 0, key} if no entry exists
- *     --phase N [--plan M]               (a valid default, not an error); exits 2 if malformed
+ *     --phase N [--plan M]
  *
  * Template Fill:
  *   template fill summary --phase N    Create pre-filled SUMMARY.md
@@ -190,8 +191,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
-const { EVENT_TYPES, appendEvent, getHistory, getCurrentPhase, getExecutionStats } = require('./execution-log.js');
+const { execFileSync, spawnSync } = require('child_process');
+const { VIEW_MARKER } = require('./state-store.js');
+const { EVENT_TYPES, appendEvent, insertEvent, readEvents, getHistory, getCurrentPhase, getExecutionStats } = require('./execution-log.js');
 const { parseRoadmap, buildDAG, getExecutionOrder, detectParallelOpportunities } = require('./roadmap-parser.js');
 const { TokenBudgetMonitor } = require('./token-monitor.js');
 const { FailureHandler, executeWithRetry } = require('./failure-handler.js');
@@ -216,6 +218,7 @@ const rigour = require('./rigour.js');
 const topModel = require('./top-model.js');
 const phaseBudget = require('./phase-budget.js');
 const dispatchLease = require('./dispatch-lease.js');
+const worktrees = require('./worktrees.js');
 const planOverlap = require('./plan-overlap.js');
 const formCheck = require('./form-check.js');
 const testWorklist = require('./test-worklist.js');
@@ -423,7 +426,7 @@ function loadConfig(cwd) {
     plan_checker: true,
     verifier: true,
     parallelization: true,
-    parallel_phases: false,
+    parallel: { max_phases: 2, max_plans: 2 },
     nyquist_validation: true,
     granularity: 'standard',
     brave_search: false,
@@ -433,8 +436,6 @@ function loadConfig(cwd) {
     execution: { max_attempts: 4 },
     staleness_threshold_minutes: 30,
     resilience: { staleness_threshold_minutes: 30 },
-    savings_baseline_tier: 'opus',
-    savings: { baseline_tier: 'opus' },
     test_writer_enabled: false,
     quality: {
       test_writer: false,
@@ -468,6 +469,8 @@ function loadConfig(cwd) {
       return defaults.parallelization;
     })();
 
+    const posInt = (v) => (Number.isInteger(v) && v >= 1 ? v : 2);
+
     return {
       commit_docs: get('commit_docs', { section: 'planning', field: 'commit_docs' }) ?? defaults.commit_docs,
       search_gitignored: get('search_gitignored', { section: 'planning', field: 'search_gitignored' }) ?? defaults.search_gitignored,
@@ -478,7 +481,7 @@ function loadConfig(cwd) {
       plan_checker: get('plan_checker', { section: 'workflow', field: 'plan_check' }) ?? defaults.plan_checker,
       verifier: get('verifier', { section: 'workflow', field: 'verifier' }) ?? defaults.verifier,
       parallelization,
-      parallel_phases: get('parallel_phases', { section: 'workflow', field: 'parallel_phases' }) === true,
+      parallel: { max_phases: posInt((parsed.parallel || {}).max_phases), max_plans: Math.min(posInt((parsed.parallel || {}).max_plans), dispatchLease.MAX_EXECUTORS) },
       nyquist_validation: get('nyquist_validation', { section: 'workflow', field: 'nyquist_validation' }) ?? defaults.nyquist_validation,
       granularity: get('granularity') ?? defaults.granularity,
       brave_search: get('brave_search') ?? defaults.brave_search,
@@ -486,7 +489,6 @@ function loadConfig(cwd) {
       auto_consolidate: get('auto_consolidate') ?? defaults.auto_consolidate,
       max_attempts: get('max_attempts', { section: 'execution', field: 'max_attempts' }) ?? defaults.max_attempts,
       staleness_threshold_minutes: get('staleness_threshold_minutes', { section: 'resilience', field: 'staleness_threshold_minutes' }) ?? defaults.staleness_threshold_minutes,
-      savings_baseline_tier: get('savings_baseline_tier', { section: 'savings', field: 'baseline_tier' }) ?? defaults.savings_baseline_tier,
       test_writer_enabled: get('test_writer_enabled', { section: 'quality', field: 'test_writer' }) ?? defaults.test_writer_enabled,
       coordinator_model: get('coordinator_model') ?? null,
       ruling_model: get('ruling_model') ?? null,
@@ -499,6 +501,9 @@ function loadConfig(cwd) {
     return defaults;
   }
 }
+
+// { backup_untracked, fix } when the store backup cannot reach git from this commit, else {}.
+const backupGap = (cwd, commitDocs) => require('./project-upgrade-git.js').backupUntracked(cwd, require('./state-store.js').STATE_BACKUP_PATHS, commitDocs) ?? {};
 
 function isGitIgnored(cwd, targetPath) {
   try {
@@ -917,29 +922,29 @@ function parseResetTime(text, referenceDate) {
   return candidate.toISOString();
 }
 
-// Reports whether a file's mtime exceeds thresholdMinutes. Returns a clear
-// stale:null / file_exists:false result (never throws) when the file is
-// missing -- distinct from stale:true/false, so callers can branch on
-// "never wrote a first checkpoint" as its own case.
-function checkStaleness(filePath, thresholdMinutes) {
+// Reports whether a timestamp (ms since epoch, null when never written) is older than thresholdMinutes. A null time is a
+// clear stale:null / file_exists:false result, distinct from stale:true/false ("never wrote a first checkpoint").
+function stalenessFrom(timeMs, thresholdMinutes) {
   const threshold = typeof thresholdMinutes === 'number' && Number.isFinite(thresholdMinutes)
     ? thresholdMinutes
     : 30;
-
-  if (!fs.existsSync(filePath)) {
+  if (timeMs === null || !Number.isFinite(timeMs)) {
     return { stale: null, file_exists: false, mtime: null, age_minutes: null, threshold_minutes: threshold };
   }
+  const ageMinutes = (Date.now() - timeMs) / 60000;
+  return { stale: ageMinutes > threshold, file_exists: true, mtime: new Date(timeMs).toISOString(), age_minutes: ageMinutes, threshold_minutes: threshold };
+}
 
-  const stat = fs.statSync(filePath);
-  const ageMinutes = (Date.now() - stat.mtimeMs) / 60000;
-
-  return {
-    stale: ageMinutes > threshold,
-    file_exists: true,
-    mtime: new Date(stat.mtimeMs).toISOString(),
-    age_minutes: ageMinutes,
-    threshold_minutes: threshold,
-  };
+// Checkpoints are kv rows: `checkpoint:<phaseKey>` (phase) and `task-checkpoint:<planId>` (plan).
+const phaseCheckpointKey = (phase) => `checkpoint:${dispatch.phaseKey(phase)}`;
+const taskCheckpointKey = (planId) => `task-checkpoint:${planId}`;
+// The row key a `.planning/phases/<dir>/<file>` checkpoint path stands for, or null for any other file.
+function checkpointRowKey(relPath) {
+  const m = relPath.match(/\.planning\/phases\/([^/]+)\/(CHECKPOINT\.json|TASK-CHECKPOINT-(.+)\.json)$/);
+  if (!m) return null;
+  if (m[3] === undefined) return phaseCheckpointKey(m[1].split('-')[0]);
+  const id = m[3].match(PLAN_ID_RE);
+  return taskCheckpointKey(id ? planIdOf(id[1], id[2]) : m[3]);
 }
 
 function cmdResilienceCheckStaleness(cwd, filePath, thresholdMinutes, raw) {
@@ -947,15 +952,13 @@ function cmdResilienceCheckStaleness(cwd, filePath, thresholdMinutes, raw) {
     error('resilience check-staleness: <file> required');
   }
   const absPath = path.isAbsolute(filePath) ? filePath : path.join(cwd, filePath);
-  const phaseDir = absPath.replace(/\\/g, '/').match(/\.planning\/phases\/([^/]+)\//);
-  const phaseKey = phaseDir ? dispatch.phaseKey(phaseDir[1].split('-')[0]) : null;
-  const openExecutors = dispatchLease.load(cwd).filter((l) => !l.end && l.role === 'executor' && l.phase === phaseKey).length;
-  const resolvedPath = planOverlap.resolveTaskCheckpoint(absPath, openExecutors);
   const threshold = (thresholdMinutes !== null && thresholdMinutes !== undefined && Number.isFinite(thresholdMinutes))
     ? thresholdMinutes
     : loadConfig(cwd).staleness_threshold_minutes;
-  const result = checkStaleness(resolvedPath, threshold);
-  output(result, raw);
+  const key = checkpointRowKey(absPath.replace(/\\/g, '/'));
+  const written = key === null ? null : Date.parse(storedRow(cwd, key)?.timestamp);
+  const mtime = key === null && fs.existsSync(absPath) ? fs.statSync(absPath).mtimeMs : null;
+  output(stalenessFrom(key === null ? mtime : (Number.isNaN(written) ? null : written), threshold), raw);
 }
 
 function cmdResilienceParseDeath(text, raw) {
@@ -969,39 +972,13 @@ function cmdResilienceParseDeath(text, raw) {
   output(result, raw);
 }
 
-// Extracts resume_from/last_step/step_status/plans_complete/plans_remaining/
-// key_context from a phase's real CHECKPOINT.json shape. Tolerates missing
-// fields (older checkpoints predate plans_complete/plans_remaining) and a
-// missing/malformed file (never throws) -- both are the "restart from
+// Extracts resume_from/last_step/step_status/plans_complete/plans_remaining/key_context from a phase checkpoint row.
+// Tolerates missing fields (older checkpoints predate plans_complete/plans_remaining); no row is the "restart from
 // scratch" signal callers must treat as such, never a silent no-op.
-function parseCheckpointForResume(checkpointPath) {
-  const notFoundShape = {
-    found: false,
-    resume_from: null,
-    last_step: null,
-    step_status: null,
-    plans_complete: null,
-    plans_remaining: null,
-    key_context: null,
-  };
-
-  if (!fs.existsSync(checkpointPath)) {
-    return { ...notFoundShape };
+function parseCheckpointForResume(data) {
+  if (data === null || typeof data !== 'object') {
+    return { found: false, resume_from: null, last_step: null, step_status: null, plans_complete: null, plans_remaining: null, key_context: null };
   }
-
-  let rawContent;
-  try {
-    rawContent = fs.readFileSync(checkpointPath, 'utf-8');
-  } catch (e) {
-    return { ...notFoundShape, error: e.message };
-  }
-
-  const parseResult = safeJsonParse(rawContent, checkpointPath);
-  if (!parseResult.ok) {
-    return { ...notFoundShape, error: parseResult.error.message };
-  }
-
-  const data = parseResult.value;
   return {
     found: true,
     resume_from: data.resume_from ?? null,
@@ -1086,8 +1063,7 @@ function cmdResilienceResumeBrief(cwd, phase, raw) {
     output({ error: 'phase not found', phase }, raw);
     return;
   }
-  const checkpointPath = path.join(cwd, phaseInfo.directory, 'CHECKPOINT.json');
-  const checkpointData = parseCheckpointForResume(checkpointPath);
+  const checkpointData = parseCheckpointForResume(storedRow(cwd, phaseCheckpointKey(phaseInfo.phase_number)));
   const invariantsText = getPhaseInvariantsText(cwd, phaseInfo.phase_number);
   const brief = buildResumeBrief(checkpointData, phaseInfo, invariantsText);
   output(brief, raw);
@@ -1754,14 +1730,152 @@ function cmdPhaseNextDecimal(cwd, basePhase, raw) {
   }
 }
 
+// ─── State commands on the store (Phase 63-02): main's CLI and JSON, STATE.md re-rendered inside each write ───
+
+const STATE_NOT_MIGRATED = { out: { error: 'store has no project state', hint: 'run gsd-tools state migrate' }, exitCode: 1 };
+const PHASE_COMPLETE = 'Phase complete — ready for verification';
+const refusal = (message) => ({ out: { error: message }, exitCode: 1 });
+
+// Runs fn(db, store) on an open store and answers { out, rawValue, exitCode } as a value; a store that cannot open or fails is exit 1.
+function runStore(cwd, fn) {
+  const failed = (e) => ({ out: { error: `${e.code || 'STORE_ERROR'}: ${e.message}` }, exitCode: 1 });
+  let db;
+  let store;
+  try {
+    store = require('./state-store.js');
+    db = store.openStore(cwd);
+  } catch (e) {
+    return failed(e);
+  }
+  try {
+    return fn(db, store);
+  } catch (e) {
+    return failed(e);
+  } finally {
+    db.close();
+  }
+}
+
+function withStore(cwd, raw, fn) {
+  const answer = runStore(cwd, fn);
+  if (answer.errorText) return error(answer.errorText);
+  return output(answer.out, raw, answer.rawValue, answer.exitCode ?? 0);
+}
+
+// One write: fn(db) and the re-render of the listed views share a transaction. A refusal, or a call that changed no row, renders nothing.
+function withStateWrite(cwd, raw, command, fn, views = ['STATE.md']) {
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    if (views.every((v) => viewTemplate(db, v) === null)) return STATE_NOT_MIGRATED;
+    const before = totalChanges(db);
+    const answer = fn(db);
+    const changed = totalChanges(db) !== before;
+    if (answer.event) insertEvent(db, answer.event);
+    if (changed) {
+      insertEvent(db, { type: 'state_write', command });
+      renderViews(db, cwd, views);
+    }
+    return answer;
+  }));
+}
+
+const totalChanges = (db) => db.prepare('SELECT total_changes() AS n').get().n;
+const viewTemplate = (db, name) => db.prepare(`SELECT value FROM kv WHERE key = ?`).get(`view:${name}`)?.value ?? null;
+const stateTemplate = (db) => viewTemplate(db, 'STATE.md');
+const roadmapTemplate = (db) => viewTemplate(db, 'ROADMAP.md');
+const setRoadmapTemplate = (db, text) => db.prepare(`UPDATE kv SET value = ? WHERE key = 'view:ROADMAP.md'`).run(text);
+const hasPlaceholder = (db, list) => (stateTemplate(db) ?? '').includes(`{{list:${list}}}`);
+
+// The STATE.md file text the store renders now (marker first), or null when the project is not migrated.
+function stateFileText(db) {
+  const template = stateTemplate(db);
+  if (template === null) return null;
+  const fields = db.prepare(`SELECT key, value FROM kv WHERE key LIKE 'field:%'`).all()
+    .map((r) => ({ name: r.key.slice('field:'.length), value: r.value }));
+  const items = db.prepare(`SELECT list, text FROM state_items ORDER BY id`).all();
+  return `${VIEW_MARKER}\n${renderStateText(template, fields, items)}`;
+}
+
+// Fields match case-insensitively, as main's STATE.md lookups did.
+const fieldRow = (db, name) => db.prepare(`SELECT key, value FROM kv WHERE lower(key) = ?`).get(`field:${name.toLowerCase()}`);
+const fieldRead = (db, name) => fieldRow(db, name)?.value ?? null;
+
+// Writes a field the template holds; false when it does not.
+function fieldWrite(db, name, value) {
+  const row = fieldRow(db, name);
+  if (row === undefined) return false;
+  db.prepare(`UPDATE kv SET value = ? WHERE key = ?`).run(value, row.key);
+  return true;
+}
+
+// A phase the project knows: a phase directory on disk or a phases row.
+function knownPhase(cwd, db, phase) {
+  return findPhaseInternal(cwd, phase) !== null
+    || db.prepare(`SELECT 1 FROM phases WHERE id = ?`).get(normalizePhaseName(phase)) !== undefined;
+}
+
+// A plan the project knows: a PLAN.md in the phase directory or a plans row.
+function knownPlan(cwd, db, phase, plan) {
+  const info = findPhaseInternal(cwd, phase);
+  const planNo = Number(plan);
+  const onDisk = info !== null && info.plans.some((f) => {
+    const num = planOverlap.planNumOf(f);
+    return num !== null && Number(num) === planNo;
+  });
+  const row = db.prepare(`SELECT 1 FROM plans WHERE id = ?`).get(`${normalizePhaseName(phase)}-${String(plan).padStart(2, '0')}`);
+  return onDisk || row !== undefined;
+}
+
+// Phase number of the project's position: --phase, else the leading number of the Current Phase or Phase field.
+function positionPhase(db, phaseOverride) {
+  if (phaseOverride) return phaseOverride;
+  const value = fieldRead(db, 'Current Phase') ?? fieldRead(db, 'Phase') ?? '';
+  return value.match(/^(\d+[a-z]?(?:\.\d+)?)/)?.[1] ?? null;
+}
+
+// Plan and summary files of a phase directory, or null when the phase has no plans on disk.
+function diskPlanCounts(cwd, phase) {
+  const info = phase ? findPhaseInternal(cwd, phase) : null;
+  return info === null || info.plans.length === 0 ? null : { plans: info.plans.length, summaries: info.summaries.length };
+}
+
+// `--name VALUE`, or `--name-file PATH` (the file's text, one trailing newline removed). An unreadable file exits 1.
+function stateArgText(args, name) {
+  const at = args.indexOf(`--${name}`);
+  if (at !== -1) return args[at + 1];
+  const fileAt = args.indexOf(`--${name}-file`);
+  if (fileAt === -1) return null;
+  try {
+    return fs.readFileSync(args[fileAt + 1], 'utf-8').replace(/\n$/, '');
+  } catch {
+    return output({ error: `cannot read --${name}-file` }, false, undefined, 1);
+  }
+}
+
+// The STATE.md text the store renders; null when the project is not migrated or the directory is not a git repo (then the file answers).
+function storedStateText(cwd, raw) {
+  let db;
+  try {
+    db = require('./state-store.js').openStore(cwd);
+  } catch (e) {
+    if (e.code === 'NOT_A_GIT_REPO') return null;
+    return output({ error: `${e.code || 'STORE_ERROR'}: ${e.message}` }, raw, undefined, 1);
+  }
+  try {
+    return stateFileText(db);
+  } finally {
+    db.close();
+  }
+}
+
 function cmdStateLoad(cwd, raw) {
   const config = loadConfig(cwd);
   const planningDir = path.join(cwd, '.planning');
 
-  let stateRaw = '';
+  let fileRaw = '';
   try {
-    stateRaw = fs.readFileSync(path.join(planningDir, 'STATE.md'), 'utf-8');
+    fileRaw = fs.readFileSync(path.join(planningDir, 'STATE.md'), 'utf-8');
   } catch {}
+  const stateRaw = storedStateText(cwd, raw) ?? fileRaw;
 
   const configExists = fs.existsSync(path.join(planningDir, 'config.json'));
   const roadmapExists = fs.existsSync(path.join(planningDir, 'ROADMAP.md'));
@@ -1799,319 +1913,140 @@ function cmdStateLoad(cwd, raw) {
 }
 
 function cmdStateGet(cwd, section, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  try {
-    const content = fs.readFileSync(statePath, 'utf-8');
-    
-    if (!section) {
-      output({ content }, raw, content);
-      return;
-    }
-
-    // Try to find markdown section or field
-    const fieldEscaped = section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    
-    // Check for **field:** value
-    const fieldPattern = new RegExp(`\\*\\*${fieldEscaped}:\\*\\*\\s*(.*)`, 'i');
-    const fieldMatch = content.match(fieldPattern);
-    if (fieldMatch) {
-      output({ [section]: fieldMatch[1].trim() }, raw, fieldMatch[1].trim());
-      return;
-    }
-
-    // Check for ## Section
-    const sectionPattern = new RegExp(`##\\s*${fieldEscaped}\\s*\n([\\s\\S]*?)(?=\\n##|$)`, 'i');
-    const sectionMatch = content.match(sectionPattern);
-    if (sectionMatch) {
-      output({ [section]: sectionMatch[1].trim() }, raw, sectionMatch[1].trim());
-      return;
-    }
-
-    output({ error: `Section or field "${section}" not found` }, raw, '');
-  } catch {
-    error('STATE.md not found');
-  }
+  return withStore(cwd, raw, (db) => {
+    const text = stateFileText(db);
+    if (text === null) return STATE_NOT_MIGRATED;
+    if (!section) return { out: { content: text }, rawValue: text };
+    const field = fieldRead(db, section);
+    if (field !== null) return { out: { [section]: field.trim() }, rawValue: field.trim() };
+    const escaped = section.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = text.match(new RegExp(`##\\s*${escaped}\\s*\\n([\\s\\S]*?)(?=\\n##|$)`, 'i'));
+    if (match) return { out: { [section]: match[1].trim() }, rawValue: match[1].trim() };
+    return { out: { error: `Section or field "${section}" not found` }, rawValue: '' };
+  });
 }
 
 function cmdStatePatch(cwd, patches, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  try {
-    let content = fs.readFileSync(statePath, 'utf-8');
+  return withStateWrite(cwd, raw, 'patch', (db) => {
     const results = { updated: [], failed: [] };
-
-    for (const [field, value] of Object.entries(patches)) {
-      const next = stateSetField(content, field, value);
-      if (next !== null) {
-        content = next;
-        results.updated.push(field);
-      } else {
-        results.failed.push(field);
-      }
-    }
-
-    if (results.updated.length > 0) {
-      atomicWriteFileSync(statePath, content);
-    }
-
-    output(results, raw, results.updated.length > 0 ? 'true' : 'false');
-  } catch {
-    error('STATE.md not found');
-  }
+    Object.entries(patches).forEach(([field, value]) => {
+      results[fieldWrite(db, field, value) ? 'updated' : 'failed'].push(field);
+    });
+    return { out: results, rawValue: results.updated.length > 0 ? 'true' : 'false' };
+  });
 }
 
 function cmdStateUpdate(cwd, field, value) {
   if (!field || value === undefined) {
     error('field and value required for state update');
   }
+  return withStateWrite(cwd, false, 'update', (db) => (fieldWrite(db, field, value)
+    ? { out: { updated: true } }
+    : { out: { updated: false, reason: `Field "${field}" not found in STATE.md` } }));
+}
 
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  try {
-    const next = stateSetField(fs.readFileSync(statePath, 'utf-8'), field, value);
-    if (next !== null) {
-      atomicWriteFileSync(statePath, next);
-      output({ updated: true });
-    } else {
-      output({ updated: false, reason: `Field "${field}" not found in STATE.md` });
-    }
-  } catch {
-    output({ updated: false, reason: 'STATE.md not found' });
+// Plan counter (Current Plan / Total Plans in Phase fields): the phase closes only when its directory holds a SUMMARY per plan.
+function advanceCounter(db, { cur, tot, disk, today }) {
+  if (disk === null && cur >= tot) return unverifiedLast(cur, tot);
+  if (disk !== null && disk.summaries >= disk.plans) {
+    setStatusAndDate(db, PHASE_COMPLETE, today);
+    return { out: { advanced: false, reason: 'last_plan', current_plan: cur, total_plans: tot, status: 'ready_for_verification' }, rawValue: 'false' };
   }
+  fieldWrite(db, 'Current Plan', String(cur + 1));
+  setStatusAndDate(db, 'Ready to execute', today);
+  return { out: { advanced: true, previous_plan: cur, current_plan: cur + 1, total_plans: tot }, rawValue: 'true' };
 }
 
-// ─── State Progression Engine ────────────────────────────────────────────────
-
-function stateExtractField(content, fieldName) {
-  const pattern = new RegExp(`\\*\\*${fieldName}:\\*\\*\\s*(.+)`, 'i');
-  const match = content.match(pattern);
-  return match ? match[1].trim() : null;
+// A STATE.md with a Phase field but no Plan field gets a "Plan:" line under the Phase line, as main inserted it.
+function addPlanField(db) {
+  const lines = stateTemplate(db).split('\n');
+  const at = lines.findIndex((l) => /\{\{field:(?:Current )?Phase\}\}/i.test(l));
+  if (at < 0) return;
+  const label = lines[at].split('{{')[0].replace(/Phase/i, 'Plan');
+  db.prepare(`UPDATE kv SET value = ? WHERE key = 'view:STATE.md'`).run(lines.toSpliced(at + 1, 0, `${label}{{field:Plan}}`).join('\n'));
+  db.prepare(`INSERT INTO kv (key, value) VALUES ('field:Plan', 'Not started')`).run();
 }
 
-function stateReplaceField(content, fieldName, newValue) {
-  const escaped = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`(\\*\\*${escaped}:\\*\\*\\s*)(.*)`, 'i');
-  if (pattern.test(content)) {
-    return content.replace(pattern, `$1${newValue}`);
+// Plain "Plan: N of M suffix" field. A value that is neither that nor unstarted (with disk counts) is left unchanged.
+function advancePosition(db, { disk, today }) {
+  if (fieldRead(db, 'Plan') === null && disk) addPlanField(db);
+  const planValue = fieldRead(db, 'Plan');
+  const match = planValue === null ? null : planValue.match(/^(\d+)\s*of\s*(\d+)\s*(.*)$/i);
+  const unstarted = planValue !== null && /^(?:not started|none|-|—)?$/i.test(planValue.trim());
+  const parsed = match
+    ? { currentPlan: Number(match[1]), totalPlans: Number(match[2]), suffix: match[3].trim() }
+    : (unstarted && disk ? { currentPlan: 0, totalPlans: 0, suffix: '' } : null);
+  if (parsed === null) return unparseablePosition(planValue);
+  // The phase directory is the truth: the disk beats a stale Plan field.
+  const { currentPlan, totalPlans, suffix } = disk
+    ? { ...parsed, currentPlan: disk.summaries, totalPlans: disk.plans }
+    : parsed;
+  const allExecuted = disk !== null && disk.summaries >= disk.plans;
+  if (disk === null && currentPlan >= totalPlans) return unverifiedLast(currentPlan, totalPlans);
+  if (allExecuted) {
+    fieldWrite(db, 'Plan', `${totalPlans} of ${totalPlans} in current phase complete`);
+    setStatusAndDate(db, PHASE_COMPLETE, today);
+    return { out: { advanced: false, reason: 'last_plan', current_plan: totalPlans, total_plans: totalPlans, status: 'ready_for_verification' }, rawValue: 'false' };
   }
-  return null;
+  const newPlan = currentPlan + 1;
+  // The old suffix narrates the plan just finished; with disk counts available restate it from them.
+  const freshSuffix = disk ? `(${disk.summaries} of ${disk.plans} plans executed)` : suffix;
+  fieldWrite(db, 'Plan', `${newPlan} of ${totalPlans}${freshSuffix ? ` ${freshSuffix}` : ''}`);
+  setStatusAndDate(db, 'Ready to execute', today);
+  return { out: { advanced: true, previous_plan: currentPlan, current_plan: newPlan, total_plans: totalPlans }, rawValue: 'true' };
 }
 
-// Tolerant field replacer: tries the bold pattern first (unchanged behavior for
-// bold-field STATE.md), falls back to a plain multiline `Field: value` line
-// replacement. Returns null if neither pattern matched (matching stateReplaceField's
-// existing null-on-no-match contract).
-function stateReplaceFieldTolerant(content, fieldName, newValue) {
-  const bold = stateReplaceField(content, fieldName, newValue);
-  if (bold !== null) return bold;
-  const escaped = fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`(^\\s*${escaped}:\\s*).*$`, 'im');
-  if (pattern.test(content)) {
-    return content.replace(pattern, `$1${newValue}`);
-  }
-  return null;
-}
+const setStatusAndDate = (db, status, today) => {
+  fieldWrite(db, 'Status', status);
+  fieldWrite(db, 'Last Activity', today);
+};
 
-// Composite parser for the real STATE.md "Plan: {N} of {M}{suffix}" line, which
-// encodes both the current plan number and the total in a single plain-prose
-// line (there is no separate bold "Total Plans in Phase" field in the real file).
-function parsePlanProgressLine(content) {
-  const pattern = /^[ \t]*Plan:[ \t]*(\d+)[ \t]*of[ \t]*(\d+)[ \t]*(.*)$/im;
-  const match = content.match(pattern);
-  if (!match) return null;
-  return {
-    currentPlan: parseInt(match[1], 10),
-    totalPlans: parseInt(match[2], 10),
-    suffix: match[3].trim(),
-    lineText: match[0],
-  };
-}
-
-// Reconstructs and replaces the "Plan: {N} of {M}{suffix}" line, preserving the
-// suffix prose verbatim (only the current-plan number is this command's job --
-// the suffix's narrative text is not this command's responsibility to rewrite).
-function replacePlanProgressLine(content, newCurrentPlan, totalPlans, suffix) {
-  const pattern = /^[ \t]*Plan:[ \t]*(\d+)[ \t]*of[ \t]*(\d+)[ \t]*(.*)$/im;
-  if (!pattern.test(content)) return null;
-  const newLine = `Plan: ${newCurrentPlan} of ${totalPlans}${suffix ? ' ' + suffix : ''}`;
-  return content.replace(pattern, newLine);
-}
-
-// Plan counts of the phase STATE.md names ("Phase: 2 of 4 ..." / "**Current Phase:** 2"), from disk.
-function stateDiskPlanCounts(cwd, content, phaseOverride) {
-  const m = phaseOverride ? [null, String(phaseOverride)] : content.match(/^\s*(?:\*\*)?(?:Current )?Phase:(?:\*\*)?\s*(\d+[a-z]?(?:\.\d+)?)/im);
-  if (!m) return null;
-  const info = findPhaseInternal(cwd, m[1]);
-  if (!info || !info.plans || info.plans.length === 0) return null;
-  return { plans: info.plans.length, summaries: info.summaries.length };
-}
-
-// STATE.md accumulates history ("Plan: 400-52 complete ...", "Status: ..." of earlier phases), so a first-match field regex edits the wrong
-// phase. The current position is the block that starts at the Phase line under "## Current Position" (else the file's first Phase line)
-// and runs to the next heading, at most 12 lines. No Phase line: the whole file is the window (older shapes).
-function stateWindow(content) {
-  const lines = content.split('\n');
-  const isPhase = (l) => /^\s*(?:\*\*)?(?:Current )?Phase:(?:\*\*)?\s*\d/i.test(l);
-  const head = lines.findIndex((l) => /^#{1,6}\s*Current Position\b/i.test(l));
-  let start = -1;
-  for (let i = head === -1 ? 0 : head + 1; i < lines.length; i++) {
-    if (head !== -1 && /^#{1,6}\s/.test(lines[i])) break;
-    if (isPhase(lines[i])) { start = i; break; }
-  }
-  if (start === -1 && head !== -1) start = lines.findIndex(isPhase);
-  if (start === -1) return { pre: '', win: content, post: '' };
-  let end = start + 1;
-  while (end < lines.length && end < start + 12 && !/^#{1,6}\s/.test(lines[end])) end++;
-  return { pre: lines.slice(0, start).map((l) => l + '\n').join(''), win: lines.slice(start, end).join('\n'), post: end < lines.length ? '\n' + lines.slice(end).join('\n') : '' };
-}
-
-// `state patch` / `state update`: a bold `**Field:**` anywhere, else a plain `Field:` line of the current-position window.
-function stateSetField(content, field, value) {
-  const bold = stateReplaceField(content, field, value);
-  if (bold !== null) return bold;
-  const { pre, win, post } = stateWindow(content);
-  const pattern = new RegExp(`^([ \\t]*${field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:[ \\t]*).*$`, 'im');
-  return pattern.test(win) ? pre + win.replace(pattern, (_, lead) => lead + value) + post : null;
-}
-
-// The counter says last plan but no phase directory confirms it: Status stays as it is.
-function unverifiedLast(cwd, raw, currentPlan, totalPlans) {
+function unverifiedLast(currentPlan, totalPlans) {
   const warning = 'state advance-plan: the Plan counter reads last plan but no phase directory confirms it (pass --phase); STATE.md left unchanged';
   process.stderr.write(warning + '\n');
-  output({ advanced: false, reason: 'unverified_last_plan', current_plan: currentPlan, total_plans: totalPlans, warning }, raw, 'false');
+  return { out: { advanced: false, reason: 'unverified_last_plan', current_plan: currentPlan, total_plans: totalPlans, warning }, rawValue: 'false' };
+}
+
+// A position line this command cannot read is never rewritten and never an error: a running executor closes its plan either way.
+function unparseablePosition(planValue) {
+  const line = planValue === null ? 'no "Plan:" line found' : `line "Plan: ${planValue}"`;
+  const warning = `state advance-plan: cannot parse STATE.md ${line} (expected "Plan: N of M ..."); STATE.md left unchanged`;
+  process.stderr.write(warning + '\n');
+  const event = { type: 'state_advance_unparseable', line: planValue === null ? null : `Plan: ${planValue}`.slice(0, 200) };
+  return { out: { advanced: false, reason: 'unparseable_position', warning }, rawValue: 'false', event };
 }
 
 function cmdStateAdvancePlan(cwd, raw, opts = {}) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw, undefined, 1); return; }
-
-  const split = stateWindow(fs.readFileSync(statePath, 'utf-8'));
-  let content = split.win;
-  const save = () => atomicWriteFileSync(statePath, split.pre + content + split.post);
-  const today = new Date().toISOString().split('T')[0];
-
-  // Try the existing bold-field path FIRST -- if both bold fields parse to
-  // valid numbers, keep the exact existing behavior unchanged (back-compat
-  // with any STATE.md already using bold fields, and with existing tests).
-  const boldCurrentPlan = parseInt(stateExtractField(content, 'Current Plan'), 10);
-  const boldTotalPlans = parseInt(stateExtractField(content, 'Total Plans in Phase'), 10);
-
-  if (!isNaN(boldCurrentPlan) && !isNaN(boldTotalPlans)) {
-    const currentPlan = boldCurrentPlan;
-    const totalPlans = boldTotalPlans;
-    const boldDisk = stateDiskPlanCounts(cwd, content, opts.phase);
-
-    if (boldDisk === null && currentPlan >= totalPlans) { unverifiedLast(cwd, raw, currentPlan, totalPlans); return; }
-    if (boldDisk !== null && boldDisk.summaries >= boldDisk.plans) {
-      content = stateReplaceField(content, 'Status', 'Phase complete — ready for verification') || content;
-      content = stateReplaceField(content, 'Last Activity', today) || content;
-      save();
-      output({ advanced: false, reason: 'last_plan', current_plan: currentPlan, total_plans: totalPlans, status: 'ready_for_verification' }, raw, 'false');
-    } else {
-      const newPlan = currentPlan + 1;
-      content = stateReplaceField(content, 'Current Plan', String(newPlan)) || content;
-      content = stateReplaceField(content, 'Status', 'Ready to execute') || content;
-      content = stateReplaceField(content, 'Last Activity', today) || content;
-      save();
-      output({ advanced: true, previous_plan: currentPlan, current_plan: newPlan, total_plans: totalPlans }, raw, 'true');
-    }
-    return;
-  }
-
-  // Fall back to the real plain-prose "Plan: {N} of {M}{suffix}" line shape.
-  // `phase complete` writes "Plan: Not started" and a plan-phase may leave no Plan line: the disk counts of the
-  // named phase (--phase, else the Phase line) stand in. A line that is neither shape warns on stderr, changes nothing and exits 0.
-  const disk = stateDiskPlanCounts(cwd, content, opts.phase);
-  let parsed = parsePlanProgressLine(content);
-  if (!parsed) {
-    const planLine = (content.match(/^\s*Plan:.*$/im) || [null])[0];
-    const unstarted = planLine === null || /^\s*Plan:\s*(?:not started|none|-|—)?\s*$/i.test(planLine);
-    if (!disk || !unstarted) {
-      // A position line this command cannot read is never rewritten and never an error: a running executor closes its plan either way.
-      const warning = `state advance-plan: cannot parse STATE.md ${planLine === null ? 'no "Plan:" line found' : `line "${planLine.trim()}"`} (expected "Plan: N of M ..."); STATE.md left unchanged`;
-      process.stderr.write(warning + '\n');
-      try { appendEvent(cwd, { type: 'state_advance_unparseable', line: planLine === null ? null : planLine.trim().slice(0, 200) }); } catch { /* the warning already stands */ }
-      output({ advanced: false, reason: 'unparseable_position', warning }, raw, 'false');
-      return;
-    }
-    const done = disk.summaries;
-    const stub = `Plan: ${done} of ${disk.plans}`;
-    content = planLine === null ? content.replace(/^(\s*Phase:.*)$/im, `$1\n${stub}`) : content.replace(/^\s*Plan:.*$/im, stub);
-    parsed = { currentPlan: done, totalPlans: disk.plans, suffix: '' };
-  } else if (disk) {
-    // The phase directory is the truth: the disk beats a stale Plan line.
-    parsed = { currentPlan: disk.summaries, totalPlans: disk.plans, suffix: parsed.suffix };
-  }
-
-  const { currentPlan, totalPlans, suffix } = parsed;
-  // Only the phase directory closes a phase: every plan there has a SUMMARY. A counter alone never does.
-  const allExecuted = disk !== null && disk.summaries >= disk.plans;
-  if (disk === null && currentPlan >= totalPlans) { unverifiedLast(cwd, raw, currentPlan, totalPlans); return; }
-
-  if (allExecuted) {
-    content = replacePlanProgressLine(content, totalPlans, totalPlans, 'in current phase complete') || content;
-    content = stateReplaceFieldTolerant(content, 'Status', 'Phase complete — ready for verification') || content;
-    content = stateReplaceFieldTolerant(content, 'Last activity', today) || content;
-    save();
-    output({ advanced: false, reason: 'last_plan', current_plan: totalPlans, total_plans: totalPlans, status: 'ready_for_verification' }, raw, 'false');
-  } else {
-    const newPlan = currentPlan + 1;
-    // The old suffix narrates the plan just finished; with disk counts available restate it from them.
-    const freshSuffix = disk ? `(${disk.summaries} of ${disk.plans} plans executed)` : suffix;
-    content = replacePlanProgressLine(content, newPlan, totalPlans, freshSuffix) || content;
-    content = stateReplaceFieldTolerant(content, 'Status', 'Ready to execute') || content;
-    content = stateReplaceFieldTolerant(content, 'Last activity', today) || content;
-    save();
-    output({ advanced: true, previous_plan: currentPlan, current_plan: newPlan, total_plans: totalPlans }, raw, 'true');
-  }
+  return withStateWrite(cwd, raw, 'advance-plan', (db) => {
+    if (opts.phase && !knownPhase(cwd, db, opts.phase)) return refusal(`Phase not found: ${opts.phase}`);
+    const today = new Date().toISOString().split('T')[0];
+    const disk = diskPlanCounts(cwd, positionPhase(db, opts.phase));
+    const cur = parseInt(fieldRead(db, 'Current Plan'), 10);
+    const tot = parseInt(fieldRead(db, 'Total Plans in Phase'), 10);
+    if (!Number.isNaN(cur) && !Number.isNaN(tot)) return advanceCounter(db, { cur, tot, disk, today });
+    return advancePosition(db, { disk, today });
+  });
 }
 
 function cmdStateRecordMetric(cwd, options, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw); return; }
-
-  let content = fs.readFileSync(statePath, 'utf-8');
   const { phase, plan, duration, tasks, files } = options;
-
   if (!phase || !plan || !duration) {
-    output({ error: 'phase, plan, and duration required' }, raw);
-    return;
+    return output({ error: 'phase, plan, and duration required' }, raw);
   }
   if (/^\s*0+(?:\.0+)?\s*(?:m|min|mins|minutes?|s|sec|secs|seconds?|h|hours?)?\s*$/i.test(String(duration))) {
-    output({ error: `duration "${duration}" is a placeholder zero: pass the plan's measured wall time (first dispatch begin to last dispatch end of the plan in EXECUTION_LOG.md)` }, raw, undefined, 1);
-    return;
+    return output({ error: `duration "${duration}" is a placeholder zero: pass the plan's measured wall time (first dispatch begin to last dispatch end of the plan in the execution events)` }, raw, undefined, 1);
   }
-
-  const newRow = `| Phase ${phase} P${plan} | ${duration} | ${tasks || '-'} tasks | ${files || '-'} files |`;
-  const bump = (text) => text.replace(/(Total plans completed:\s*)(\d+)/i, (_m, h, n) => `${h}${Number(n) + 1}`);
-  const TABLE_HEAD = '| Plan | Duration | Tasks | Files |\n|------|----------|-------|-------|';
-
-  // Find Performance Metrics section and its table
-  const metricsPattern = /(##\s*Performance Metrics[\s\S]*?\n\|[^\n]+\n\|[-|\s]+\n)([\s\S]*?)(?=\n##|\n$|$)/i;
-  const metricsMatch = content.match(metricsPattern);
-
-  if (metricsMatch) {
-    const tableHeader = metricsMatch[1];
-    let tableBody = metricsMatch[2].trimEnd();
-    if (tableBody.trim() === '' || tableBody.includes('None yet')) {
-      tableBody = newRow;
-    } else {
-      tableBody = tableBody + '\n' + newRow;
-    }
-    content = content.replace(metricsPattern, () => `${bump(tableHeader)}${tableBody}\n`);
-    atomicWriteFileSync(statePath, content);
-    output({ recorded: true, phase, plan, duration }, raw, 'true');
-    return;
-  }
-
-  // The roadmapper writes a Velocity-only section (no table), and a hand-trimmed STATE.md may have none: create what is missing.
-  const section = content.match(/^##\s*Performance Metrics[^\n]*\n[\s\S]*?(?=\n##\s|(?![\s\S]))/im);
-  if (section) {
-    const body = section[0].replace(/\n+$/, '');
-    content = content.replace(section[0], () => `${bump(body)}\n\n${TABLE_HEAD}\n${newRow}\n`);
-  } else {
-    content = `${content.replace(/\n*$/, '\n')}\n## Performance Metrics\n\n**Velocity:**\n- Total plans completed: 1\n\n${TABLE_HEAD}\n${newRow}\n`;
-  }
-  atomicWriteFileSync(statePath, content);
-  output({ recorded: true, phase, plan, duration, created_table: true }, raw, 'true');
+  const row = `| Phase ${phase} P${plan} | ${duration} | ${tasks || '-'} tasks | ${files || '-'} files |`;
+  return withStateWrite(cwd, raw, 'record-metric', (db) => {
+    if (!knownPhase(cwd, db, phase)) return refusal(`Phase not found: ${phase}`);
+    if (!knownPlan(cwd, db, phase, plan)) return refusal(`Plan not found: ${phase}-${plan}`);
+    db.prepare(`INSERT INTO state_items (list, text) VALUES ('metrics', ?)`).run(row);
+    const total = fieldRead(db, 'Total plans completed');
+    if (total !== null) fieldWrite(db, 'Total plans completed', total.replace(/^(\s*)(\d+)/, (_m, lead, n) => `${lead}${Number(n) + 1}`));
+    const createdTable = !hasPlaceholder(db, 'metrics');
+    const out = { recorded: true, phase, plan, duration, ...(createdTable ? { created_table: true } : {}) };
+    return { out, rawValue: 'true' };
+  });
 }
 
 // Roadmap phases (unchecked) that have no PLAN.md in any phase directory.
@@ -2119,7 +2054,7 @@ function countUnplannedRoadmapPhases(cwd) {
   let roadmap;
   try { roadmap = fs.readFileSync(path.join(cwd, '.planning', 'ROADMAP.md'), 'utf-8'); } catch { return 0; }
   const nums = new Set();
-  for (const m of roadmap.matchAll(/^#{2,4}\s*Phase\s+(\d+[a-z]?(?:\.\d+)?)\s*[:\u2014-]/gim)) nums.add(m[1]);
+  for (const m of roadmap.matchAll(/^#{2,4}\s*Phase\s+(\d+[a-z]?(?:\.\d+)?)\s*[:—-]/gim)) nums.add(m[1]);
   let unplanned = 0;
   for (const n of nums) {
     const done = new RegExp(`^\\s*-\\s*\\[x\\].*Phase\\s+${n.replace('.', '\\.')}[:\\s]`, 'im').test(roadmap);
@@ -2131,12 +2066,6 @@ function countUnplannedRoadmapPhases(cwd) {
 }
 
 function cmdStateUpdateProgress(cwd, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw); return; }
-
-  let content = fs.readFileSync(statePath, 'utf-8');
-
-  // Count summaries across all phases
   const phasesDir = path.join(cwd, '.planning', 'phases');
   let totalPlans = 0;
   let totalSummaries = 0;
@@ -2158,172 +2087,77 @@ function cmdStateUpdateProgress(cwd, raw) {
   const percent = totalPlans > 0 ? Math.round(totalSummaries / totalPlans * 100) : 0;
   const barWidth = 10;
   const filled = Math.round(percent / 100 * barWidth);
-  const bar = '\u2588'.repeat(filled) + '\u2591'.repeat(barWidth - filled);
+  const bar = '█'.repeat(filled) + '░'.repeat(barWidth - filled);
   const progressStr = `[${bar}] ${percent}%`;
+  const counts = { updated: true, percent, completed: totalSummaries, total: totalPlans, unplanned_phases: unplannedPhases, bar: progressStr };
 
-  // Try the existing bold `**Progress:**` pattern first (unchanged behavior),
-  // fall back to the real plain (non-bold) `Progress:` line.
-  const boldProgressPattern = /(\*\*Progress:\*\*\s*).*/i;
-  const plainProgressPattern = /^(\s*Progress:\s*).*/im;
-
-  // Some projects track progress in a non-percentage convention (e.g.
-  // "N/M phases \u00b7 N/M requirements (notes...)") instead of a "[bar] N%"
-  // string. totalPlans/totalSummaries here counts PLAN.md/SUMMARY.md files
-  // across every phase directory on disk -- an entirely different metric
-  // from that convention. Blindly overwriting a non-percentage line with a
-  // computed percentage silently destroys real content (observed: a
-  // hand-maintained "1/22 phases * 1/32 requirements (...)" note replaced
-  // with a bogus "103%"/"104%" on repeated calls). Detect this up front and
-  // skip rather than guess -- callers that want the percent format can still
-  // get it by writing an initial "[bar] N%"-shaped line themselves.
-  const existingBoldMatch = content.match(/\*\*Progress:\*\*\s*(.*)/i);
-  const existingPlainMatch = content.match(/^\s*Progress:\s*(.*)$/im);
-  const existingValue = existingBoldMatch ? existingBoldMatch[1] : (existingPlainMatch ? existingPlainMatch[1] : null);
-  const looksLikePercentFormat = existingValue === null
-    || /^\s*$/.test(existingValue)
-    || /\d+%/.test(existingValue);
-
-  if (existingValue !== null && !looksLikePercentFormat) {
-    output({
-      updated: false,
-      reason: 'Progress line uses a non-percentage format -- skipped to avoid overwriting it with a computed percentage. Update it manually or with a project-specific mutator.',
-      existing: existingValue,
-    }, raw, 'false');
-    return;
-  }
-
-  if (boldProgressPattern.test(content)) {
-    content = content.replace(boldProgressPattern, `$1${progressStr}`);
-    atomicWriteFileSync(statePath, content);
-    output({ updated: true, percent, completed: totalSummaries, total: totalPlans, unplanned_phases: unplannedPhases, bar: progressStr }, raw, progressStr);
-  } else if (plainProgressPattern.test(content)) {
-    content = content.replace(plainProgressPattern, `$1${progressStr}`);
-    atomicWriteFileSync(statePath, content);
-    output({ updated: true, percent, completed: totalSummaries, total: totalPlans, unplanned_phases: unplannedPhases, bar: progressStr }, raw, progressStr);
-  } else {
-    output({ updated: false, reason: 'Progress field not found in STATE.md' }, raw, 'false');
-  }
+  return withStateWrite(cwd, raw, 'update-progress', (db) => {
+    const existing = fieldRead(db, 'Progress');
+    if (existing === null) return { out: { updated: false, reason: 'Progress field not found in STATE.md' }, rawValue: 'false' };
+    // A non-percentage Progress line (e.g. "1/22 phases ...") is hand-maintained: never overwrite it with a computed percentage.
+    if (!/^\s*$/.test(existing) && !/\d+%/.test(existing)) {
+      return {
+        out: {
+          updated: false,
+          reason: 'Progress line uses a non-percentage format -- skipped to avoid overwriting it with a computed percentage. Update it manually or with a project-specific mutator.',
+          existing,
+        },
+        rawValue: 'false',
+      };
+    }
+    fieldWrite(db, 'Progress', progressStr);
+    return { out: counts, rawValue: progressStr };
+  });
 }
 
 function cmdStateAddDecision(cwd, options, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw); return; }
-
   const { phase, summary, rationale } = options;
-  if (!summary) { output({ error: 'summary required' }, raw); return; }
-
-  let content = fs.readFileSync(statePath, 'utf-8');
-  const entry = `- [Phase ${phase || '?'}]: ${summary}${rationale ? ` — ${rationale}` : ''}`;
-
-  // Find Decisions section (various heading patterns)
-  const sectionPattern = /(###?\s*(?:Decisions|Decisions Made|Accumulated.*Decisions)\s*\n)([\s\S]*?)(?=\n###?|\n##[^#]|$)/i;
-  const match = content.match(sectionPattern);
-
-  if (match) {
-    let sectionBody = match[2];
-    // Remove placeholders
-    sectionBody = sectionBody.replace(/None yet\.?\s*\n?/gi, '').replace(/No decisions yet\.?\s*\n?/gi, '');
-    sectionBody = sectionBody.trimEnd() + '\n' + entry + '\n';
-    content = content.replace(sectionPattern, `${match[1]}${sectionBody}`);
-    atomicWriteFileSync(statePath, content);
-    output({ added: true, decision: entry }, raw, 'true');
-  } else {
-    output({ added: false, reason: 'Decisions section not found in STATE.md' }, raw, 'false');
-  }
+  if (!summary) return output({ error: 'summary required' }, raw);
+  const text = `[Phase ${phase || '?'}]: ${summary}${rationale ? ` — ${rationale}` : ''}`;
+  return withStateWrite(cwd, raw, 'add-decision', (db) => {
+    if (phase && !knownPhase(cwd, db, phase)) return refusal(`Phase not found: ${phase}`);
+    if (!hasPlaceholder(db, 'decisions')) return { out: { added: false, reason: 'Decisions section not found in STATE.md' }, rawValue: 'false' };
+    db.prepare(`INSERT INTO state_items (list, text) VALUES ('decisions', ?)`).run(text);
+    return { out: { added: true, decision: `- ${text}` }, rawValue: 'true' };
+  });
 }
 
 function cmdStateAddBlocker(cwd, text, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw); return; }
-  if (!text) { output({ error: 'text required' }, raw); return; }
-
-  let content = fs.readFileSync(statePath, 'utf-8');
-  const entry = `- ${text}`;
-
-  const sectionPattern = /(###?\s*(?:Blockers|Blockers\/Concerns|Concerns)\s*\n)([\s\S]*?)(?=\n###?|\n##[^#]|$)/i;
-  const match = content.match(sectionPattern);
-
-  if (match) {
-    let sectionBody = match[2];
-    sectionBody = sectionBody.replace(/None\.?\s*\n?/gi, '').replace(/None yet\.?\s*\n?/gi, '');
-    sectionBody = sectionBody.trimEnd() + '\n' + entry + '\n';
-    content = content.replace(sectionPattern, `${match[1]}${sectionBody}`);
-    atomicWriteFileSync(statePath, content);
-    output({ added: true, blocker: text }, raw, 'true');
-  } else {
-    output({ added: false, reason: 'Blockers section not found in STATE.md' }, raw, 'false');
-  }
+  if (!text) return output({ error: 'text required' }, raw);
+  return withStateWrite(cwd, raw, 'add-blocker', (db) => {
+    if (!hasPlaceholder(db, 'blockers')) return { out: { added: false, reason: 'Blockers section not found in STATE.md' }, rawValue: 'false' };
+    db.prepare(`INSERT INTO state_items (list, text) VALUES ('blockers', ?)`).run(text);
+    return { out: { added: true, blocker: text }, rawValue: 'true' };
+  });
 }
 
 function cmdStateResolveBlocker(cwd, text, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw); return; }
-  if (!text) { output({ error: 'text required' }, raw); return; }
-
-  let content = fs.readFileSync(statePath, 'utf-8');
-
-  const sectionPattern = /(###?\s*(?:Blockers|Blockers\/Concerns|Concerns)\s*\n)([\s\S]*?)(?=\n###?|\n##[^#]|$)/i;
-  const match = content.match(sectionPattern);
-
-  if (match) {
-    const sectionBody = match[2];
-    const lines = sectionBody.split('\n');
-    const filtered = lines.filter(line => {
-      if (!line.startsWith('- ')) return true;
-      return !line.toLowerCase().includes(text.toLowerCase());
-    });
-
-    let newBody = filtered.join('\n');
-    // If section is now empty, add placeholder
-    if (!newBody.trim() || !newBody.includes('- ')) {
-      newBody = 'None\n';
-    }
-
-    content = content.replace(sectionPattern, `${match[1]}${newBody}`);
-    atomicWriteFileSync(statePath, content);
-    output({ resolved: true, blocker: text }, raw, 'true');
-  } else {
-    output({ resolved: false, reason: 'Blockers section not found in STATE.md' }, raw, 'false');
-  }
+  if (!text) return output({ error: 'text required' }, raw);
+  return withStateWrite(cwd, raw, 'resolve-blocker', (db) => {
+    if (!hasPlaceholder(db, 'blockers')) return { out: { resolved: false, reason: 'Blockers section not found in STATE.md' }, rawValue: 'false' };
+    const needle = text.toLowerCase();
+    const doomed = db.prepare(`SELECT id, text FROM state_items WHERE list = 'blockers'`).all()
+      .filter((r) => r.text.toLowerCase().includes(needle));
+    const del = db.prepare(`DELETE FROM state_items WHERE id = ?`);
+    doomed.forEach((r) => del.run(r.id));
+    return { out: { resolved: true, blocker: text }, rawValue: 'true' };
+  });
 }
 
 function cmdStateRecordSession(cwd, options, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (!fs.existsSync(statePath)) { output({ error: 'STATE.md not found' }, raw); return; }
-
-  let content = fs.readFileSync(statePath, 'utf-8');
   const now = new Date().toISOString();
-  const updated = [];
-
-  // Update Last session / Last Date -- stateReplaceFieldTolerant (bold-first,
-  // plain-prose-fallback, per the 51-01 STATE.md-tolerance convention) since
-  // the real STATE.md's "## Session Continuity" section is plain prose
-  // ("Last session: ..."), not bold ("**Last session:**"). The bold-only
-  // stateReplaceField silently no-ops against the real file's shape.
-  let result = stateReplaceFieldTolerant(content, 'Last session', now);
-  if (result) { content = result; updated.push('Last session'); }
-  result = stateReplaceFieldTolerant(content, 'Last Date', now);
-  if (result) { content = result; updated.push('Last Date'); }
-
-  // Update Stopped at
-  if (options.stopped_at) {
-    result = stateReplaceFieldTolerant(content, 'Stopped At', options.stopped_at);
-    if (!result) result = stateReplaceFieldTolerant(content, 'Stopped at', options.stopped_at);
-    if (result) { content = result; updated.push('Stopped At'); }
-  }
-
-  // Update Resume file
-  const resumeFile = options.resume_file || 'None';
-  result = stateReplaceFieldTolerant(content, 'Resume File', resumeFile);
-  if (!result) result = stateReplaceFieldTolerant(content, 'Resume file', resumeFile);
-  if (result) { content = result; updated.push('Resume File'); }
-
-  if (updated.length > 0) {
-    atomicWriteFileSync(statePath, content);
-    output({ recorded: true, updated }, raw, 'true');
-  } else {
-    output({ recorded: false, reason: 'No session fields found in STATE.md' }, raw, 'false');
-  }
+  const writes = [
+    ['Last session', now],
+    ['Last Date', now],
+    ...(options.stopped_at ? [['Stopped At', options.stopped_at]] : []),
+    ['Resume File', options.resume_file || 'None'],
+  ];
+  return withStateWrite(cwd, raw, 'record-session', (db) => {
+    const updated = writes.filter(([name, value]) => fieldWrite(db, name, value)).map(([name]) => name);
+    return updated.length > 0
+      ? { out: { recorded: true, updated }, rawValue: 'true' }
+      : { out: { recorded: false, reason: 'No session fields found in STATE.md' }, rawValue: 'false' };
+  });
 }
 
 function cmdResolveModel(cwd, agentType, raw) {
@@ -2418,20 +2252,23 @@ function cmdCommit(cwd, message, files, raw, amend, trailers = []) {
 
   // Check commit_docs config
   if (!config.commit_docs) {
-    const result = { committed: false, hash: null, reason: 'skipped_commit_docs_false', ...resolved };
+    const result = { committed: false, hash: null, reason: 'skipped_commit_docs_false', ...resolved, ...backupGap(cwd, false) };
     output(result, raw, 'skipped');
     return;
   }
 
   // Check if .planning is gitignored
   if (isGitIgnored(cwd, '.planning')) {
-    const result = { committed: false, hash: null, reason: 'skipped_gitignored', ...resolved };
+    const result = { committed: false, hash: null, reason: 'skipped_gitignored', ...resolved, ...backupGap(cwd, true) };
     output(result, raw, 'skipped');
     return;
   }
 
   // Stage files
-  const filesToStage = files && files.length > 0 ? files : ['.planning/'];
+  const named = files && files.length > 0 ? files : ['.planning/'];
+  const withViews = named.some((f) => ['.planning/STATE.md', '.planning/ROADMAP.md', '.planning/DECISIONS.md'].includes(f));
+  const backup = withViews ? require('./state-store.js').STATE_BACKUP_PATHS.filter((p) => fs.existsSync(path.join(cwd, p)) && !named.includes(p)) : [];
+  const filesToStage = [...named, ...backup];
   for (const file of filesToStage) {
     execGit(cwd, ['add', file]);
   }
@@ -2556,8 +2393,8 @@ function cmdVerifySummary(cwd, summaryPath, checkFileCount, raw) {
     }
   }
 
-  // Check 4: Self-check section
-  const selfCheck = evaluateSummarySelfCheck(content).status;
+  // Check 4: the recorded plan outcome (gsd-tools plan complete)
+  const selfCheck = outcomeOfSummary(cwd, path.basename(fullPath));
 
   if (missing.length > 0) errors.push('Missing files: ' + missing.join(', '));
   if (!commitsExist && hashes.length > 0) errors.push('Referenced commit hashes not found in git history');
@@ -2825,6 +2662,7 @@ function cmdPhasePlanIndex(cwd, phase, raw) {
   );
 
   const plans = [];
+  const infos = new Map();
   const waves = {};
   const incomplete = [];
   let hasCheckpoints = false;
@@ -2883,6 +2721,7 @@ function cmdPhasePlanIndex(cwd, phase, raw) {
     };
 
     plans.push(plan);
+    infos.set(planId, planOverlap.planInfo(content, planId, cwd));
   }
 
   // A plan runs after everything it depends_on, whatever its declared wave says.
@@ -2915,26 +2754,455 @@ function cmdPhasePlanIndex(cwd, phase, raw) {
     waves[waveKey].push(p.id);
   }
 
+  // Next plans to start: dependency-done, pairwise file-disjoint, autonomous beyond the first, up to parallel.max_plans.
+  const maxPlans = loadConfig(cwd).parallel.max_plans;
+  const depsDone = (p) => p.depends_on.every((d) => { const t = planByKey.get(String(d).replace(/-PLAN(\.md)?$/i, '')); return !t || t === p || t.has_summary; });
+  const joins = (p, picked) => p.autonomous && !infos.get(p.id).error && picked.every((q) => !infos.get(q.id).error && q.autonomous && planOverlap.overlap(infos.get(p.id), infos.get(q.id)).length === 0);
+  const ready = plans.filter((p) => !p.has_summary && depsDone(p)).sort((a, b) => a.wave - b.wave || a.id.localeCompare(b.id))
+    .reduce((picked, p) => (picked.length === 0 || (picked.length < maxPlans && joins(p, picked)) ? [...picked, p] : picked), [])
+    .map((p) => p.id);
+
   const result = {
     phase: normalized,
     plans,
     waves,
     incomplete,
+    ready,
+    max_plans: maxPlans,
     has_checkpoints: hasCheckpoints,
   };
 
   output(result, raw);
 }
 
-function cmdStateSnapshot(cwd, raw) {
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
+// ─── State store (Phase 63): migrate planning files into the store, render generated views ───
 
-  if (!fs.existsSync(statePath)) {
-    output({ error: 'STATE.md not found' }, raw);
-    return;
+const STATE_FIELD_SECTIONS = ['Current Position', 'Session Continuity', 'Performance Metrics'];
+const STATE_LIST_HEADINGS = {
+  decisions: /^(?:Decisions|Decisions Made|Accumulated.*Decisions)$/i,
+  blockers: /^(?:Blockers|Blockers\/Concerns|Concerns)$/i,
+};
+const STATE_NONE_LINES = ['None', 'None yet.', 'No decisions yet.'];
+const METRICS_TABLE_HEAD = '| Plan | Duration | Tasks | Files |\n|------|----------|-------|-------|';
+const DECISION_KINDS = ['decision', 'assumption', 'rework'];
+const CONFLICT_MARKER = /^(<<<<<<< |=======|>>>>>>> )/;
+const ROADMAP_PHASE_HEAD = /^#{2,4} Phase (\d+[a-z]?(?:\.\d+)?):\s*(.*)$/;
+const ROADMAP_PHASE_LINE = /^- \[( |x)\] Phase (\d+[a-z]?(?:\.\d+)?):\s*(.*)$/;
+const VERSION_RE = /v\d+\.\d+(?:\.\d+)?/;
+
+const headingName = (line) => line.replace(/^#{2,3}\s+/, '').trim();
+
+function stateListOf(line) {
+  if (!/^#{2,3}\s/.test(line)) return null;
+  const name = headingName(line);
+  return Object.keys(STATE_LIST_HEADINGS).find((list) => STATE_LIST_HEADINGS[list].test(name)) ?? null;
+}
+
+// Pure: STATE.md text -> { template, fields, items } or { error }. Template keeps placeholders for fields and lists.
+function parseStateText(text) {
+  const lines = text.split('\n');
+  if (lines.some((l) => CONFLICT_MARKER.test(l))) return { error: 'merge conflict markers' };
+  if (!lines.some((l) => /^## /.test(l))) return { error: 'no "## " heading' };
+  const heads = lines.flatMap((l, i) => (/^#{2,3}\s/.test(l) ? [i] : []));
+  const sectionEnd = (h) => heads.find((x) => x > h) ?? lines.length;
+  const bodyOf = (h) => Array.from({ length: sectionEnd(h) - h - 1 }, (_, k) => h + 1 + k);
+  const sectionOf = (i) => {
+    const prior = heads.filter((x) => x < i);
+    return prior.length ? headingName(lines[prior[prior.length - 1]]) : null;
+  };
+  const edits = new Map();
+  const after = new Map();
+  const items = [];
+  const fields = [];
+  const seen = new Set();
+
+  lines.forEach((line, i) => {
+    const m = line.match(/^(\*\*([A-Za-z][A-Za-z ]{0,40}):\*\* *|(?:- )?([A-Za-z][A-Za-z ]{0,40}): *)(.*)$/);
+    if (!m) return;
+    const bold = m[2] !== undefined;
+    if (!bold && !STATE_FIELD_SECTIONS.includes(sectionOf(i))) return;
+    const name = bold ? m[2] : m[3];
+    if (seen.has(name.toLowerCase())) return;
+    seen.add(name.toLowerCase());
+    fields.push({ name, value: m[4] });
+    edits.set(i, `${m[1]}{{field:${name}}}`);
+  });
+
+  const placeList = (h, list, idxs, textOf) => {
+    if (idxs.length === 0) {
+      const last = bodyOf(h).filter((i) => lines[i].trim() !== '').pop();
+      after.set(last ?? h, `{{list:${list}}}`);
+      return;
+    }
+    edits.set(idxs[0], `{{list:${list}}}`);
+    idxs.slice(1).forEach((i) => edits.set(i, null));
+    idxs.forEach((i) => items.push({ list, text: textOf(lines[i]) }));
+  };
+
+  heads.forEach((h) => {
+    const list = stateListOf(lines[h]);
+    if (list) {
+      const idxs = bodyOf(h).filter((i) => /^- /.test(lines[i]));
+      placeList(h, list, idxs, (l) => l.slice(2));
+    }
+    if (/^## /.test(lines[h]) && headingName(lines[h]) === 'Performance Metrics') {
+      const body = bodyOf(h);
+      const head = body.find((i) => lines[i].startsWith('|'));
+      const rows = [];
+      if (head !== undefined && /^\|[-: |]+\|$/.test(lines[head + 1] ?? '')) {
+        for (let i = head + 2; i < sectionEnd(h) && lines[i].startsWith('|'); i += 1) rows.push(i);
+      }
+      placeList(h, 'metrics', rows, (l) => l);
+    }
+  });
+
+  const template = lines.flatMap((line, i) => {
+    const edited = edits.has(i) ? edits.get(i) : line;
+    const kept = edited === null ? [] : [edited];
+    return after.has(i) ? [...kept, after.get(i)] : kept;
+  }).join('\n');
+  return { template, fields, items };
+}
+
+// Pure: ROADMAP.md text -> { phases: [{ id, name, milestone, checked, goal, depends }] } or { error }.
+function parseRoadmapText(text) {
+  const lines = text.split('\n');
+  if (lines.some((l) => CONFLICT_MARKER.test(l))) return { error: 'merge conflict markers' };
+  const phases = new Map();
+  let milestone = { version: 'v0', name: 'Unassigned' };
+  lines.forEach((line) => {
+    const head = line.match(ROADMAP_PHASE_HEAD);
+    const check = line.match(ROADMAP_PHASE_LINE);
+    if (!head && !check) {
+      const v = line.match(VERSION_RE);
+      if (v && (/^#{1,6}\s/.test(line) || line.includes('<summary>'))) {
+        milestone = { version: v[0], name: line.replace(/<[^>]+>/g, '').replace(/^#+\s*/, '').trim() };
+      }
+      return;
+    }
+    const id = normalizePhaseName(head ? head[1] : check[2]);
+    const rest = head ? head[2] : check[3];
+    const checked = check !== null && check[1] === 'x';
+    const known = phases.get(id);
+    if (!known) {
+      const name = rest.replace(/\s+\(.*\)\s*$/, '').replace(/\s+—.*$/, '').trim();
+      phases.set(id, { id, name, milestone, checked, goal: '', depends: [] });
+    } else if (checked) {
+      phases.set(id, { ...known, checked: true });
+    }
+  });
+  lines.forEach((line, i) => {
+    const head = line.match(ROADMAP_PHASE_HEAD);
+    if (!head) return;
+    const id = normalizePhaseName(head[1]);
+    const known = phases.get(id);
+    const end = lines.findIndex((l, j) => j > i && /^#{1,6}\s/.test(l));
+    const body = lines.slice(i + 1, end === -1 ? lines.length : end);
+    const valueOf = (key) => {
+      const hit = body.find((l) => l.startsWith(key));
+      return hit === undefined ? null : hit.slice(key.length).trim();
+    };
+    const goal = valueOf('**Goal:**');
+    const dependsText = valueOf('**Depends on:**');
+    if (known.goal === '' && goal !== null) phases.set(id, { ...known, goal });
+    if (known.depends.length === 0 && dependsText !== null) {
+      const nums = dependsText.replace(/v\d+(?:\.\d+)+/g, '').match(/\d+[a-z]?(?:\.\d+)?/g) ?? [];
+      phases.set(id, { ...phases.get(id), depends: nums.map(normalizePhaseName) });
+    }
+  });
+  const list = [...phases.values()];
+  if (list.length === 0 && text.trim() !== '') return { error: 'no phase heading or "- [ ] Phase N:" line' };
+  return { phases: list };
+}
+
+function phaseStatusOnDisk(cwd, phase) {
+  if (phase.checked) return 'completed';
+  const info = findPhaseInternal(cwd, phase.id);
+  const dir = info ? path.join(cwd, info.directory) : null;
+  const files = dir ? fs.readdirSync(dir) : [];
+  const verFile = files.find((f) => /(^|-)VERIFICATION\.md$/.test(f));
+  const verStatus = verFile ? extractFrontmatter(fs.readFileSync(path.join(dir, verFile), 'utf-8')).status : undefined;
+  if (verStatus === 'gaps_found' || verStatus === 'human_needed') return verStatus;
+  if (verStatus === 'passed') return 'completed';
+  return files.some((f) => /(^|-)SUMMARY\.md$/.test(f)) ? 'in_progress' : 'pending';
+}
+
+function planRowsOnDisk(cwd, phase) {
+  const info = findPhaseInternal(cwd, phase.id);
+  if (!info) return [];
+  const dir = path.join(cwd, info.directory);
+  const files = fs.readdirSync(dir);
+  const asList = (v) => (Array.isArray(v) ? v : []);
+  return files
+    .filter((f) => planOverlap.planNumOf(f) !== null)
+    .sort()
+    .map((f) => {
+      const stem = f.replace(/-PLAN\.md$/, '');
+      const fm = extractFrontmatter(fs.readFileSync(path.join(dir, f), 'utf-8'));
+      return {
+        id: stem,
+        phaseId: phase.id,
+        wave: Number(fm.wave) || 1,
+        status: files.includes(`${stem}-SUMMARY.md`) ? 'completed' : 'pending',
+        dependsOn: JSON.stringify(asList(fm.depends_on)),
+        filesModified: JSON.stringify(asList(fm.files_modified)),
+      };
+    });
+}
+
+function upsertPlans(db, plans) {
+  const putPlan = db.prepare(`INSERT INTO plans (id, phase_id, name, objective, wave, status, depends_on, files_modified)
+    VALUES (?, ?, ?, '', ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET phase_id = excluded.phase_id, wave = excluded.wave, status = excluded.status,
+    depends_on = excluded.depends_on, files_modified = excluded.files_modified, updated_at = datetime('now')
+    WHERE phase_id IS NOT excluded.phase_id OR wave IS NOT excluded.wave OR status IS NOT excluded.status
+      OR depends_on IS NOT excluded.depends_on OR files_modified IS NOT excluded.files_modified`);
+  plans.forEach((p) => putPlan.run(p.id, p.phaseId, p.id, p.wave, p.status, p.dependsOn, p.filesModified));
+}
+
+// Legacy VERIFICATION status (and form_debt), SUMMARY Self-Check text and checkpoint files as [kv key, value] rows; imported only where no row exists.
+function legacyOutcomeRows(phasesDir) {
+  const text = (file) => { try { return fs.readFileSync(file, 'utf-8'); } catch { return ''; } };
+  const phaseDirs = fs.existsSync(phasesDir) ? fs.readdirSync(phasesDir).filter((d) => fs.statSync(path.join(phasesDir, d)).isDirectory()) : [];
+  return phaseDirs.flatMap((d) => {
+    const phase = d.split('-')[0];
+    const verification = text(path.join(phasesDir, d, `${phase}-VERIFICATION.md`));
+    let data = {};
+    try { data = require('gray-matter')(verification).data || {}; } catch { /* no frontmatter: nothing to import */ }
+    const status = String(data.status ?? verification.match(/^status:\s*(\S+)/m)?.[1] ?? '').trim();
+    const verdict = VERDICT_STATUSES.includes(status)
+      ? [[verdictKey(phase), { status, commit: '', at: '', ...(Array.isArray(data.form_debt) ? { form_debt: data.form_debt } : {}) }]] : [];
+    const outcomes = fs.readdirSync(path.join(phasesDir, d)).flatMap((f) => {
+      const m = f.match(/^(\d+[a-z]?(?:\.\d+)?)-(\d{2,}[a-z]?)-SUMMARY\.md$/);
+      const found = m ? evaluateSummarySelfCheck(text(path.join(phasesDir, d, f))) : null;
+      return found && found.source === 'self_check' && found.status !== 'not_found'
+        ? [[outcomeKey(planIdOf(m[1], m[2])), { self_check: found.status, commit: '', at: '' }]] : [];
+    });
+    const json = (f) => { try { const v = JSON.parse(text(path.join(phasesDir, d, f))); return v !== null && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } };
+    const planKey = (id) => { const m = String(id).match(PLAN_ID_RE) ?? String(id).match(/^()(\d+[a-z]?)$/); return m ? taskCheckpointKey(planIdOf(m[1] || phase, m[2])) : null; };
+    const checkpoints = fs.readdirSync(path.join(phasesDir, d)).flatMap((f) => {
+      const id = f === 'TASK-CHECKPOINT.json' ? json(f)?.plan : f.match(/^TASK-CHECKPOINT-(.+)\.json$/)?.[1];
+      const row = id === undefined ? null : json(f);
+      const key = row === null ? null : planKey(id);
+      return key === null ? [] : [[key, row]];
+    });
+    return [...verdict, ...outcomes, ...(json('CHECKPOINT.json') ? [[phaseCheckpointKey(phase), json('CHECKPOINT.json')]] : []), ...checkpoints];
+  });
+}
+
+function cmdStateMigrate(cwd, raw) {
+  const answer = migrateState(cwd);
+  return output(answer.out, raw, undefined, answer.exitCode ?? 0);
+}
+
+// Imports STATE.md, ROADMAP.md, the decision ledger and the legacy state files; a refusal is a value, never an exit.
+function migrateState(cwd) {
+  const decisions = require('./decisions.js');
+  const planningDir = path.join(cwd, '.planning');
+  const dumpDir = path.join(planningDir, 'state');
+  const hasRows = (f) => fs.existsSync(path.join(dumpDir, f)) && fs.statSync(path.join(dumpDir, f)).size > 0;
+  if (fs.existsSync(dumpDir) && fs.readdirSync(dumpDir).some((f) => f.endsWith('.jsonl') && hasRows(f))) {
+    const restored = restoreFromDump(cwd, dumpDir);
+    if (!restored.proceed) return restored;
   }
+  const readOpt = (name) => {
+    const p = path.join(planningDir, name);
+    return fs.existsSync(p) ? fs.readFileSync(p, 'utf-8') : null;
+  };
+  const unview = (text) => (text !== null && text.startsWith(`${VIEW_MARKER}\n`) ? text.slice(VIEW_MARKER.length + 1) : text);
+  const refuse = (file, reason) => ({
+    out: { error: `${file}: ${reason}`, hint: 'fix the file, then rerun gsd-tools state migrate' }, exitCode: 1,
+  });
 
-  const content = fs.readFileSync(statePath, 'utf-8');
+  const stateText = unview(readOpt('STATE.md'));
+  const roadmapText = unview(readOpt('ROADMAP.md'));
+
+  const state = stateText !== null ? parseStateText(stateText) : null;
+  if (state && state.error) return refuse('.planning/STATE.md', state.error);
+  const roadmap = roadmapText !== null ? parseRoadmapText(roadmapText) : null;
+  if (roadmap && roadmap.error) return refuse('.planning/ROADMAP.md', roadmap.error);
+  const legacyLedger = hasRows('decisions.jsonl') ? null : readOpt('DECISIONS.jsonl');
+  const loaded = decisions.parseLedger(legacyLedger ?? '');
+  if (loaded.errors.length > 0) return refuse('.planning/DECISIONS.jsonl', loaded.errors[0]);
+  const badKind = loaded.records.find((r) => !DECISION_KINDS.includes(r.kind));
+  if (badKind) return refuse('.planning/DECISIONS.jsonl', `record ${badKind.id}: unknown kind`);
+
+  const legacyEvents = (readOpt('EXECUTION_LOG.md') ?? '').split('\n').filter((l) => l.trim().startsWith('{'))
+    .flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }).filter((e) => e.type);
+  const readJsonOpt = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf-8')); } catch { return null; } };
+  const phasesDir = path.join(planningDir, 'phases');
+  const legacyKv = [
+    ...(fs.existsSync(phasesDir) ? fs.readdirSync(phasesDir) : []).flatMap((d) => {
+      const waivers = readJsonOpt(path.join(phasesDir, d, 'DEFERRED.json'));
+      return Array.isArray(waivers) ? [[waiverKey(d.split('-')[0]), waivers]] : [];
+    }),
+    ...legacyOutcomeRows(phasesDir),
+    ...[readJsonOpt(path.join(planningDir, 'execution-state.json'))].flatMap((st) => (st && typeof st === 'object' && !Array.isArray(st) ? [['execution-state', st]] : [])),
+  ];
+  const phases = roadmap ? roadmap.phases.map((p) => ({ ...p, status: phaseStatusOnDisk(cwd, p) })) : [];
+  const plans = phases.flatMap((p) => planRowsOnDisk(cwd, p));
+  const firstOpen = phases.find((p) => p.status !== 'completed');
+  const versions = [...new Map(phases.map((p) => [p.milestone.version, p.milestone])).values()];
+  const milestones = versions.map((m) => {
+    const own = phases.filter((p) => p.milestone.version === m.version);
+    const status = own.every((p) => p.status === 'completed') ? 'completed'
+      : firstOpen && firstOpen.milestone.version === m.version ? 'active' : 'draft';
+    return { ...m, status };
+  });
+  const activeLast = [...milestones.filter((m) => m.status !== 'active'), ...milestones.filter((m) => m.status === 'active')];
+
+  const answer = runStore(cwd, (db, store) => {
+    store.tx(db, () => {
+      const putKv = db.prepare(`INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+      if (state) {
+        db.prepare(`DELETE FROM kv WHERE key LIKE 'field:%' OR key = 'view:STATE.md'`).run();
+        db.prepare(`DELETE FROM state_items`).run();
+        putKv.run('view:STATE.md', state.template);
+        state.fields.forEach((f) => putKv.run(`field:${f.name}`, f.value));
+        const putItem = db.prepare(`INSERT INTO state_items (list, text) VALUES (?, ?)`);
+        state.items.forEach((it) => putItem.run(it.list, it.text));
+      }
+      if (roadmap) {
+        putKv.run('view:ROADMAP.md', roadmapText);
+        db.prepare(`UPDATE milestones SET status = 'draft' WHERE status = 'active' AND version IS NOT ?`).run(activeLast.find((m) => m.status === 'active')?.version ?? null);
+        const putMilestone = db.prepare(`INSERT INTO milestones (name, version, status) VALUES (?, ?, ?)
+          ON CONFLICT(version) DO UPDATE SET name = excluded.name, status = excluded.status, updated_at = datetime('now')
+          WHERE name IS NOT excluded.name OR status IS NOT excluded.status`);
+        activeLast.forEach((m) => putMilestone.run(m.name, m.version, m.status));
+        const milestoneIdOf = db.prepare(`SELECT id FROM milestones WHERE version = ?`);
+        const putPhase = db.prepare(`INSERT INTO phases (id, milestone_id, name, goal, status, depends_on) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET milestone_id = excluded.milestone_id, name = excluded.name, goal = excluded.goal,
+          status = excluded.status, depends_on = excluded.depends_on, updated_at = datetime('now')
+          WHERE milestone_id IS NOT excluded.milestone_id OR name IS NOT excluded.name OR goal IS NOT excluded.goal
+            OR status IS NOT excluded.status OR depends_on IS NOT excluded.depends_on`);
+        phases.forEach((p) => putPhase.run(p.id, milestoneIdOf.get(p.milestone.version).id, p.name, p.goal, p.status, JSON.stringify(p.depends)));
+        upsertPlans(db, plans);
+      }
+      const putIfAbsent = db.prepare(`INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`);
+      legacyKv.forEach(([key, value]) => putIfAbsent.run(key, JSON.stringify(value)));
+      const firstImport = legacyEvents.length > 0
+        && db.prepare(`INSERT INTO kv (key, value) VALUES ('import:EXECUTION_LOG.md', '1') ON CONFLICT(key) DO NOTHING`).run().changes === 1;
+      if (firstImport) legacyEvents.forEach((e) => insertEvent(db, e));
+      loaded.records.forEach((r) => decisions.put(db, r, { replace: false }));
+    });
+    return { out: { migrated: true, counts: countsOf(db) } };
+  });
+  if (!answer.exitCode && loaded.records.length > 0) fs.rmSync(path.join(planningDir, 'DECISIONS.jsonl'), { force: true });
+  return answer;
+}
+
+const countsOf = (db) => db.prepare(`SELECT
+  (SELECT COUNT(*) FROM milestones) AS milestones,
+  (SELECT COUNT(*) FROM phases) AS phases,
+  (SELECT COUNT(*) FROM plans) AS plans,
+  (SELECT COUNT(*) FROM decisions) AS decisions,
+  (SELECT COUNT(*) FROM kv WHERE key LIKE 'field:%') AS fields,
+  (SELECT COUNT(*) FROM state_items) AS items,
+  (SELECT COUNT(*) FROM run_events) AS events,
+  (SELECT COUNT(*) FROM kv WHERE key LIKE 'waivers:%') AS waivers,
+  (SELECT COUNT(*) FROM kv WHERE key LIKE 'verdict:%' OR key LIKE 'plan-outcome:%') AS outcomes`).get();
+
+// An empty store takes the dump as it is (open leases closed so nothing restored blocks a new dispatch);
+// a store with rows and no STATE view refuses when the dump holds one (a project's backup, not a dispatch-only dump); otherwise `{ proceed: true }` and the markdown import runs.
+function restoreFromDump(cwd, dumpDir) {
+  return runStore(cwd, (db, store) => {
+    const empty = store.dumpTables(db).every((t) => db.prepare(`SELECT 1 FROM "${t}" LIMIT 1`).get() === undefined);
+    if (!empty) {
+      const kvDump = path.join(dumpDir, 'kv.jsonl');
+      const dumpHasView = fs.existsSync(kvDump) && fs.readFileSync(kvDump, 'utf-8').includes('"key":"view:STATE.md"');
+      return stateTemplate(db) === null && dumpHasView
+        ? refusal(`store: has rows but no STATE view while .planning/state holds a dump; move ${store.resolveStorePath(cwd)} aside and rerun gsd-tools state migrate`)
+        : { proceed: true };
+    }
+    return store.tx(db, () => {
+      store.restoreDump(db, dumpDir);
+      dispatchLease.closeOpen(db, 'store restored from dump', Date.now());
+      return stateTemplate(db) === null ? { proceed: true } : { out: { migrated: true, restored: true, counts: countsOf(db) } };
+    }, { restoring: true });
+  });
+}
+
+// Pure: template + store rows -> STATE.md body (marker added by the caller). Values are inserted once, never re-scanned.
+function renderStateText(template, fields, items) {
+  const fieldValue = new Map(fields.map((f) => [f.name.toLowerCase(), f.value]));
+  const listLines = (list) => items
+    .filter((it) => it.list === list)
+    .map((it) => (list === 'metrics' ? it.text : `- ${it.text}`));
+  const nonEmpty = { decisions: listLines('decisions').length > 0, blockers: listLines('blockers').length > 0 };
+  const noneLine = new Set();
+  template.split('\n').reduce((section, line) => {
+    const now = /^#{2,3}\s/.test(line) ? stateListOf(line) : section;
+    if (now && STATE_NONE_LINES.includes(line.trim())) noneLine.add(now);
+    return now;
+  }, null);
+  let current = null;
+  const lines = template.split('\n').flatMap((line) => {
+    if (/^#{2,3}\s/.test(line)) current = stateListOf(line);
+    if (current && nonEmpty[current] && STATE_NONE_LINES.includes(line.trim())) return [];
+    const list = line.match(/^\{\{list:(\w+)\}\}$/);
+    if (list && nonEmpty[list[1]] === false && !noneLine.has(list[1])) return ['None'];
+    if (list) return listLines(list[1]);
+    return [line.replace(/\{\{field:([^}]+)\}\}/g, (_m, name) => fieldValue.get(name.toLowerCase()) ?? '')];
+  });
+  const text = lines.join('\n');
+  const metrics = listLines('metrics');
+  if (metrics.length > 0 && !template.includes('{{list:metrics}}')) {
+    return `${text.replace(/\n*$/, '\n')}\n## Performance Metrics\n\n${METRICS_TABLE_HEAD}\n${metrics.join('\n')}\n`;
+  }
+  return text;
+}
+
+// Edge: reads the store, writes each generated view (a view with no template in the store is skipped).
+function renderViews(db, cwd, views) {
+  const planning = path.join(cwd, '.planning');
+  const written = [];
+  const writeView = (name, body) => {
+    atomicWriteFileSync(path.join(planning, name), `${VIEW_MARKER}\n${body}`);
+    written.push(`.planning/${name}`);
+  };
+  const stateFile = stateFileText(db);
+  if (views.includes('STATE.md') && stateFile !== null) {
+    atomicWriteFileSync(path.join(planning, 'STATE.md'), stateFile);
+    written.push('.planning/STATE.md');
+  }
+  const template = roadmapTemplate(db);
+  if (views.includes('ROADMAP.md') && template !== null) {
+    const statusOf = new Map(db.prepare(`SELECT id, status FROM phases`).all().map((r) => [r.id, r.status]));
+    const box = (line) => {
+      const m = line.match(/^- \[( |x)\] Phase (\d+[a-z]?(?:\.\d+)?):/);
+      const status = m ? statusOf.get(normalizePhaseName(m[2])) : undefined;
+      return status === undefined ? line : `- [${status === 'completed' ? 'x' : ' '}]${line.slice(5)}`;
+    };
+    writeView('ROADMAP.md', template.split('\n').map(box).join('\n'));
+  }
+  if (views.includes('DECISIONS.md')) written.push(path.relative(cwd, require('./decisions.js').writeView(db, cwd)));
+  return written;
+}
+
+function cmdStateRender(cwd, raw) {
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => (stateTemplate(db) === null
+    ? STATE_NOT_MIGRATED
+    : { out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } })));
+}
+
+// `project upgrade`: imports a pre-store project once (STATE.md present, no view:STATE.md in the store) and renders the views.
+function adoptState(cwd) {
+  const none = { out: { rendered: [] } };
+  if (!fs.existsSync(path.join(cwd, '.planning', 'STATE.md'))) return none;
+  const known = runStore(cwd, (db) => ({ out: stateTemplate(db) !== null }));
+  if (known.exitCode) return known;
+  const migrated = known.out ? known : migrateState(cwd);
+  return migrated.exitCode ? migrated : runStore(cwd, (db, store) => store.tx(db, () => ({ out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } })));
+}
+
+function cmdStateSnapshot(cwd, raw) {
+  return withStore(cwd, raw, (db) => {
+    const content = stateFileText(db);
+    return content === null ? { out: { error: 'STATE.md not found' } } : { out: snapshotOfState(content) };
+  });
+}
+
+function snapshotOfState(content) {
 
   // Helper to extract **Field:** value patterns
   const extractField = (fieldName) => {
@@ -3024,39 +3292,25 @@ function cmdStateSnapshot(cwd, raw) {
     session,
   };
 
-  output(result, raw);
+  return result;
 }
 
 function cmdGatePrePr(cwd, args, raw) {
-  const markPassed = args.includes('--mark-passed');
-  const planningDir = path.join(cwd, '.planning');
-  const execLogPath = path.join(planningDir, 'EXECUTION_LOG.md');
-
-  if (markPassed) {
-    // Write gate passed marker to execution log
-    const event = JSON.stringify({
-      type: 'gate_pre_pr_passed',
-      timestamp: new Date().toISOString(),
-      checks_passed: true
-    });
-    fs.appendFileSync(execLogPath, event + '\n');
+  if (args.includes('--mark-passed')) {
+    appendEvent(cwd, { type: 'gate_pre_pr_passed', checks_passed: true });
     output({ gate: 'pre-pr', passed: true, marked: true }, raw);
     return;
   }
 
-  // Check if execution log exists
-  if (!fs.existsSync(execLogPath)) {
-    output({ error: 'No EXECUTION_LOG.md found. Run execute-roadmap first.', gate: 'pre-pr', passed: false }, raw);
+  const events = getHistory(cwd);
+  if (events.length === 0) {
+    output({ error: 'No execution events found. Run execute-roadmap first.', gate: 'pre-pr', passed: false }, raw);
     process.exit(1);
   }
 
-  // Check all phases are complete
-  const logContent = fs.readFileSync(execLogPath, 'utf-8');
-  const lines = logContent.split('\n').filter(l => l.trim().startsWith('{'));
-
   // Set comparison by phase id: every phase the run started, parked or failed must have a
   // phase_complete event AND on-disk truth. A phase started twice (retry, respawn) needs one complete.
-  const incomplete = dispatch.incompletePhases(readExecutionEvents(cwd), makeTruthFn(cwd));
+  const incomplete = dispatch.incompletePhases(events, makeTruthFn(cwd));
   if (incomplete.length > 0) {
     output({
       error: `Incomplete phases: ${incomplete.join(', ')}. All started phases must be verified complete (event and on-disk evidence) before PR; parked or failed phases mean no PR.`,
@@ -3068,9 +3322,7 @@ function cmdGatePrePr(cwd, args, raw) {
   }
 
   // Check for existing gate marker
-  const hasGateMarker = lines.some(l => {
-    try { return JSON.parse(l).type === 'gate_pre_pr_passed'; } catch { return false; }
-  });
+  const hasGateMarker = events.some((e) => e.type === 'gate_pre_pr_passed');
 
   if (hasGateMarker) {
     output({ gate: 'pre-pr', passed: true, cached: true, message: 'Gate already passed in this execution.', form_debt: milestoneFormDebt(cwd) }, raw);
@@ -3779,7 +4031,7 @@ function cmdCheckpoint(args, raw) {
 
 /**
  * Walk up from dir until we find a real GSD project root (contains .planning/ with phases/ or ROADMAP.md).
- * A bare .planning/ with only EXECUTION_LOG.md is not considered a real root — it may be an artifact
+ * A bare .planning/ with only run state is not considered a real root — it may be an artifact
  * from incorrect logging when cwd was a subdirectory (e.g. services/api/.planning/).
  * Falls back to the first .planning/ found if no proper root is found.
  */
@@ -3824,7 +4076,7 @@ function cmdExecutionLog(cwd, args, raw) {
         try { extra = JSON.parse(args[dataIndex + 1]); } catch (e) { /* ignore malformed JSON */ }
       }
       const result = appendEvent(cwd, { type, ...extra });
-      output(result, raw, 'Event appended to EXECUTION_LOG.md');
+      output(result, raw, 'Event appended');
       break;
     }
 
@@ -3860,7 +4112,7 @@ function cmdExecutionLog(cwd, args, raw) {
       if (totalPhases !== undefined) event.total_phases = parseInt(totalPhases);
 
       const result = appendEvent(cwd, event);
-      output(result, raw, 'Event appended to EXECUTION_LOG.md');
+      output(result, raw, 'Event appended');
       break;
     }
 
@@ -4043,7 +4295,7 @@ function cmdFailure(cwd, args, raw) {
       };
 
       const result = appendEvent(cwd, event);
-      output(result, raw, 'Failure logged to EXECUTION_LOG.md');
+      output(result, raw, 'Failure logged');
       break;
     }
 
@@ -4129,7 +4381,7 @@ function cmdCompletion(cwd, args, raw) {
     }
 
     case 'log': {
-      // Log completion signal to EXECUTION_LOG.md
+      // Log completion signal to the execution events
       const signalArg = args[1];
 
       if (!signalArg) {
@@ -4143,7 +4395,7 @@ function cmdCompletion(cwd, args, raw) {
         error(`completion log: invalid JSON - ${e.message}`);
       }
 
-      // Append to EXECUTION_LOG.md as NDJSON event
+      // Append as an event
       const event = {
         type: EVENT_TYPES.PHASE_COMPLETE,
         phase: signalData.phase,
@@ -4431,81 +4683,6 @@ function cmdToken(cwd, args, raw) {
   }
 }
 
-// ─── Token Usage Ledger CLI (MILE-36, Phase 58) ──────────────────────────────
-// Thin CLI dispatch onto token-usage-ledger.js's appendTaskUsage/estimateTaskTokens.
-// Deliberately a SEPARATE top-level command from `token` (init/reserve/record/
-// report/reset), which stays pointed at the live-session TokenBudgetMonitor
-// (session-window reserve-before-op/halt-at-95% guardrail) -- this command is
-// the durable, per-project, per-task HISTORICAL usage ledger the coordinator's
-// golden path (Plan 58-03) records into, and `savings report` (below) reads
-// back. See 58-RESEARCH.md's "don't conflate two systems" note. Never touches
-// token_budget.json.
-function cmdTokenUsage(cwd, args, raw) {
-  const subcommand = args[0];
-  if (subcommand !== 'record') {
-    error('token-usage: unknown subcommand (expected "record")');
-    return;
-  }
-
-  const { appendTaskUsage, estimateTaskTokens } = require('./token-usage-ledger.js');
-  const getArg = (flag) => {
-    const idx = args.indexOf(flag);
-    return idx !== -1 ? args[idx + 1] : undefined;
-  };
-
-  const phaseArg = getArg('--phase');
-  const planArg = getArg('--plan');
-  const taskIndexArg = getArg('--task-index');
-  const taskName = getArg('--task-name') || '';
-  const tier = getArg('--tier') || 'sonnet';
-  const tokensInputArg = getArg('--tokens-input');
-  const tokensOutputArg = getArg('--tokens-output');
-  const sourceArg = getArg('--source');
-
-  // No explicit --tokens-input/--tokens-output: this is the golden-path call
-  // shape (Plan 58-03) -- the harness exposes no real per-spawn token counts
-  // (see token-usage-ledger.js's HONESTY CONTRACT), so we estimate via the
-  // crude, clearly-labeled heuristic and ALWAYS tag source:'estimated'.
-  // Explicit tokens (manual/testing use) may be tagged 'actual' via
-  // --source actual; omitted tokens are never 'actual' regardless of --source.
-  let tokens, source;
-  if (tokensInputArg !== undefined && tokensOutputArg !== undefined) {
-    tokens = {
-      input: parseInt(tokensInputArg, 10) || 0,
-      output: parseInt(tokensOutputArg, 10) || 0
-    };
-    source = sourceArg === 'actual' ? 'actual' : 'estimated';
-  } else {
-    tokens = estimateTaskTokens(taskName, tier);
-    source = 'estimated';
-  }
-
-  const parsedPhase = phaseArg !== undefined
-    ? (isNaN(parseInt(phaseArg, 10)) ? phaseArg : parseInt(phaseArg, 10))
-    : null;
-  const parsedTaskIndex = taskIndexArg !== undefined
-    ? (isNaN(parseInt(taskIndexArg, 10)) ? null : parseInt(taskIndexArg, 10))
-    : null;
-
-  const entry = {
-    phase: parsedPhase,
-    plan: planArg !== undefined ? planArg : null,
-    task_index: parsedTaskIndex,
-    task_name: taskName,
-    tier,
-    tokens,
-    source
-  };
-
-  const result = appendTaskUsage(cwd, entry);
-  output(
-    { recorded: result.ok, record: result.record },
-    raw,
-    result.ok
-      ? `Recorded token usage for task ${parsedTaskIndex} (${source})`
-      : `Warning: failed to record token usage: ${result.error}`
-  );
-}
 
 // ─── Graduated Budget Alerts ──────────────────────────────────────────────────
 
@@ -4702,12 +4879,12 @@ function cmdEval(cwd, args, raw) {
     }
 
     // `expectations.json` at the root of artifactsRoot is the independent
-    // manifest of what SHOULD be true (expectedPlan/expectSkip/
+    // manifest of what SHOULD be true (expectedPlan/
     // expectedCommitCount) -- deliberately NOT derived from the artifacts
-    // being checked (spawn-trace.json/VERIFICATION.md/DEFERRED.json/
+    // being checked (spawn-trace.json/VERIFICATION.md/
     // git-log.txt), since deriving expectations from the same files being
     // validated would make every check trivially self-satisfying and unable
-    // to catch a real regression (e.g. a dropped DEFERRED.json would just
+    // to catch a real regression (e.g. a dropped commit would just
     // silently lower the expectation instead of failing the check).
     const expectationsPath = path.join(artifactsRoot, 'expectations.json');
     if (!fs.existsSync(expectationsPath)) {
@@ -4725,11 +4902,10 @@ function cmdEval(cwd, args, raw) {
       process.exit(2);
       return;
     }
-    const { expectedPlan, expectSkip, expectedCommitCount, expectedFileSet } = expectations || {};
+    const { expectedPlan, expectedCommitCount, expectedFileSet } = expectations || {};
 
     const assertOptions = {
       expectedPlan: expectedPlan || [],
-      expectSkip: expectSkip || {},
       expectedCommitCount: expectedCommitCount || 0,
     };
     // MILE-31: additive -- only include expectedFileSet (and therefore the
@@ -4963,92 +5139,6 @@ function buildEvalCandidatesFromVerificationFile(cwd, verificationFilePath) {
   } catch (e) {
     return [];
   }
-}
-
-// ─── Verification Gap Append (Phase 59-01, MILE-38 support) ────────────────
-// appendVerificationGap composes with buildEvalCandidatesFromVerificationFile above --
-// reads the SAME VERIFICATION.md frontmatter shape via gray-matter, appends one gap
-// object, flips status to 'gaps_found', writes back preserving the markdown BODY
-// untouched. Never throws -- returns {ok:false, error} instead, so a CLI caller can
-// decide its own exit code (mirrors cmdEvalCandidateAccept's structured-error
-// convention, not the generic error() helper). This is the ONLY new gap-write path in
-// the codebase; execute-roadmap step 5b calls this (via the CLI below) on a
-// blocking cross-phase integration mismatch, and the EXISTING
-// buildEvalCandidatesFromVerificationFile / `eval-candidate from-verification` reader
-// picks up the appended gap unmodified -- no second/parallel gap pipeline.
-function appendVerificationGap(cwd, verificationFilePath, gapEntry) {
-  try {
-    const content = safeReadFile(verificationFilePath);
-    if (content === null) {
-      return { ok: false, error: `VERIFICATION.md not found at ${verificationFilePath}` };
-    }
-
-    const matter = require('gray-matter');
-    const parsed = matter(content);
-    const data = parsed.data || {};
-
-    const gap = {
-      truth: (gapEntry && gapEntry.truth) || null,
-      status: 'failed',
-      failure_type: (gapEntry && gapEntry.failure_type) || 'contract_mismatch',
-      reason: (gapEntry && gapEntry.reason) || null,
-    };
-    if (gapEntry && Array.isArray(gapEntry.artifacts) && gapEntry.artifacts.length > 0) {
-      gap.artifacts = gapEntry.artifacts;
-    }
-
-    const existingGaps = Array.isArray(data.gaps) ? data.gaps : [];
-    const updatedData = { ...data, status: 'gaps_found', gaps: [...existingGaps, gap] };
-
-    const rebuilt = matter.stringify(parsed.content, updatedData);
-    atomicWriteFileSync(verificationFilePath, rebuilt);
-    return { ok: true, gap, gaps_count: updatedData.gaps.length };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-}
-
-// Thin CLI wrapper. Structured JSON error + explicit exit code on failure (mirrors
-// cmdEvalCandidateAccept's convention) -- NOT the generic error() helper, so callers
-// can distinguish "missing required flag" (exit 2) from "write failed" (exit 1).
-function cmdVerifyAppendGap(cwd, verificationFileArg, options, raw) {
-  if (!verificationFileArg) {
-    process.stdout.write(JSON.stringify({ error: true, type: 'missing_argument', message: 'verify append-gap: <verification-file-path> required' }, null, 2));
-    process.exit(2);
-    return;
-  }
-  const opts = options || {};
-  if (!opts.truth || !opts.reason) {
-    process.stdout.write(JSON.stringify({ error: true, type: 'missing_flags', message: 'verify append-gap: --truth and --reason are required' }, null, 2));
-    process.exit(2);
-    return;
-  }
-
-  let artifacts;
-  if (opts.artifactsJson) {
-    try {
-      artifacts = JSON.parse(opts.artifactsJson);
-    } catch (e) {
-      process.stdout.write(JSON.stringify({ error: true, type: 'malformed_artifacts_json', message: e.message }, null, 2));
-      process.exit(2);
-      return;
-    }
-  }
-
-  const verificationFilePath = path.isAbsolute(verificationFileArg) ? verificationFileArg : path.join(cwd, verificationFileArg);
-  const result = appendVerificationGap(cwd, verificationFilePath, {
-    truth: opts.truth,
-    reason: opts.reason,
-    failure_type: opts.failureType || 'contract_mismatch',
-    artifacts,
-  });
-
-  if (!result.ok) {
-    process.stdout.write(JSON.stringify({ error: true, type: 'append_gap_failed', message: result.error }, null, 2));
-    process.exit(1);
-    return;
-  }
-  output({ appended: true, gaps_count: result.gaps_count, gap: result.gap }, raw);
 }
 
 // ─── Plan containment check ─────────────────────────────────────────────────
@@ -5646,33 +5736,6 @@ async function cmdObservability(args, raw) {
   }
 }
 
-// ─── Dashboard ────────────────────────────────────────────────────────────────
-
-async function cmdDashboard(args) {
-  const subcommand = args[0];
-  const { startDashboard, stopDashboard } = require('./dashboard-server.js');
-
-  switch (subcommand) {
-    case 'start': {
-      const httpPort = parseInt(args[args.indexOf('--http') + 1]) || 3000;
-      const wsPort = parseInt(args[args.indexOf('--ws') + 1]) || 8080;
-      startDashboard({ httpPort, wsPort });
-      console.log('Dashboard server running. Press Ctrl+C to stop.');
-      // Keep process alive
-      await new Promise(() => {}); // Never resolves
-      break;
-    }
-
-    case 'stop': {
-      stopDashboard();
-      break;
-    }
-
-    default:
-      error('Usage: dashboard start [--http PORT] [--ws PORT] | stop');
-  }
-}
-
 // ─── Health Check ─────────────────────────────────────────────────────────────
 
 async function cmdHealth(args) {
@@ -5781,7 +5844,6 @@ async function cmdHealth(args) {
     console.log('\x1b[32m✓ All critical checks passed!\x1b[0m\n');
     console.log('Ready to use:');
     console.log('  Telegram MCP server    - Configure via .mcp.json (Phase 14 daemon architecture)');
-    console.log('  dashboard start        - Launch real-time dashboard');
   } else {
     console.log('\x1b[31m✗ Some checks failed\x1b[0m\n');
     console.log('See SETUP.md for configuration instructions');
@@ -5823,59 +5885,6 @@ async function checkPort(port) {
     });
     server.listen(port);
   });
-}
-
-// ─── Savings Report ───────────────────────────────────────────────────────────
-
-function cmdSavings(cwd, args, raw) {
-  const subcommand = args[0] || 'report';
-
-  switch (subcommand) {
-    case 'report': {
-      // Phase 58 (MILE-36): retargeted from the old token_budget.json-based
-      // generateReport() (phantom-file path, see 58-RESEARCH.md's audit
-      // finding) onto the durable recorded-usage ledger. NEVER falls back to
-      // the old path -- zero recorded usage means available:false, not a
-      // silent empty-defaults report.
-      const { readTaskUsageRecords, computeSavingsFromUsage, formatUsageSavingsTable } = require('./token-usage-ledger.js');
-      const { getHistory } = require('./execution-log.js');
-      const config = loadConfig(cwd);
-      const usageRecords = readTaskUsageRecords(cwd);
-      const taskOutcomeEvents = getHistory(cwd).filter(e => e && e.type === 'task_outcome');
-      const report = computeSavingsFromUsage(usageRecords, taskOutcomeEvents, config.savings_baseline_tier);
-
-      if (args.includes('--json')) {
-        output(report, raw);
-      } else {
-        console.log(formatUsageSavingsTable(report));
-      }
-      break;
-    }
-
-    case 'calculate': {
-      const { calculateSavings } = require('./savings-report.js');
-      // Manual calculation: savings calculate --haiku 50000 --sonnet 100000 --opus 20000
-      const haikuIdx = args.indexOf('--haiku');
-      const sonnetIdx = args.indexOf('--sonnet');
-      const opusIdx = args.indexOf('--opus');
-
-      const haiku = haikuIdx > -1 ? parseInt(args[haikuIdx + 1]) : 0;
-      const sonnet = sonnetIdx > -1 ? parseInt(args[sonnetIdx + 1]) : 0;
-      const opus = opusIdx > -1 ? parseInt(args[opusIdx + 1]) : 0;
-
-      const result = calculateSavings({
-        haiku: { input: Math.floor(haiku * 0.7), output: Math.floor(haiku * 0.3) },
-        sonnet: { input: Math.floor(sonnet * 0.7), output: Math.floor(sonnet * 0.3) },
-        opus: { input: Math.floor(opus * 0.7), output: Math.floor(opus * 0.3) }
-      });
-
-      output(result, raw);
-      break;
-    }
-
-    default:
-      error('Usage: savings report [--json] | calculate --haiku N --sonnet N --opus N');
-  }
 }
 
 
@@ -6350,7 +6359,7 @@ function cmdVerifyPhaseCompleteness(cwd, phase, raw) {
 // computes which of 5 expected artifacts (test, ui_qa, docs, e2e_plan,
 // verification) a phase's plans were expected to produce, cross-references
 // against what actually landed (via collectPhaseTouchedFiles -- git-diff
-// based, never frontmatter-based), and honors DEFERRED.json waivers. Exits
+// based, never frontmatter-based), and honors the phase's waivers. Exits
 // non-zero (1 = failed checks, 2 = malformed plan/waiver data) so callers can
 // gate on this deterministically instead of trusting self-reported prose.
 
@@ -6419,34 +6428,39 @@ function readE2EGenerationFailure(phaseDir) {
   return parsed.value;
 }
 
-// Shared malformed-JSON-safe reader for a phase's DEFERRED.json waiver file.
-// Single source of truth for: cmdVerifyPhaseGate's waiver lookup, `deferred
-// add`, and `deferred list` (Phase 45-03). An absent file is NOT an error --
-// it means zero waivers. A malformed file (invalid JSON, not an array, or any
-// entry missing step/reason/approver/phase) is ALWAYS surfaced as a typed
-// `malformed_waiver` error -- never silently treated as "no waivers", per
-// 45-01's US-3 acceptance criteria.
-function readDeferredWaivers(cwd, phaseDirRelative) {
-  const deferredPath = path.join(cwd, phaseDirRelative, 'DEFERRED.json');
-  if (!fs.existsSync(deferredPath)) {
-    return { ok: true, waivers: [] };
-  }
-  const content = safeReadFile(deferredPath);
-  if (content === null) {
-    return { ok: false, error: { error: true, type: 'malformed_waiver', context: 'DEFERRED.json', message: 'Could not read DEFERRED.json' } };
-  }
-  const parsed = safeJsonParse(content, 'DEFERRED.json');
-  if (!parsed.ok) {
-    return { ok: false, error: { error: true, type: 'malformed_waiver', context: 'DEFERRED.json', message: parsed.error.message } };
-  }
-  if (!Array.isArray(parsed.value)) {
-    return { ok: false, error: { error: true, type: 'malformed_waiver', context: 'DEFERRED.json', message: 'DEFERRED.json must be an array of waiver entries' } };
-  }
-  const invalidEntry = parsed.value.find(e => !e || typeof e !== 'object' || !e.step || !e.reason || !e.approver || !e.phase);
-  if (invalidEntry !== undefined) {
-    return { ok: false, error: { error: true, type: 'malformed_waiver', context: 'DEFERRED.json', message: 'One or more DEFERRED.json entries missing required fields (step, reason, approver, phase)' } };
-  }
-  return { ok: true, waivers: parsed.value };
+// Waivers and the retry counters are kv rows holding the JSON the old files held: `waivers:<phaseKey>` (array) and
+// `execution-state` (object keyed by phase or phase-plan).
+const kvJson = (db, key, fallback) => JSON.parse(db.prepare('SELECT value FROM kv WHERE key = ?').get(key)?.value ?? fallback);
+const kvPut = (db, key, value) => db.prepare(`INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(key, JSON.stringify(value));
+const waiverKey = (phase) => `waivers:${dispatch.phaseKey(phase)}`;
+const readWaivers = (db, phase) => kvJson(db, waiverKey(phase), '[]');
+
+// One read on a short-lived store connection; a store fault propagates as an error carrying its code.
+function readInStore(cwd, fn) {
+  const db = require('./state-store.js').openStore(cwd);
+  try { return fn(db); } finally { db.close(); }
+}
+
+// Phase verdicts and plan outcomes are kv rows: `verdict:<phaseKey>` = { status, commit, at, form_debt? } and
+// `plan-outcome:<planId>` = { self_check, commit, at }. A missing row, or a store that will not open, reads as not recorded.
+const VERDICT_STATUSES = ['passed', 'gaps_found', 'human_needed'];
+const COMMIT_RE = /^[0-9a-f]{7,40}$/;
+const PLAN_ID_RE = /^(\d+[a-z]?(?:\.\d+)?)-(\d{2,}[a-z]?)$/;
+const verdictKey = (phase) => `verdict:${dispatch.phaseKey(phase)}`;
+const planIdOf = (phase, plan) => `${normalizePhaseName(String(phase))}-${String(plan).padStart(2, '0')}`;
+const outcomeKey = (planId) => `plan-outcome:${planId}`;
+function storedRow(cwd, key) {
+  try { return readInStore(cwd, (db) => kvJson(db, key, 'null')); } catch { return null; }
+}
+// 'passed' | 'failed' | 'not_found' for the plan a `NN-MM-SUMMARY.md` file name belongs to.
+function outcomeOfSummary(cwd, summaryFile) {
+  const m = summaryFile.match(/^(\d+[a-z]?(?:\.\d+)?)-(\d{2,}[a-z]?)-SUMMARY\.md$/);
+  return (m && storedRow(cwd, outcomeKey(planIdOf(m[1], m[2])))?.self_check) || 'not_found';
+}
+
+// The decision ledger rows; a store that will not open reads as an empty ledger (rulings then fail their ledger check).
+function ledgerRecords(cwd) {
+  try { return readInStore(cwd, require('./decisions.js').load); } catch { return []; }
 }
 
 // Best-effort, fire-and-forget Telegram notification fired after a waiver is
@@ -6483,7 +6497,7 @@ function notifyTelegramWaiver(entry) {
   }
 }
 
-// Returns the first waiver entry (from DEFERRED.json) matching this check's
+// Returns the first waiver entry (from the store) matching this check's
 // `step`, the current phase number, and either no plan-scoping or a matching
 // plan. Phase-wide waivers (no `plan` field) match any plan.
 function findPhaseGateWaiver(waivers, step, phaseNumber, planNum) {
@@ -6505,11 +6519,11 @@ function evaluatePhaseGateCheck(type, required, computeSatisfied, waivers, phase
   if (satisfied) {
     return { type, required: true, satisfied: true, waived: false, failure_type: null, detail: 'satisfied' };
   }
-  // A DEFERRED.json entry written before the check was renamed uses the old step name; both names waive it.
+  // A waiver written before the check was renamed uses the old step name; both names waive it.
   const steps = type === 'ui_qa' ? ['ui_qa', 'charlotte_qa'] : [type];
   const waiver = steps.map(step => findPhaseGateWaiver(waivers, step, phaseNumber, null)).find(Boolean);
   if (waiver) {
-    return { type, required: true, satisfied: true, waived: true, failure_type: null, detail: 'waived: DEFERRED.json entry found' };
+    return { type, required: true, satisfied: true, waived: true, failure_type: null, detail: 'waived: waiver entry found' };
   }
   return { type, required: true, satisfied: false, waived: false, failure_type: failureTypeOverride || `missing_${type}`, detail: `${type} check failed` };
 }
@@ -6576,24 +6590,18 @@ function loadPhaseGateInputs(cwd, phaseArg) {
   return { phaseInfo, phaseDir, dirFiles, touchedFiles, touchedWarnings, filesByPlan, hasUi, malformedPlans, validPlans };
 }
 
-// Parses {N}-VERIFICATION.md. Frontmatter via gray-matter; a file without a
-// frontmatter block falls back to the first `status:` line (legacy format).
-function readPhaseVerification(phaseDir, phaseNumber) {
+// {N}-VERIFICATION.md keeps its prose and frontmatter data; the status is the verdict row `phase verdict` recorded (null when absent).
+function readPhaseVerification(cwd, phaseDir, phaseNumber) {
   const fileName = `${phaseNumber}-VERIFICATION.md`;
+  const verdict = storedRow(cwd, verdictKey(phaseNumber));
+  const status = verdict?.status ?? null;
   const content = safeReadFile(path.join(phaseDir, fileName));
-  if (content === null) return { exists: false, fileName, status: null, data: {} };
-  let data = {};
+  if (content === null) return { exists: false, fileName, status, data: {}, formDebt: verdict?.form_debt ?? [] };
   try {
-    data = require('gray-matter')(content).data || {};
+    return { exists: true, fileName, status, data: require('gray-matter')(content).data || {}, formDebt: verdict?.form_debt ?? [] };
   } catch (e) {
-    return { exists: true, fileName, status: 'unparseable', data: {}, parseError: e.message };
+    return { exists: true, fileName, status: 'unparseable', data: {}, formDebt: [], parseError: e.message };
   }
-  let status = data.status !== undefined ? String(data.status).trim() : null;
-  if (status === null) {
-    const m = content.match(/^status:\s*(\S+)/m);
-    status = m ? m[1].trim() : 'unknown';
-  }
-  return { exists: true, fileName, status, data };
 }
 
 // On-disk evidence a phase must carry before it can be gated or completed:
@@ -6611,18 +6619,14 @@ function collectPhaseEvidenceErrors(cwd, phaseNumber, phaseDir, dirFiles, opts =
   }
   for (const planFile of planFiles) {
     const summaryFile = planFile.replace(/-PLAN\.md$/i, '-SUMMARY.md');
-    const summary = dirFiles.includes(summaryFile) ? safeReadFile(path.join(phaseDir, summaryFile)) : null;
-    if (summary === null) {
+    if (!dirFiles.includes(summaryFile)) {
       errors.push(`Plan ${planFile} has no matching SUMMARY.md`);
       continue;
     }
-    const selfCheck = evaluateSummarySelfCheck(summary);
-    if (selfCheck.source !== 'self_check' || selfCheck.status !== 'passed') {
-      const found = selfCheck.source === 'self_check' ? selfCheck.status : 'missing';
-      // A missing section is form; a recorded FAILED is the executor reporting unfinished work.
-      const selfCheckMsg = `${summaryFile} Self-Check is ${found} — must contain "## Self-Check: PASSED"`;
-      if (found === 'missing') pushForm(summaryFile, 'self_check', selfCheckMsg); else errors.push(selfCheckMsg);
-    }
+    const outcome = outcomeOfSummary(cwd, summaryFile);
+    // A missing outcome row is form; a recorded failure is the executor reporting unfinished work.
+    if (outcome === 'not_found') pushForm(summaryFile, 'self_check', `${summaryFile} plan outcome not recorded: run gsd-tools plan complete`);
+    else if (outcome !== 'passed') errors.push(`${summaryFile} Self-Check is ${outcome} — plan outcome must be passed (gsd-tools plan complete)`);
   }
   const plans = planFiles.map(f => ({ planNum: planOverlap.planNumOf(f) }));
   const { warnings, files: touched } = collectPhaseTouchedFiles(cwd, phaseNumber, plans);
@@ -6638,8 +6642,8 @@ function collectPhaseEvidenceErrors(cwd, phaseNumber, phaseDir, dirFiles, opts =
   }
   // A spike has no separate review file: its {N}-VERIFICATION.md (the merged final review) is the record, checked below.
   const spike = rigour.resolveRigour(cwd, phaseNumber, getMilestoneInfo(cwd).version).rigour === 'spike';
-  const ledger = new Map(require('./decisions.js').load(path.join(cwd, '.planning', 'DECISIONS.jsonl')).records.map((r) => [r.id, r.kind]));
-  const verification = readPhaseVerification(phaseDir, phaseNumber);
+  const ledger = new Map(ledgerRecords(cwd).map((r) => [r.id, r.kind]));
+  const verification = readPhaseVerification(cwd, phaseDir, phaseNumber);
   if (!spike && !closedEarlier && !opts.preVerifier) errors.push(...reviewGate.reviewErrors(phaseDir, dirFiles, touched, { risk: riskAddons(cwd, phaseNumber, 'standard'), phaseNumber, ledger, phaseSection: (p) => getPhaseInvariantsText(cwd, p), verificationOpen: verification.exists ? Number(verification.data.open_critical_high) : undefined }));
   // The verifier writes the answer table, so the pre-verifier gate cannot demand it; the final gate does.
   if (spike && !closedEarlier) errors.push(...spikeCheck.answerTableErrors(cwd, phaseDir, dirFiles, { requireTable: !opts.preVerifier }));
@@ -6650,6 +6654,8 @@ function collectPhaseEvidenceErrors(cwd, phaseNumber, phaseDir, dirFiles, opts =
     // intentionally no verification-artifact error
   } else if (!verification.exists) {
     errors.push(`${verification.fileName} not found — verifier must run before phase can be marked complete`);
+  } else if (verification.status === null) {
+    errors.push(`${verification.fileName} verdict not recorded: run gsd-tools phase verdict`);
   } else if (verification.status !== 'passed') {
     errors.push(`${verification.fileName} status is ${verification.status} — must be passed before phase complete`);
   }
@@ -6701,17 +6707,7 @@ function cmdVerifyPhaseGate(cwd, phaseArg, raw, opts = {}) {
   // ui_qa_ran is written by the verifier (Step 8c), so the pre-verifier gate cannot require it either.
   const uiQaCheckRequired = uiQaRequired && !preVerifier;
 
-  // Waiver lookup -- shared with `deferred add`/`deferred list` (45-03) via
-  // readDeferredWaivers(), so all three code paths agree on what counts as a
-  // malformed DEFERRED.json.
-  let waivers = [];
-  let malformedWaiver = null;
-  const deferredResult = readDeferredWaivers(cwd, phaseInfo.directory);
-  if (!deferredResult.ok) {
-    malformedWaiver = { type: 'malformed_waiver', message: deferredResult.error.message };
-  } else {
-    waivers = deferredResult.waivers;
-  }
+  const waivers = readInStore(cwd, (db) => readWaivers(db, phaseInfo.phase_number));
 
   // Docs signal: path-based patterns against touched files, OR keyword
   // patterns against the phase's own *-SUMMARY.md text.
@@ -6777,7 +6773,7 @@ function cmdVerifyPhaseGate(cwd, phaseArg, raw, opts = {}) {
   // The pre-rename code of missing_ui_qa is emitted alongside it for one release so consumers matching either keep working.
   const failures = checks.filter(c => c.failure_type).flatMap(c => (c.failure_type === 'missing_ui_qa' ? ['missing_ui_qa', 'missing_charlotte_qa'] : [c.failure_type]));
   if (evidence.workErrors.length > 0) failures.push('missing_evidence');
-  const passed = failures.length === 0 && form.errors.length === 0 && malformedPlans.length === 0 && !malformedWaiver;
+  const passed = failures.length === 0 && form.errors.length === 0 && malformedPlans.length === 0;
 
   const result = {
     phase: phaseInfo.phase_number,
@@ -6796,14 +6792,11 @@ function cmdVerifyPhaseGate(cwd, phaseArg, raw, opts = {}) {
     work_errors: evidence.workErrors,
     form_errors: form.errors,
   };
-  if (malformedWaiver) result.malformed_waiver = malformedWaiver;
   if (touchedWarnings.length > 0) result.touched_file_warnings = touchedWarnings;
 
   process.stdout.write(JSON.stringify(result, null, 2));
 
-  if (malformedWaiver) {
-    process.exit(2);
-  } else if (malformedPlans.length > 0) {
+  if (malformedPlans.length > 0) {
     process.exit(2);
   } else if (!passed) {
     process.exit(1);
@@ -7575,13 +7568,6 @@ function cmdDeferredAdd(cwd, phaseArg, options, raw) {
     return;
   }
 
-  const existing = readDeferredWaivers(cwd, phaseInfo.directory);
-  if (!existing.ok) {
-    process.stdout.write(JSON.stringify({ ...existing.error, message: `${existing.error.message} — fix DEFERRED.json before adding a new entry` }, null, 2));
-    process.exit(2);
-    return;
-  }
-
   const newEntry = {
     step,
     reason,
@@ -7591,13 +7577,14 @@ function cmdDeferredAdd(cwd, phaseArg, options, raw) {
     plan: plan || null,
   };
 
-  const deferredPath = path.join(cwd, phaseInfo.directory, 'DEFERRED.json');
-  atomicWriteFileSync(deferredPath, JSON.stringify([...existing.waivers, newEntry], null, 2));
-
-  // Fire-and-forget -- must not delay or affect this command's exit.
-  notifyTelegramWaiver(newEntry);
-
-  output({ written: true, entry: newEntry }, raw);
+  withStore(cwd, raw, (db, store) => {
+    store.tx(db, () => {
+      kvPut(db, waiverKey(phaseInfo.phase_number), [...readWaivers(db, phaseInfo.phase_number), newEntry]);
+      insertEvent(db, { type: 'waiver_added', phase: phaseInfo.phase_number, step });
+    });
+    notifyTelegramWaiver(newEntry);
+    return { out: { written: true, entry: newEntry } };
+  });
 }
 
 function cmdDeferredList(cwd, phaseArg, raw) {
@@ -7608,31 +7595,17 @@ function cmdDeferredList(cwd, phaseArg, raw) {
     return;
   }
 
-  const result = readDeferredWaivers(cwd, phaseInfo.directory);
-  if (!result.ok) {
-    process.stdout.write(JSON.stringify(result.error, null, 2));
-    process.exit(2);
-    return;
-  }
-
-  output({ phase: phaseInfo.phase_number, waivers: result.waivers, count: result.waivers.length }, raw);
+  const waivers = readInStore(cwd, (db) => readWaivers(db, phaseInfo.phase_number));
+  output({ phase: phaseInfo.phase_number, waivers, count: waivers.length }, raw);
 }
 
 // ─── Execution State Protocol (MILE-13, Phase 48-03) ─────────────────────────
-// `.planning/execution-state.json` is a per-phase/per-plan retry counter that
+// The `execution-state` kv row is a per-phase/per-plan retry counter that
 // drives autonomous execution's self-healing failure path: `record-failure`
 // increments the counter and returns an `action` of retry (1st failure),
 // debug (2nd failure, below the configurable `max_attempts` ceiling: the one
 // rescue), or escalate (every later failure -- never spawn another debug attempt).
-// `record-success` clears the counter. `get` is a read-only lookup. All three
-// share the same malformed-JSON-safe contract as `deferred add`/`deferred
-// list` (readDeferredWaivers): an absent file means no history (not an
-// error); a malformed file is ALWAYS a loud, typed, non-zero-exit error --
-// never silently reset to `{}`.
-
-function getExecutionStatePath(cwd) {
-  return path.join(cwd, '.planning', 'execution-state.json');
-}
+// `record-success` clears the counter. `get` is a read-only lookup. An absent row means no history.
 
 // Phase-level and plan-level entries for the SAME phase number are
 // independent keys (e.g. "5" vs "5-01") -- recording a failure at one
@@ -7641,37 +7614,14 @@ function computeStateKey(phase, plan) {
   return plan ? `${phase}-${plan}` : `${phase}`;
 }
 
-function readExecutionState(cwd) {
-  const statePath = getExecutionStatePath(cwd);
-  if (!fs.existsSync(statePath)) {
-    return { ok: true, state: {} };
-  }
-  const content = safeReadFile(statePath);
-  if (content === null) {
-    return { ok: false, error: { error: true, type: 'corrupted_execution_state', message: 'Could not read execution-state.json' } };
-  }
-  const parsed = safeJsonParse(content, 'execution-state.json');
-  if (!parsed.ok) {
-    return { ok: false, error: { error: true, type: 'corrupted_execution_state', message: parsed.error.message } };
-  }
-  if (typeof parsed.value !== 'object' || parsed.value === null || Array.isArray(parsed.value)) {
-    return { ok: false, error: { error: true, type: 'corrupted_execution_state', message: 'execution-state.json must be a JSON object keyed by phase/plan' } };
-  }
-  return { ok: true, state: parsed.value };
-}
+const readExecutionState = (db) => kvJson(db, 'execution-state', '{}');
+const writeExecutionState = (db, state) => kvPut(db, 'execution-state', state);
 
-function writeExecutionState(cwd, state) {
-  atomicWriteFileSync(getExecutionStatePath(cwd), JSON.stringify(state, null, 2));
-}
-
-// Pure-ish core of `record-failure`: returns {ok:false,error} on a corrupt state file.
-function applyExecutionStateFailure(cwd, options) {
+// Core of `record-failure`; the caller holds the store transaction.
+function applyExecutionStateFailure(db, cwd, options) {
   const { phase, plan, errorMsg, step, files } = options;
-  const existing = readExecutionState(cwd);
-  if (!existing.ok) return existing;
-
   const key = computeStateKey(phase, plan);
-  const state = existing.state;
+  const state = readExecutionState(db);
   const entry = state[key] || { attempts: 0, history: [] };
   entry.attempts = (entry.attempts || 0) + 1;
   entry.last_error = errorMsg || null;
@@ -7683,90 +7633,54 @@ function applyExecutionStateFailure(cwd, options) {
   if (entry.history.length > 10) {
     entry.history = entry.history.slice(entry.history.length - 10);
   }
-  state[key] = entry;
 
   const maxAttempts = loadConfig(cwd).max_attempts;
   // The rescue debugger runs once per plan: only the 2nd failure returns `debug`; every later one escalates.
   const action = entry.attempts === 1 ? 'retry' : (entry.attempts === 2 && entry.attempts < maxAttempts ? 'debug' : 'escalate');
 
-  writeExecutionState(cwd, state);
+  writeExecutionState(db, { ...state, [key]: entry });
   return {
-    ok: true,
-    result: {
-      key,
-      attempts: entry.attempts,
-      action,
-      max_attempts: maxAttempts,
-      error: entry.last_error,
-      last_step: entry.last_step,
-      files_modified: entry.files_modified,
-    },
+    key,
+    attempts: entry.attempts,
+    action,
+    max_attempts: maxAttempts,
+    error: entry.last_error,
+    last_step: entry.last_step,
+    files_modified: entry.files_modified,
   };
 }
 
 function cmdExecutionStateRecordFailure(cwd, options, raw) {
   if (!options.phase) { error('execution-state record-failure requires --phase'); }
-  const applied = applyExecutionStateFailure(cwd, options);
-  if (!applied.ok) {
-    process.stdout.write(JSON.stringify({ ...applied.error, message: `${applied.error.message} — fix execution-state.json before recording another failure` }, null, 2));
-    process.exit(2);
-    return;
-  }
-  output(applied.result, raw);
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    const result = applyExecutionStateFailure(db, cwd, options);
+    insertEvent(db, { type: 'retry_counter', phase: options.phase, plan: options.plan || null, action: result.action });
+    return { out: result };
+  }));
 }
 
-function applyExecutionStateSuccess(cwd, options) {
-  const existing = readExecutionState(cwd);
-  if (!existing.ok) return existing;
+// Clears a counter and reports whether one existed.
+function clearExecutionState(db, options) {
   const key = computeStateKey(options.phase, options.plan);
-  if (Object.prototype.hasOwnProperty.call(existing.state, key)) {
-    delete existing.state[key];
-    writeExecutionState(cwd, existing.state);
-  }
-  return { ok: true };
+  const { [key]: removed, ...rest } = readExecutionState(db);
+  if (removed !== undefined) writeExecutionState(db, rest);
+  return { cleared: removed !== undefined, key };
 }
 
 function cmdExecutionStateRecordSuccess(cwd, options, raw) {
-  const { phase, plan } = options;
-  if (!phase) { error('execution-state record-success requires --phase'); }
-
-  const existing = readExecutionState(cwd);
-  if (!existing.ok) {
-    process.stdout.write(JSON.stringify({ ...existing.error, message: `${existing.error.message} — fix execution-state.json before recording success` }, null, 2));
-    process.exit(2);
-    return;
-  }
-
-  const key = computeStateKey(phase, plan);
-  const state = existing.state;
-  const cleared = Object.prototype.hasOwnProperty.call(state, key);
-  if (cleared) {
-    delete state[key];
-    writeExecutionState(cwd, state);
-  }
-
-  output({ cleared, key }, raw);
+  if (!options.phase) { error('execution-state record-success requires --phase'); }
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    const out = clearExecutionState(db, options);
+    if (out.cleared) insertEvent(db, { type: 'retry_counter', phase: options.phase, plan: options.plan || null, action: 'cleared' });
+    return { out };
+  }));
 }
 
 function cmdExecutionStateGet(cwd, options, raw) {
-  const { phase, plan } = options;
-  if (!phase) { error('execution-state get requires --phase'); }
-
-  const existing = readExecutionState(cwd);
-  if (!existing.ok) {
-    process.stdout.write(JSON.stringify(existing.error, null, 2));
-    process.exit(2);
-    return;
-  }
-
-  const key = computeStateKey(phase, plan);
-  const entry = existing.state[key];
-  if (!entry) {
-    output({ attempts: 0, key }, raw);
-    return;
-  }
-
-  output({ ...entry, key }, raw);
+  if (!options.phase) { error('execution-state get requires --phase'); }
+  const key = computeStateKey(options.phase, options.plan);
+  const entry = readInStore(cwd, readExecutionState)[key];
+  return output(entry ? { ...entry, key } : { attempts: 0, key }, raw);
 }
 
 function cmdVerifyReferences(cwd, filePath, raw) {
@@ -8635,53 +8549,40 @@ async function cmdRoadmapValidate(cwd, raw) {
 
 // ─── Phase Add ────────────────────────────────────────────────────────────────
 
+// A phases row for a phase the writers add; it follows `afterId`'s milestone, else the active one.
+function insertPhaseRow(db, id, name, afterId) {
+  const milestone = (afterId && db.prepare(`SELECT milestone_id AS m FROM phases WHERE id = ?`).get(afterId)?.m)
+    ?? db.prepare(`SELECT id AS m FROM milestones WHERE status = 'active'`).get()?.m;
+  if (milestone === undefined) return;
+  db.prepare(`INSERT INTO phases (id, milestone_id, name, goal, status, depends_on) VALUES (?, ?, ?, '[To be planned]', 'pending', ?)`)
+    .run(id, milestone, name, JSON.stringify(afterId ? [afterId] : []));
+}
+
+const ROADMAP_NOT_FOUND = { errorText: 'ROADMAP.md not found' };
+
 function cmdPhaseAdd(cwd, description, raw) {
   if (!description) {
     error('description required for phase add');
   }
-
-  const roadmapPath = path.join(cwd, '.planning', 'ROADMAP.md');
-  if (!fs.existsSync(roadmapPath)) {
-    error('ROADMAP.md not found');
-  }
-
-  const content = fs.readFileSync(roadmapPath, 'utf-8');
   const slug = generateSlugInternal(description);
 
-  // Find highest integer phase number
-  const phasePattern = /###\s*Phase\s+(\d+)(?:\.\d+)?:/gi;
-  let maxPhase = 0;
-  let m;
-  while ((m = phasePattern.exec(content)) !== null) {
-    const num = parseInt(m[1], 10);
-    if (num > maxPhase) maxPhase = num;
-  }
+  return withStateWrite(cwd, raw, 'phase add', (db) => {
+    const template = roadmapTemplate(db);
+    if (template === null) return ROADMAP_NOT_FOUND;
+    const maxPhase = Math.max(0, ...db.prepare(`SELECT id FROM phases`).all().map((r) => parseInt(r.id, 10) || 0));
+    const newPhaseNum = maxPhase + 1;
+    const paddedNum = String(newPhaseNum).padStart(2, '0');
+    const dirName = `${paddedNum}-${slug.slice(0, 60).replace(/-+$/, '')}`;
+    fs.mkdirSync(path.join(cwd, '.planning', 'phases', dirName), { recursive: true });
 
-  const newPhaseNum = maxPhase + 1;
-  const paddedNum = String(newPhaseNum).padStart(2, '0');
-  const truncatedSlug = slug.slice(0, 60).replace(/-+$/, '');
-  const dirName = `${paddedNum}-${truncatedSlug}`;
-  const dirPath = path.join(cwd, '.planning', 'phases', dirName);
-
-  // Create directory
-  fs.mkdirSync(dirPath, { recursive: true });
-
-  // Build phase entry
-  const phaseEntry = `\n### Phase ${newPhaseNum}: ${description}\n\n**Goal:** [To be planned]\n**Depends on:** Phase ${maxPhase}\n**Risk domains:** none\n**Plans:** 0 plans\n\nPlans:\n- [ ] TBD (run /gsd:plan-phase ${newPhaseNum} to break down)\n`;
-
-  const updatedContent = roadmapBox.addPhase(content, { num: newPhaseNum, name: description, entry: phaseEntry, prev: maxPhase || null });
-
-  atomicWriteFileSync(roadmapPath, updatedContent);
-
-  const result = {
-    phase_number: newPhaseNum,
-    padded: paddedNum,
-    name: description,
-    slug,
-    directory: `.planning/phases/${dirName}`,
-  };
-
-  output(result, raw, paddedNum);
+    const phaseEntry = `\n### Phase ${newPhaseNum}: ${description}\n\n**Goal:** [To be planned]\n**Depends on:** Phase ${maxPhase}\n**Risk domains:** none\n**Plans:** 0 plans\n\nPlans:\n- [ ] TBD (run /gsd:plan-phase ${newPhaseNum} to break down)\n`;
+    setRoadmapTemplate(db, roadmapBox.addPhase(template, { num: newPhaseNum, name: description, entry: phaseEntry, prev: maxPhase || null }));
+    insertPhaseRow(db, paddedNum, description, maxPhase > 0 ? String(maxPhase).padStart(2, '0') : null);
+    return {
+      out: { phase_number: newPhaseNum, padded: paddedNum, name: description, slug, directory: `.planning/phases/${dirName}` },
+      rawValue: paddedNum,
+    };
+  }, ['ROADMAP.md', 'STATE.md']);
 }
 
 // ─── Phase Insert (Decimal) ──────────────────────────────────────────────────
@@ -8690,78 +8591,39 @@ function cmdPhaseInsert(cwd, afterPhase, description, raw) {
   if (!afterPhase || !description) {
     error('after-phase and description required for phase insert');
   }
-
-  const roadmapPath = path.join(cwd, '.planning', 'ROADMAP.md');
-  if (!fs.existsSync(roadmapPath)) {
-    error('ROADMAP.md not found');
-  }
-
-  const content = fs.readFileSync(roadmapPath, 'utf-8');
   const slug = generateSlugInternal(description);
 
-  // Verify target phase exists
-  const afterPhaseEscaped = afterPhase.replace(/\./g, '\\.');
-  const targetPattern = new RegExp(`###\\s*Phase\\s+${afterPhaseEscaped}:`, 'i');
-  if (!targetPattern.test(content)) {
-    error(`Phase ${afterPhase} not found in ROADMAP.md`);
-  }
-
-  // Calculate next decimal using existing logic
-  const phasesDir = path.join(cwd, '.planning', 'phases');
-  const normalizedBase = normalizePhaseName(afterPhase);
-  let existingDecimals = [];
-
-  try {
-    const entries = fs.readdirSync(phasesDir, { withFileTypes: true });
-    const dirs = entries.filter(e => e.isDirectory()).map(e => e.name);
-    const decimalPattern = new RegExp(`^${normalizedBase}\\.(\\d+)`);
-    for (const dir of dirs) {
-      const dm = dir.match(decimalPattern);
-      if (dm) existingDecimals.push(parseInt(dm[1], 10));
+  return withStateWrite(cwd, raw, 'phase insert', (db) => {
+    const content = roadmapTemplate(db);
+    if (content === null) return ROADMAP_NOT_FOUND;
+    if (!new RegExp(`###\\s*Phase\\s+${afterPhase.replace(/\./g, '\\.')}:`, 'i').test(content)) {
+      return { errorText: `Phase ${afterPhase} not found in ROADMAP.md` };
     }
-  } catch {}
 
-  const nextDecimal = existingDecimals.length === 0 ? 1 : Math.max(...existingDecimals) + 1;
-  const decimalPhase = `${normalizedBase}.${nextDecimal}`;
-  const truncatedSlug = slug.slice(0, 60).replace(/-+$/, '');
-  const dirName = `${decimalPhase}-${truncatedSlug}`;
-  const dirPath = path.join(cwd, '.planning', 'phases', dirName);
+    const normalizedBase = normalizePhaseName(afterPhase);
+    const decimalOf = new RegExp(`^${normalizedBase}\\.(\\d+)`);
+    const dirs = fs.existsSync(path.join(cwd, '.planning', 'phases')) ? fs.readdirSync(path.join(cwd, '.planning', 'phases')) : [];
+    const known = [...dirs, ...db.prepare(`SELECT id FROM phases`).all().map((r) => r.id)];
+    const decimals = known.flatMap((n) => { const dm = n.match(decimalOf); return dm ? [parseInt(dm[1], 10)] : []; });
+    const decimalPhase = `${normalizedBase}.${Math.max(0, ...decimals) + 1}`;
+    const dirName = `${decimalPhase}-${slug.slice(0, 60).replace(/-+$/, '')}`;
+    fs.mkdirSync(path.join(cwd, '.planning', 'phases', dirName), { recursive: true });
 
-  // Create directory
-  fs.mkdirSync(dirPath, { recursive: true });
-
-  // Build phase entry
-  const phaseEntry = `\n### Phase ${decimalPhase}: ${description} (INSERTED)\n\n**Goal:** [Urgent work - to be planned]\n**Depends on:** Phase ${afterPhase}\n**Risk domains:** none\n**Plans:** 0 plans\n\nPlans:\n- [ ] TBD (run /gsd:plan-phase ${decimalPhase} to break down)\n`;
-
-  const updatedContent = roadmapBox.addPhase(content, { num: decimalPhase, name: `${description} (INSERTED)`, entry: phaseEntry, prev: afterPhase, inline: true });
-  atomicWriteFileSync(roadmapPath, updatedContent);
-
-  const result = {
-    phase_number: decimalPhase,
-    after_phase: afterPhase,
-    name: description,
-    slug,
-    directory: `.planning/phases/${dirName}`,
-  };
-
-  output(result, raw, decimalPhase);
+    const phaseEntry = `\n### Phase ${decimalPhase}: ${description} (INSERTED)\n\n**Goal:** [Urgent work - to be planned]\n**Depends on:** Phase ${afterPhase}\n**Risk domains:** none\n**Plans:** 0 plans\n\nPlans:\n- [ ] TBD (run /gsd:plan-phase ${decimalPhase} to break down)\n`;
+    setRoadmapTemplate(db, roadmapBox.addPhase(content, { num: decimalPhase, name: `${description} (INSERTED)`, entry: phaseEntry, prev: afterPhase, inline: true }));
+    insertPhaseRow(db, decimalPhase, description, normalizedBase);
+    return {
+      out: { phase_number: decimalPhase, after_phase: afterPhase, name: description, slug, directory: `.planning/phases/${dirName}` },
+      rawValue: decimalPhase,
+    };
+  }, ['ROADMAP.md', 'STATE.md']);
 }
 
 // ─── Phase Remove ─────────────────────────────────────────────────────────────
 
-function cmdPhaseRemove(cwd, targetPhase, options, raw) {
-  if (!targetPhase) {
-    error('phase number required for phase remove');
-  }
-
-  const roadmapPath = path.join(cwd, '.planning', 'ROADMAP.md');
+// The phase directories of `phase remove`: delete the target's, renumber the later ones. Disk only; the store follows.
+function removePhaseOnDisk(cwd, targetPhase, force) {
   const phasesDir = path.join(cwd, '.planning', 'phases');
-  const force = options.force || false;
-
-  if (!fs.existsSync(roadmapPath)) {
-    error('ROADMAP.md not found');
-  }
-
   // Normalize the target
   const normalized = normalizePhaseName(targetPhase);
   const isDecimal = targetPhase.includes('.');
@@ -8780,7 +8642,7 @@ function cmdPhaseRemove(cwd, targetPhase, options, raw) {
     const files = fs.readdirSync(targetPath);
     const summaries = files.filter(f => f.endsWith('-SUMMARY.md') || f === 'SUMMARY.md');
     if (summaries.length > 0) {
-      error(`Phase ${targetPhase} has ${summaries.length} executed plan(s). Use --force to remove anyway.`);
+      return { errorText: `Phase ${targetPhase} has ${summaries.length} executed plan(s). Use --force to remove anyway.` };
     }
   }
 
@@ -8901,9 +8763,12 @@ function cmdPhaseRemove(cwd, targetPhase, options, raw) {
     } catch {}
   }
 
-  // Update ROADMAP.md
-  let roadmapContent = fs.readFileSync(roadmapPath, 'utf-8');
+  return { targetDir, renamedDirs, renamedFiles };
+}
 
+// Pure: the roadmap text without the target phase, later integer phases renumbered.
+function removePhaseFromRoadmap(content, targetPhase, normalized, isDecimal) {
+  let roadmapContent = content;
   // Remove the target phase section
   const targetEscaped = targetPhase.replace(/\./g, '\\.');
   const sectionPattern = new RegExp(
@@ -8965,39 +8830,60 @@ function cmdPhaseRemove(cwd, targetPhase, options, raw) {
     }
   }
 
-  atomicWriteFileSync(roadmapPath, roadmapContent);
+  return roadmapContent;
+}
 
-  // Update STATE.md phase count
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  if (fs.existsSync(statePath)) {
-    let stateContent = fs.readFileSync(statePath, 'utf-8');
-    // Update "Total Phases" field
-    const totalPattern = /(\*\*Total Phases:\*\*\s*)(\d+)/;
-    const totalMatch = stateContent.match(totalPattern);
-    if (totalMatch) {
-      const oldTotal = parseInt(totalMatch[2], 10);
-      stateContent = stateContent.replace(totalPattern, `$1${oldTotal - 1}`);
-    }
-    // Update "Phase: X of Y" pattern
-    const ofPattern = /(\bof\s+)(\d+)(\s*(?:\(|phases?))/i;
-    const ofMatch = stateContent.match(ofPattern);
-    if (ofMatch) {
-      const oldTotal = parseInt(ofMatch[2], 10);
-      stateContent = stateContent.replace(ofPattern, `$1${oldTotal - 1}$3`);
-    }
-    atomicWriteFileSync(statePath, stateContent);
+// Renumbering after a removal: every phases row after the removed one moves down by one, plans and events with it.
+function renumberPhaseRows(db, normalized, isDecimal) {
+  const [removedInt, removedDec] = normalized.split('.').map(Number);
+  const moves = db.prepare(`SELECT id FROM phases`).all().flatMap((r) => {
+    const m = r.id.match(/^(\d+)(?:\.(\d+))?$/);
+    if (!m) return [];
+    const [int, dec] = [Number(m[1]), m[2] === undefined ? null : Number(m[2])];
+    if (isDecimal) return int === removedInt && dec > removedDec ? [{ from: r.id, int, dec, to: `${m[1]}.${dec - 1}` }] : [];
+    return int > removedInt ? [{ from: r.id, int, dec, to: `${String(int - 1).padStart(2, '0')}${dec === null ? '' : `.${dec}`}` }] : [];
+  }).sort((a, b) => a.int - b.int || (a.dec ?? 0) - (b.dec ?? 0));
+  db.pragma('defer_foreign_keys = ON');
+  moves.forEach(({ from, to }) => {
+    db.prepare(`UPDATE phases SET id = ? WHERE id = ?`).run(to, from);
+    db.prepare(`UPDATE plans SET phase_id = ?, id = ? || substr(id, ?) WHERE phase_id = ?`).run(to, to, from.length + 1, from);
+    db.prepare(`UPDATE run_events SET phase_id = ? WHERE phase_id = ?`).run(to, from);
+    db.prepare(`UPDATE run_events SET plan_id = ? || substr(plan_id, ?) WHERE plan_id LIKE ? || '-%'`).run(to, from.length + 1, from);
+    db.prepare(`UPDATE decisions SET phase_id = ? WHERE phase_id = ?`).run(to, from);
+  });
+}
+
+function cmdPhaseRemove(cwd, targetPhase, options, raw) {
+  if (!targetPhase) {
+    error('phase number required for phase remove');
   }
+  const normalized = normalizePhaseName(targetPhase);
+  const isDecimal = targetPhase.includes('.');
 
-  const result = {
-    removed: targetPhase,
-    directory_deleted: targetDir || null,
-    renamed_directories: renamedDirs,
-    renamed_files: renamedFiles,
-    roadmap_updated: true,
-    state_updated: fs.existsSync(statePath),
-  };
+  return withStateWrite(cwd, raw, 'phase remove', (db) => {
+    const template = roadmapTemplate(db);
+    if (template === null) return ROADMAP_NOT_FOUND;
+    const disk = removePhaseOnDisk(cwd, targetPhase, options.force || false);
+    if (disk.errorText) return disk;
 
-  output(result, raw);
+    setRoadmapTemplate(db, removePhaseFromRoadmap(template, targetPhase, normalized, isDecimal));
+    db.prepare(`DELETE FROM phases WHERE id = ?`).run(normalized);
+    renumberPhaseRows(db, normalized, isDecimal);
+    const total = fieldRead(db, 'Total Phases');
+    if (total !== null) fieldWrite(db, 'Total Phases', total.replace(/\d+/, (n) => String(Number(n) - 1)));
+    const position = fieldRead(db, 'Phase');
+    if (position !== null) fieldWrite(db, 'Phase', position.replace(/(\bof\s+)(\d+)(\s*(?:\(|phases?))/i, (_m, a, n, z) => `${a}${Number(n) - 1}${z}`));
+    return {
+      out: {
+        removed: targetPhase,
+        directory_deleted: disk.targetDir || null,
+        renamed_directories: disk.renamedDirs,
+        renamed_files: disk.renamedFiles,
+        roadmap_updated: true,
+        state_updated: stateTemplate(db) !== null,
+      },
+    };
+  }, ['ROADMAP.md', 'STATE.md']);
 }
 
 // ─── Roadmap Progress-Table Row Rewriter ────────────────────────────────────
@@ -9193,7 +9079,7 @@ function cmdRoadmapUpdatePlanProgress(cwd, phaseNum, raw) {
   const isComplete = summaryCount >= planCount;
   // Executed is not verified: "Complete" and the checkbox wait for a passed {N}-VERIFICATION.md (written by the verifier).
   const verified = isComplete && phaseInfo.directory
-    && readPhaseVerification(path.join(cwd, phaseInfo.directory), phaseInfo.phase_number).status === 'passed';
+    && readPhaseVerification(cwd, path.join(cwd, phaseInfo.directory), phaseInfo.phase_number).status === 'passed';
   const status = verified ? 'Complete' : isComplete ? 'Executed' : summaryCount > 0 ? 'In Progress' : 'Planned';
   const today = new Date().toISOString().split('T')[0];
 
@@ -9202,73 +9088,81 @@ function cmdRoadmapUpdatePlanProgress(cwd, phaseNum, raw) {
     return;
   }
 
-  let roadmapContent = fs.readFileSync(roadmapPath, 'utf-8');
   const phaseEscaped = phaseNum.replace('.', '\\.');
+  const phaseId = normalizePhaseName(phaseNum);
 
-  // Progress table row: rewrite ONLY the progress/status cell, located by the
-  // header row that governs it. Positional/fixed-column assumptions corrupted
-  // rows in 3-, 4-, and 5-column layouts (wrote the count into the
-  // Requirements or Flag cell and dropped the row's real status text); see the
-  // Roadmap Progress-Table Row Rewriter block above.
-  const progressToken = `${summaryCount}/${planCount}`;
-  const tableResult = updateProgressTableRow(
-    roadmapContent,
-    phaseEscaped,
-    (existing) => {
-      const text = existing.trim();
-      if (text === '') return `${status} (${progressToken} plans)`;
-      // Retarget an existing tally in place; otherwise append one. The
-      // lifecycle word is re-stated from disk (plans vs summaries), the prose
-      // after it is the roadmap author's and is preserved verbatim.
-      const lifecycle = text.match(/^(\W*)(not started|in progress|complete|completed|executed|planned|blocked)\b/i);
-      const rest = (lifecycle ? text.slice(lifecycle[0].length) : text).trim();
-      // Keep any markdown emphasis wrapping the lifecycle word, drop the word.
-      const leadWithWord = lifecycle
-        ? text.slice(0, lifecycle[0].length) + (text[lifecycle[0].length] === ' ' ? ' ' : '')
-        : '';
-      const leadPrefix = lifecycle ? lifecycle[1] : '';
-      const sameWord = lifecycle && lifecycle[2].toLowerCase() === status.toLowerCase();
-      const head = sameWord ? leadWithWord : `${leadPrefix}${status} `;
-      if (rest === '') return `${head}(${progressToken} plans)`.trim();
-      const retargeted = PLAN_TALLY_RE.test(rest)
-        ? rest.replace(PLAN_TALLY_RE, `${progressToken} plans`)
-        : `${rest} (${progressToken} plans)`;
-      return `${head}${retargeted}`.trim();
-    },
-    (existing) => renderPlansCell(existing, progressToken),
-  );
-  roadmapContent = tableResult.content;
-  const tableUpdated = tableResult.updated;
-  const headerColumnCount = tableResult.header_columns ?? null;
+  return withStateWrite(cwd, raw, 'roadmap update-plan-progress', (db) => {
+    let roadmapContent = roadmapTemplate(db);
+    if (roadmapContent === null) return { out: { updated: false, reason: 'ROADMAP.md not found', plan_count: planCount, summary_count: summaryCount }, rawValue: 'no roadmap' };
 
-  const planCountText = verified
-    ? `${summaryCount}/${planCount} plans complete`
-    : `${summaryCount}/${planCount} plans executed`;
-  roadmapContent = retargetPhasePlansLine(roadmapContent, phaseEscaped, planCountText);
+    const progressToken = `${summaryCount}/${planCount}`;
+    const tableResult = updateProgressTableRow(
+      roadmapContent,
+      phaseEscaped,
+      (existing) => {
+        const text = existing.trim();
+        if (text === '') return `${status} (${progressToken} plans)`;
+        // Retarget an existing tally in place; otherwise append one. The
+        // lifecycle word is re-stated from disk (plans vs summaries), the prose
+        // after it is the roadmap author's and is preserved verbatim.
+        const lifecycle = text.match(/^(\W*)(not started|in progress|complete|completed|executed|planned|blocked)\b/i);
+        const rest = (lifecycle ? text.slice(lifecycle[0].length) : text).trim();
+        // Keep any markdown emphasis wrapping the lifecycle word, drop the word.
+        const leadWithWord = lifecycle
+          ? text.slice(0, lifecycle[0].length) + (text[lifecycle[0].length] === ' ' ? ' ' : '')
+          : '';
+        const leadPrefix = lifecycle ? lifecycle[1] : '';
+        const sameWord = lifecycle && lifecycle[2].toLowerCase() === status.toLowerCase();
+        const head = sameWord ? leadWithWord : `${leadPrefix}${status} `;
+        if (rest === '') return `${head}(${progressToken} plans)`.trim();
+        const retargeted = PLAN_TALLY_RE.test(rest)
+          ? rest.replace(PLAN_TALLY_RE, `${progressToken} plans`)
+          : `${rest} (${progressToken} plans)`;
+        return `${head}${retargeted}`.trim();
+      },
+      (existing) => renderPlansCell(existing, progressToken),
+    );
+    roadmapContent = tableResult.content;
+    const tableUpdated = tableResult.updated;
+    const headerColumnCount = tableResult.header_columns ?? null;
 
-  // Only a verified phase gets its checkbox
-  if (verified) {
-    roadmapContent = roadmapBox.tickCheckbox(roadmapContent, phaseNum, ` (completed ${today})`);
-  }
+    const planCountText = verified
+      ? `${summaryCount}/${planCount} plans complete`
+      : `${summaryCount}/${planCount} plans executed`;
+    roadmapContent = retargetPhasePlansLine(roadmapContent, phaseEscaped, planCountText);
 
-  atomicWriteFileSync(roadmapPath, roadmapContent);
+    // Only a verified phase gets its checkbox
+    if (verified) {
+      roadmapContent = roadmapBox.tickCheckbox(roadmapContent, phaseNum, ` (completed ${today})`);
+    }
+    setRoadmapTemplate(db, roadmapContent);
+    if (db.prepare(`SELECT 1 FROM phases WHERE id = ?`).get(phaseId) !== undefined) {
+      upsertPlans(db, planRowsOnDisk(cwd, { id: phaseId }));
+      const rowStatus = verified ? 'completed' : summaryCount > 0 ? 'in_progress' : null;
+      if (rowStatus !== null) db.prepare(`UPDATE phases SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(rowStatus, phaseId);
+    }
 
-  const tableFailed = !tableResult.updated && Boolean(tableResult.reason) && tableResult.reason !== 'no cell change requested';
-  if (tableFailed) process.stderr.write(`Error: progress table row for phase ${phaseNum} not updated: ${tableResult.reason}\n`);
-  output({
-    updated: true,
-    phase: phaseNum,
-    plan_count: planCount,
-    summary_count: summaryCount,
-    table_update_skipped: tableResult.updated ? null : (tableResult.reason || null),
-    status,
-    complete: verified,
-    executed: isComplete,
-    pending_verification: isComplete && !verified,
-    table_updated: tableUpdated,
-    table_header_columns: headerColumnCount,
-    ...(tableFailed ? { error: `progress table row for phase ${phaseNum} not updated: ${tableResult.reason}` } : {}),
-  }, raw, `${summaryCount}/${planCount} ${status}`, tableFailed ? 1 : 0);
+    const tableFailed = !tableResult.updated && Boolean(tableResult.reason) && tableResult.reason !== 'no cell change requested';
+    if (tableFailed) process.stderr.write(`Error: progress table row for phase ${phaseNum} not updated: ${tableResult.reason}\n`);
+    return {
+      out: {
+        updated: true,
+        phase: phaseNum,
+        plan_count: planCount,
+        summary_count: summaryCount,
+        table_update_skipped: tableResult.updated ? null : (tableResult.reason || null),
+        status,
+        complete: verified,
+        executed: isComplete,
+        pending_verification: isComplete && !verified,
+        table_updated: tableUpdated,
+        table_header_columns: headerColumnCount,
+        ...(tableFailed ? { error: `progress table row for phase ${phaseNum} not updated: ${tableResult.reason}` } : {}),
+      },
+      rawValue: `${summaryCount}/${planCount} ${status}`,
+      exitCode: tableFailed ? 1 : 0,
+    };
+  }, ['ROADMAP.md', 'STATE.md']);
 }
 
 // ─── Requirements Mark Complete ───────────────────────────────────────────────
@@ -9369,7 +9263,7 @@ function phaseTruth(cwd, phaseNum) {
     return { phase: String(phaseNum), complete: false, errors: [`phase directory unreadable: ${e.message}`] };
   }
   const split = collectPhaseFormErrors(cwd, phaseInfo, phaseDir, dirFiles);
-  const recordedDebt = Array.isArray(split.evidence.verification.data.form_debt) ? split.evidence.verification.data.form_debt : [];
+  const recordedDebt = split.evidence.verification.formDebt;
   const workErrors = [...split.workErrors];
   // The unset checkbox only says `phase complete` has not run: it blocks completion but is not missing work, so a
   // form-only phase can be closed with `phase complete --form-debt` (roadmap record: complete_form_debt).
@@ -9380,7 +9274,7 @@ function phaseTruth(cwd, phaseNum) {
   return { phase: String(phaseNum), complete: errors.length === 0, errors, work_errors: workErrors, form_errors: formErrors, form_debt: recordedDebt };
 }
 
-// Form debt of every ROADMAP phase, read from VERIFICATION frontmatter (written by `phase complete --form-debt`).
+// Form debt of every ROADMAP phase, read from the verdict rows (written by `phase complete --form-debt`).
 function milestoneFormDebt(cwd) {
   const content = safeReadFile(path.join(cwd, '.planning', 'ROADMAP.md'));
   if (content === null) return [];
@@ -9389,11 +9283,71 @@ function milestoneFormDebt(cwd) {
     .filter((d) => d.items.length > 0);
 }
 
+const flagOf = (args, name) => { const i = args.indexOf(name); return i !== -1 ? args[i + 1] : undefined; };
+
+// phase verdict <N> --status passed|gaps_found|human_needed --commit <sha>: the verdict row, the phase status and the event in one transaction.
+function cmdPhaseVerdict(cwd, args, raw) {
+  const phaseNum = args[0];
+  if (!phaseNum || phaseNum.startsWith('--')) error('phase verdict: phase number required');
+  const status = flagOf(args, '--status');
+  const commit = flagOf(args, '--commit');
+  if (!VERDICT_STATUSES.includes(status)) error(`phase verdict: --status must be one of ${VERDICT_STATUSES.join(', ')}`);
+  if (!COMMIT_RE.test(commit ?? '')) error('phase verdict: --commit must be a commit sha (7 to 40 hex digits)');
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    if (!knownPhase(cwd, db, phaseNum)) return refusal(`phase verdict: phase ${phaseNum} not found`);
+    const row = db.prepare(`SELECT status FROM phases WHERE id = ?`).get(normalizePhaseName(phaseNum));
+    kvPut(db, verdictKey(phaseNum), { ...kvJson(db, verdictKey(phaseNum), '{}'), status, commit, at: new Date().toISOString() });
+    const phaseStatus = status !== 'passed' ? status : row?.status === 'completed' ? 'completed' : 'in_progress';
+    db.prepare(`UPDATE phases SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(phaseStatus, normalizePhaseName(phaseNum));
+    insertEvent(db, { type: 'phase_verdict', phase: dispatch.phaseKey(phaseNum), status, commit });
+    return { out: { phase: phaseNum, status, commit, recorded: true } };
+  }));
+}
+
+// plan complete <planId> --self-check passed|failed --commit <sha>: the plan outcome row, the plan status and the event in one transaction.
+function cmdPlanComplete(cwd, args, raw) {
+  const m = (args[0] ?? '').match(PLAN_ID_RE);
+  if (!m) error('plan complete: plan id required (for example 07-01)');
+  const selfCheck = flagOf(args, '--self-check');
+  const commit = flagOf(args, '--commit');
+  if (!['passed', 'failed'].includes(selfCheck)) error('plan complete: --self-check must be passed or failed');
+  if (!COMMIT_RE.test(commit ?? '')) error('plan complete: --commit must be a commit sha (7 to 40 hex digits)');
+  const planId = planIdOf(m[1], m[2]);
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    if (!knownPlan(cwd, db, m[1], m[2])) return refusal(`plan complete: plan ${args[0]} not found`);
+    kvPut(db, outcomeKey(planId), { self_check: selfCheck, commit, at: new Date().toISOString() });
+    db.prepare(`UPDATE plans SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(selfCheck === 'passed' ? 'completed' : 'in_progress', planId);
+    insertEvent(db, { type: 'plan_complete', phase: dispatch.phaseKey(m[1]), plan: planId, self_check: selfCheck, commit });
+    return { out: { plan: args[0], self_check: selfCheck, commit, recorded: true } };
+  }));
+}
+
+// finding next <phase>: the next review finding id `<phase>-R<NN>`, counted in kv `seq:finding:<phaseKey>`; the first call
+// continues after the highest id in {N}-REVIEW.md. Counter, event and answer share one transaction.
+function cmdFindingNext(cwd, args, raw) {
+  const phase = args[0];
+  if (!/^\d+[a-z]?(\.\d+)?$/.test(phase ?? '')) error('finding next: phase number required (for example 7 or 3.1)');
+  const key = `seq:finding:${dispatch.phaseKey(phase)}`;
+  const highestOnDisk = () => {
+    const info = findPhaseInternal(cwd, phase);
+    const text = info ? safeReadFile(path.join(cwd, info.directory, `${info.phase_number}-REVIEW.md`)) : null;
+    const own = new RegExp(`(?<![\\d.])0*${dispatch.phaseKey(phase).replace('.', '\\.')}-R(\\d+)`, 'g');
+    return Math.max(0, ...[...(text ?? '').matchAll(own)].map((m) => Number(m[1])));
+  };
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    const n = kvJson(db, key, 'null') ?? highestOnDisk();
+    const id = `${phase}-R${String(n + 1).padStart(2, '0')}`;
+    kvPut(db, key, n + 1);
+    insertEvent(db, { type: 'finding_id', phase: dispatch.phaseKey(phase), id });
+    return { out: { id } };
+  }));
+}
+
 const CHECKPOINT_STEPS = ['discuss', 'research', 'plan', 'execute', 'verify'];
 const CHECKPOINT_STATUSES = ['complete', 'skipped', 'gray_areas_identified', 'failed', 'passed', 'gaps_found', 'human_needed'];
 
-// The single writer of the phase CHECKPOINT.json (shape: agents/gsd-phase-coordinator.md
-// checkpoint_protocol). `phase complete` reads it; execute-phase and the coordinator write it here.
+// The single writer of the phase checkpoint row (shape: agents/gsd-phase-coordinator.md checkpoint_protocol): the row and
+// its event share one transaction. `phase complete` reads it; execute-phase and the coordinator write it here.
 function cmdPhaseCheckpoint(cwd, args, raw) {
   const phaseNum = args[0];
   if (!phaseNum || phaseNum.startsWith('--')) error('phase checkpoint: phase number required');
@@ -9421,9 +9375,32 @@ function cmdPhaseCheckpoint(cwd, args, raw) {
     key_context: flag('--key-context') || '',
     resume_from: resumeFrom,
   };
-  const target = path.join(cwd, phaseInfo.directory, 'CHECKPOINT.json');
-  atomicWriteFileSync(target, JSON.stringify(checkpoint, null, 2) + '\n');
-  output({ written: true, path: path.relative(cwd, target), ...checkpoint }, raw);
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    kvPut(db, phaseCheckpointKey(phaseInfo.phase_number), checkpoint);
+    insertEvent(db, { type: 'checkpoint', phase: dispatch.phaseKey(phaseInfo.phase_number), step, status });
+    return { out: { written: true, ...checkpoint } };
+  }));
+}
+
+// plan checkpoint <planId> --task <n> --commit <sha> --next <n> writes the plan's resume point; without --task it prints it.
+function cmdPlanCheckpoint(cwd, args, raw) {
+  const m = (args[0] ?? '').match(PLAN_ID_RE);
+  if (!m) error('plan checkpoint: plan id required (for example 07-01)');
+  const planId = planIdOf(m[1], m[2]);
+  const task = flagOf(args, '--task');
+  if (task === undefined) {
+    return withStore(cwd, raw, (db) => ({ out: kvJson(db, taskCheckpointKey(planId), JSON.stringify({ plan: planId, exists: false })) }));
+  }
+  const next = flagOf(args, '--next');
+  const commit = flagOf(args, '--commit');
+  if (!/^\d+$/.test(task) || !/^\d+$/.test(next ?? '')) error('plan checkpoint: --task and --next must be whole numbers');
+  if (!COMMIT_RE.test(commit ?? '')) error('plan checkpoint: --commit must be a commit sha (7 to 40 hex digits)');
+  const row = { plan: planId, last_completed_task: Number(task), task_commit_hash: commit, next_task_index: Number(next), timestamp: new Date().toISOString() };
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    kvPut(db, taskCheckpointKey(planId), row);
+    insertEvent(db, { type: 'task_checkpoint', phase: dispatch.phaseKey(m[1]), plan: planId, task: row.last_completed_task });
+    return { out: row };
+  }));
 }
 
 // ─── Phase Complete (Transition) ──────────────────────────────────────────────
@@ -9433,9 +9410,6 @@ function cmdPhaseComplete(cwd, phaseNum, raw, opts = {}) {
     error('phase number required for phase complete');
   }
 
-  const roadmapPath = path.join(cwd, '.planning', 'ROADMAP.md');
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
-  const phasesDir = path.join(cwd, '.planning', 'phases');
   const today = new Date().toISOString().split('T')[0];
 
   // Verify phase info
@@ -9474,17 +9448,12 @@ function cmdPhaseComplete(cwd, phaseNum, raw, opts = {}) {
       completenessErrors.push(...open.workErrors, ...(opts.formDebt ? [] : formItems));
       if (opts.formDebt && open.workErrors.length === 0) formDebtItems = formItems;
 
-      // 3. CHECKPOINT.json must exist with last_step: verify
-      const checkpointPath = path.join(phaseDirPath, 'CHECKPOINT.json');
-      if (!fs.existsSync(checkpointPath)) {
-        completenessErrors.push('CHECKPOINT.json not found — phase lifecycle must complete before marking done');
-      } else {
-        try {
-          const checkpoint = JSON.parse(fs.readFileSync(checkpointPath, 'utf-8'));
-          if (checkpoint.last_step !== 'verify') {
-            completenessErrors.push(`CHECKPOINT.json last_step is ${checkpoint.last_step} — must be verify before phase complete`);
-          }
-        } catch { completenessErrors.push('CHECKPOINT.json is malformed — cannot verify phase lifecycle completion'); }
+      // 3. The phase checkpoint row must exist with last_step: verify
+      const checkpoint = storedRow(cwd, phaseCheckpointKey(phaseInfo.phase_number));
+      if (checkpoint === null) {
+        completenessErrors.push('checkpoint not recorded — phase lifecycle must complete before marking done (gsd-tools phase checkpoint)');
+      } else if (checkpoint.last_step !== 'verify') {
+        completenessErrors.push(`checkpoint last_step is ${checkpoint.last_step} — must be verify before phase complete`);
       }
 
       if (completenessErrors.length > 0) {
@@ -9500,149 +9469,104 @@ function cmdPhaseComplete(cwd, phaseNum, raw, opts = {}) {
     }
   }
 
-  if (formDebtItems.length > 0) {
-    const vFile = path.join(cwd, phaseInfo.directory, `${phaseInfo.phase_number}-VERIFICATION.md`);
-    const vText = fs.readFileSync(vFile, 'utf-8');
-    const block = `form_debt:\n${formDebtItems.map((i) => `  - ${JSON.stringify(i)}`).join('\n')}\n`;
-    const m = vText.match(/^---\n([\s\S]*?)\n---/);
-    atomicWriteFileSync(vFile, m
-      ? `---\n${m[1].replace(/^form_debt:\n(?:[ \t]+-.*\n?)*/m, '').replace(/\n*$/, '\n')}${block}---${vText.slice(m[0].length)}`
-      : `---\n${block}---\n${vText}`);
-  }
+  const key = dispatch.phaseKey(phaseNum);
+  const b = phaseBudgetStatus(cwd, key, getHistory(cwd));
+  const event = { type: 'phase_complete', phase: key, budget_class: b.budget_class, wall_minutes_spent: b.wall_minutes_spent, dispatches_spent: b.dispatches_spent, total_wall_minutes: b.total_wall_minutes, total_dispatches: b.total_dispatches, budget_wall_minutes: b.budget_wall_minutes, pct: b.pct, warn: b.warn, breach: b.breach };
+  const windows = dispatchLease.windows(cwd, getHistory(cwd), phaseNum);
+  const notices = dispatchLease.unleasedSpawns(cwd, getHistory(cwd), phaseNum);
 
-  // Update ROADMAP.md: mark phase complete
-  if (fs.existsSync(roadmapPath)) {
-    let roadmapContent = fs.readFileSync(roadmapPath, 'utf-8');
-
-    // Checkbox: - [ ] Phase N: → - [x] Phase N: (...completed DATE), on the phase's own line only
-    roadmapContent = roadmapBox.tickCheckbox(roadmapContent, phaseNum, ` (completed ${today})`);
-
-    // Progress table: update ONLY the status cell, located by header name.
-    // The previous regex hardcoded Status=column 3 / date=column 4, so on any
-    // other layout it overwrote a Requirements or Flag cell and deleted the
-    // row's real status text.
+  return withStateWrite(cwd, raw, 'phase complete', (db) => {
+    let roadmapContent = roadmapTemplate(db);
     const phaseEscaped = phaseNum.replace('.', '\\.');
-    const tableResult = updateProgressTableRow(
-      roadmapContent,
-      phaseEscaped,
-      (existing) => {
-        const text = existing.trim();
-        if (text === '') return `Complete (${today})`;
-        const lifecycle = text.match(/^(\W*)(not started|in progress|complete|completed|executed|planned|blocked)\b/i);
-        const rest = (lifecycle ? text.slice(lifecycle[0].length) : text).trim()
-          .replace(PLAN_TALLY_RE, `${summaryCount}/${planCount} plans`);
-        const leadPrefix = lifecycle ? lifecycle[1] : '';
-        const sameWord = lifecycle && lifecycle[2].toLowerCase() === 'complete';
-        const dated = /\d{4}-\d{2}-\d{2}/.test(text);
-        return `${leadPrefix}${sameWord ? '' : 'Complete '}${rest}${dated ? '' : ` (completed ${today})`}`.trim();
-      },
-      (existing) => renderPlansCell(existing, `${summaryCount}/${planCount}`),
-    );
-    roadmapContent = tableResult.content;
-    if (!tableResult.updated && tableResult.reason) {
-      process.stderr.write(`[gsd] ROADMAP progress row for phase ${phaseNum} left untouched: ${tableResult.reason}\n`);
+    if (roadmapContent !== null) {
+      roadmapContent = roadmapBox.tickCheckbox(roadmapContent, phaseNum, ` (completed ${today})`);
+
+      // Progress table: only the status cell, located by header name.
+      const tableResult = updateProgressTableRow(
+        roadmapContent,
+        phaseEscaped,
+        (existing) => {
+          const text = existing.trim();
+          if (text === '') return `Complete (${today})`;
+          const lifecycle = text.match(/^(\W*)(not started|in progress|complete|completed|executed|planned|blocked)\b/i);
+          const rest = (lifecycle ? text.slice(lifecycle[0].length) : text).trim()
+            .replace(PLAN_TALLY_RE, `${summaryCount}/${planCount} plans`);
+          const leadPrefix = lifecycle ? lifecycle[1] : '';
+          const sameWord = lifecycle && lifecycle[2].toLowerCase() === 'complete';
+          const dated = /\d{4}-\d{2}-\d{2}/.test(text);
+          return `${leadPrefix}${sameWord ? '' : 'Complete '}${rest}${dated ? '' : ` (completed ${today})`}`.trim();
+        },
+        (existing) => renderPlansCell(existing, `${summaryCount}/${planCount}`),
+      );
+      roadmapContent = retargetPhasePlansLine(tableResult.content, phaseEscaped, `${summaryCount}/${planCount} plans complete`);
+      if (!tableResult.updated && tableResult.reason) {
+        process.stderr.write(`[gsd] ROADMAP progress row for phase ${phaseNum} left untouched: ${tableResult.reason}\n`);
+      }
+      setRoadmapTemplate(db, roadmapContent);
     }
+    db.prepare(`UPDATE phases SET status = 'completed', updated_at = datetime('now') WHERE id = ?`).run(normalizePhaseName(phaseNum));
+    if (formDebtItems.length > 0) kvPut(db, verdictKey(phaseNum), { ...kvJson(db, verdictKey(phaseNum), '{}'), form_debt: formDebtItems });
 
-    // Update plan count in phase section
-    roadmapContent = retargetPhasePlansLine(roadmapContent, phaseEscaped, `${summaryCount}/${planCount} plans complete`);
-
-    atomicWriteFileSync(roadmapPath, roadmapContent);
-  }
-
-  // Find next phase: the smallest phase number above the current one, from ROADMAP.md headings
-  // (the authority) merged with phase directories (the directory spelling wins when both exist).
-  let nextPhaseNum = null;
-  let nextPhaseName = null;
-  let isLastPhase = true;
-  let totalPhases = null;
-
-  {
+    // Next phase: the smallest number above this one, from the ROADMAP headings merged with the phase directories (the directory spelling wins).
     const candidates = new Map();
     const currentFloat = parseFloat(phaseNum);
-    if (fs.existsSync(roadmapPath)) {
-      const rm = fs.readFileSync(roadmapPath, 'utf-8');
-      for (const m of rm.matchAll(/^#{2,4}\s*Phase\s+(\d+[a-z]?(?:\.\d+)?)\s*:\s*(.+?)\s*$/gim)) {
+    let totalPhases = null;
+    if (roadmapContent !== null) {
+      for (const m of roadmapContent.matchAll(/^#{2,4}\s*Phase\s+(\d+[a-z]?(?:\.\d+)?)\s*:\s*(.+?)\s*$/gim)) {
         candidates.set(parseFloat(m[1]), { num: m[1], name: m[2] });
       }
       totalPhases = candidates.size;
     }
     try {
-      const dirs = fs.readdirSync(phasesDir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name).sort();
+      const dirs = fs.readdirSync(path.join(cwd, '.planning', 'phases'), { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name).sort();
       for (const dir of dirs) {
         const dm = dir.match(/^(\d+[a-z]?(?:\.\d+)?)-?(.*)/);
         if (!dm) continue;
-        const key = parseFloat(dm[1]);
-        const prior = candidates.get(key);
-        candidates.set(key, { num: dm[1], name: dm[2] || (prior && prior.name) || null });
+        const prior = candidates.get(parseFloat(dm[1]));
+        candidates.set(parseFloat(dm[1]), { num: dm[1], name: dm[2] || (prior && prior.name) || null });
       }
     } catch {}
     const next = [...candidates.keys()].filter(k => k > currentFloat).sort((x, y) => x - y)[0];
-    if (next !== undefined) {
-      nextPhaseNum = candidates.get(next).num;
-      nextPhaseName = candidates.get(next).name;
-      isLastPhase = false;
-    }
-  }
+    const nextPhaseNum = next === undefined ? null : candidates.get(next).num;
+    const nextPhaseName = next === undefined ? null : candidates.get(next).name;
+    const isLastPhase = next === undefined;
 
-  // Update STATE.md
-  if (fs.existsSync(statePath)) {
-    let stateContent = fs.readFileSync(statePath, 'utf-8');
-    const set = (field, value) => { stateContent = stateReplaceFieldTolerant(stateContent, field, value) || stateContent; };
-    const phaseTotal = (stateContent.match(/^\s*Phase:\s*\d+[a-z]?(?:\.\d+)?\s+of\s+(\d+)/im) || [])[1] || totalPhases;
-
-    // Parallel lanes: a position held by another phase stays (Platform: completing 418a moved it off a running 413.1).
-    const positionPhase = (stateContent.match(/^\s*(?:\*\*Current Phase:\*\*|Phase:)\s*(\d+[a-z]?(?:\.\d+)?)/im) || [])[1];
-    const movePosition = !positionPhase || normalizePhaseName(positionPhase) === normalizePhaseName(String(phaseNum));
+    const phaseTotal = (fieldRead(db, 'Phase')?.match(/^\s*\d+[a-z]?(?:\.\d+)?\s+of\s+(\d+)/i) || [])[1] || totalPhases;
+    // Parallel lanes: a position held by another unfinished phase stays; one held by a completed phase moves.
+    const positionPhase = (fieldRead(db, 'Current Phase') ?? fieldRead(db, 'Phase') ?? '').match(/^\s*(\d+[a-z]?(?:\.\d+)?)/)?.[1];
+    const holderDone = positionPhase && db.prepare(`SELECT status FROM phases WHERE id = ?`).get(normalizePhaseName(positionPhase))?.status === 'completed';
+    const movePosition = !positionPhase || holderDone || normalizePhaseName(positionPhase) === normalizePhaseName(String(phaseNum));
     if (movePosition) {
-      stateContent = stateContent.replace(
-        /(\*\*Current Phase:\*\*\s*).*/,
-        `$1${nextPhaseNum || phaseNum}`
-      );
-      if (nextPhaseName) {
-        stateContent = stateContent.replace(
-          /(\*\*Current Phase Name:\*\*\s*).*/,
-          `$1${nextPhaseName.replace(/-/g, ' ')}`
-        );
-      }
-      // Plain-prose STATE.md ("Phase: 2 of 4 (Name)")
-      if (/^\s*Phase:\s*\d/im.test(stateContent)) {
-        const label = nextPhaseName ? ` (${nextPhaseName.replace(/-/g, ' ')})` : '';
-        set('Phase', `${nextPhaseNum || phaseNum}${phaseTotal ? ` of ${phaseTotal}` : ''}${label}`);
-      }
-      set('Status', isLastPhase ? 'Milestone complete' : 'Ready to plan');
-      set('Current Plan', 'Not started');
-      if (/^\s*Plan:/im.test(stateContent)) set('Plan', 'Not started');
+      const label = nextPhaseName ? ` (${nextPhaseName.replace(/-/g, ' ')})` : '';
+      fieldWrite(db, 'Current Phase', String(nextPhaseNum || phaseNum));
+      if (nextPhaseName) fieldWrite(db, 'Current Phase Name', nextPhaseName.replace(/-/g, ' '));
+      fieldWrite(db, 'Phase', `${nextPhaseNum || phaseNum}${phaseTotal ? ` of ${phaseTotal}` : ''}${label}`);
+      fieldWrite(db, 'Status', isLastPhase ? 'Milestone complete' : 'Ready to plan');
+      fieldWrite(db, 'Current Plan', 'Not started');
+      fieldWrite(db, 'Plan', 'Not started');
     }
-    set('Last Activity', today);
-    set('Last activity', today);
-    set('Last Activity Description', `Phase ${phaseNum} complete${movePosition && nextPhaseNum ? `, transitioned to Phase ${nextPhaseNum}` : ''}`);
+    fieldWrite(db, 'Last Activity', today);
+    fieldWrite(db, 'Last Activity Description', `Phase ${phaseNum} complete${movePosition && nextPhaseNum ? `, transitioned to Phase ${nextPhaseNum}` : ''}`);
 
-    atomicWriteFileSync(statePath, stateContent);
-  }
-
-  {
-    const key = dispatch.phaseKey(phaseNum);
-    const b = phaseBudgetStatus(cwd, key, readExecutionEvents(cwd));
-    appendEvent(cwd, { type: 'phase_complete', phase: key, budget_class: b.budget_class, wall_minutes_spent: b.wall_minutes_spent, dispatches_spent: b.dispatches_spent, total_wall_minutes: b.total_wall_minutes, total_dispatches: b.total_dispatches, budget_wall_minutes: b.budget_wall_minutes, pct: b.pct, warn: b.warn, breach: b.breach });
-  }
-
-  const result = {
-    completed_phase: phaseNum,
-    phase_name: phaseInfo.phase_name,
-    plans_executed: `${summaryCount}/${planCount}`,
-    next_phase: nextPhaseNum,
-    next_phase_name: nextPhaseName,
-    is_last_phase: isLastPhase,
-    date: today,
-    roadmap_updated: fs.existsSync(roadmapPath),
-    ...(fs.existsSync(roadmapPath) && roadmapBox.checkboxState(fs.readFileSync(roadmapPath, 'utf-8'), phaseNum) === null ? { roadmap_checkbox_missing: `no checkbox line for phase ${phaseNum} in ROADMAP.md (expected "- [ ] Phase ${phaseNum}"): tick it by hand` } : {}),
-    state_updated: fs.existsSync(statePath),
-    ...(formDebtItems.length > 0 ? { form_debt: formDebtItems } : {}),
-    windows: dispatchLease.windows(cwd, readExecutionEvents(cwd), phaseNum),
-    notices: dispatchLease.unleasedSpawns(cwd, readExecutionEvents(cwd), phaseNum),
-  };
-
-  output(result, raw);
+    return {
+      event,
+      out: {
+        completed_phase: phaseNum,
+        phase_name: phaseInfo.phase_name,
+        plans_executed: `${summaryCount}/${planCount}`,
+        next_phase: nextPhaseNum,
+        next_phase_name: nextPhaseName,
+        is_last_phase: isLastPhase,
+        date: today,
+        roadmap_updated: roadmapContent !== null,
+        ...(roadmapContent !== null && roadmapBox.checkboxState(roadmapContent, phaseNum) === null ? { roadmap_checkbox_missing: `no checkbox line for phase ${phaseNum} in ROADMAP.md (expected "- [ ] Phase ${phaseNum}"): tick it by hand` } : {}),
+        state_updated: stateTemplate(db) !== null,
+        ...(formDebtItems.length > 0 ? { form_debt: formDebtItems } : {}),
+        windows,
+        notices,
+      },
+    };
+  }, ['ROADMAP.md', 'STATE.md']);
 }
 
 // ─── Phase Size ───────────────────────────────────────────────────────────────
@@ -9980,7 +9904,6 @@ function cmdMilestoneComplete(cwd, version, options, raw) {
 
   const roadmapPath = path.join(cwd, '.planning', 'ROADMAP.md');
   const reqPath = path.join(cwd, '.planning', 'REQUIREMENTS.md');
-  const statePath = path.join(cwd, '.planning', 'STATE.md');
   const milestonesPath = path.join(cwd, '.planning', 'MILESTONES.md');
   const archiveDir = path.join(cwd, '.planning', 'milestones');
   const phasesDir = path.join(cwd, '.planning', 'phases');
@@ -10074,24 +9997,6 @@ function cmdMilestoneComplete(cwd, version, options, raw) {
     fs.writeFileSync(milestonesPath, `# Milestones\n\n${milestoneEntry}`, 'utf-8');
   }
 
-  // Update STATE.md
-  if (fs.existsSync(statePath)) {
-    let stateContent = fs.readFileSync(statePath, 'utf-8');
-    stateContent = stateContent.replace(
-      /(\*\*Status:\*\*\s*).*/,
-      `$1${version} milestone complete`
-    );
-    stateContent = stateContent.replace(
-      /(\*\*Last Activity:\*\*\s*).*/,
-      `$1${today}`
-    );
-    stateContent = stateContent.replace(
-      /(\*\*Last Activity Description:\*\*\s*).*/,
-      `$1${version} milestone completed and archived`
-    );
-    atomicWriteFileSync(statePath, stateContent);
-  }
-
   const result = {
     version,
     name: milestoneName,
@@ -10108,10 +10013,15 @@ function cmdMilestoneComplete(cwd, version, options, raw) {
     },
     milestones_updated: true,
     milestones_appended: milestonesAppended,
-    state_updated: fs.existsSync(statePath),
   };
 
-  output(result, raw);
+  return withStateWrite(cwd, raw, 'milestone complete', (db) => {
+    fieldWrite(db, 'Status', `${version} milestone complete`);
+    fieldWrite(db, 'Last Activity', today);
+    fieldWrite(db, 'Last Activity Description', `${version} milestone completed and archived`);
+    db.prepare(`UPDATE milestones SET status = 'completed', updated_at = datetime('now') WHERE version = ?`).run(version);
+    return { out: { ...result, state_updated: stateTemplate(db) !== null } };
+  });
 }
 
 
@@ -10972,6 +10882,15 @@ function initFilePaths(cwd, phaseInfo) {
   };
 }
 
+// A project whose store holds no STATE.md view is imported once on init; a refusal is reported, never an exit (63-R05).
+function migrateOnInit(cwd) {
+  const probe = fs.existsSync(path.join(cwd, '.planning', 'STATE.md'))
+    && runStore(cwd, (db) => ({ out: { unmigrated: stateTemplate(db) === null } }));
+  if (!probe || probe.exitCode || !probe.out.unmigrated) return { state_migrated: false };
+  const answer = migrateState(cwd);
+  return answer.exitCode ? { state_migrated: false, state_migrate_error: answer.out.error } : { state_migrated: true };
+}
+
 function cmdInitExecutePhase(cwd, phase, includes, raw, gate) {
   if (!phase) {
     error('phase required for init execute-phase');
@@ -10984,7 +10903,9 @@ function cmdInitExecutePhase(cwd, phase, includes, raw, gate) {
   if (stackLock.stack_rule_missing && stackLock.stack_lock_enforced) error(stackLock.stack_notice);
   if (stackLock.stack_notice) process.stderr.write(`Notice: ${stackLock.stack_notice}\n`);
 
+  const migration = migrateOnInit(cwd);
   const result = {
+    ...migration,
     ...projectContext.contextFields(cwd),
     ...stackLock,
     ...autoModeFields(cwd),
@@ -11796,7 +11717,7 @@ const slugifyMilestone = (name) => String(name || 'milestone').toLowerCase().rep
 // `write` appends the baseline when none exists: only `roadmap next` and `roadmap record` pass it; every other reader computes
 // the same set in memory (a log created by a read would change `init progress` resume state).
 function closedPhaseKeys(cwd, write = false) {
-  const events = readExecutionEvents(cwd);
+  const events = getHistory(cwd);
   const base = events.find((e) => e.type === 'gate_baseline');
   let keys;
   if (base) keys = (base.phases || []).map(dispatch.phaseKey);
@@ -11807,14 +11728,6 @@ function closedPhaseKeys(cwd, write = false) {
     if (write && content !== null) appendEvent(cwd, { type: 'gate_baseline', phases: keys });
   }
   return new Set([...keys, ...events.filter((e) => e.type === 'phase_complete').map((e) => dispatch.phaseKey(e.phase))]);
-}
-
-function readExecutionEvents(cwd) {
-  try {
-    return fs.readFileSync(path.join(cwd, '.planning', 'EXECUTION_LOG.md'), 'utf-8')
-      .split('\n').filter(l => l.trim().startsWith('{'))
-      .map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-  } catch { return []; }
 }
 
 // Cache per-process: phaseTruth shells out to git, and one command asks the same question repeatedly.
@@ -11861,7 +11774,6 @@ function cmdInitExecuteRoadmap(cwd, raw) {
   const phasesDir = path.join(cwd, '.planning', 'phases');
   const phases = parseRoadmapPhases(content, phasesDir, { truthCwd: cwd });
 
-  // Build execution order (simple sequential for now - no DAG parallel support yet)
   const executionOrder = phases.map(p => p.number);
 
   // Completion is on-disk truth (phaseTruth), never the bare summary count.
@@ -11877,12 +11789,13 @@ function cmdInitExecuteRoadmap(cwd, raw) {
     else blocked.push({ phase: phase.number, missing_deps: missing });
   }
 
-  const hasExecutionLog = fs.existsSync(path.join(cwd, '.planning', 'EXECUTION_LOG.md'));
+  const logEvents = getHistory(cwd);
+  const hasExecutionLog = logEvents.length > 0;
 
   // Resume: events intersected with disk truth.
   let resumeState = null;
   if (hasExecutionLog) {
-    const events = readExecutionEvents(cwd);
+    const events = logEvents;
     const roadmapComplete = events.some(e => e.type === 'roadmap_complete');
     if (!roadmapComplete && events.length > 0) {
       const truth = (k) => completePhases.has(k);
@@ -11901,7 +11814,7 @@ function cmdInitExecuteRoadmap(cwd, raw) {
   }
 
   const milestone = getMilestoneInfo(cwd);
-  const gateView = ownerGateView(cwd, hasExecutionLog ? readExecutionEvents(cwd) : []);
+  const gateView = ownerGateView(cwd, logEvents);
   if (gateView.blocked_by_owner_gate && !(resumeState && resumeState.status === 'in_progress')) {
     resumeState = {
       completed_phases: [], started_incomplete: [], parked: [], ...(resumeState || {}),
@@ -11918,7 +11831,6 @@ function cmdInitExecuteRoadmap(cwd, raw) {
     roadmap_exists: true,
     total_phases: phases.length,
     execution_order: executionOrder,
-    parallel_opportunities: [], // Future enhancement
     next_executable: executable,
     blocked_phases: blocked,
     has_execution_log: hasExecutionLog,
@@ -11941,47 +11853,60 @@ function cmdPhaseBudget(cwd, args, raw) {
   const i = args.indexOf('--phase');
   const phase = i !== -1 ? args[i + 1] : undefined;
   if (!phase) error('budget status: --phase required');
-  output(phaseBudgetStatus(cwd, phase, readExecutionEvents(cwd)), raw);
+  output(phaseBudgetStatus(cwd, phase, getHistory(cwd)), raw);
 }
 
 // dispatch begin --phase N --role R --id A [--owner-pid P] [--reason T (a second window)] [--plan <PLAN.md> (executor; required for a second one)] | end --id A | reap-dead --phase N | end --stale A --reason "<text>". A refusal exits 1; only the automatic stale closes it performed are logged.
 function cmdDispatch(cwd, args, raw) {
   const sub = args[0];
   const flag = (name) => { const i = args.indexOf(name); return i !== -1 ? args[i + 1] : undefined; };
-  const events = readExecutionEvents(cwd);
+  if (!['begin', 'end', 'reap-dead'].includes(sub)) error('Unknown dispatch subcommand. Available: begin, end, reap-dead');
+  const stale = flag('--stale');
+  const k = dispatch.phaseKey(flag('--phase'));
   if (sub === 'begin') {
     const info = reviewGate.REVIEW_ROLES.has(flag('--role')) ? findPhaseInternal(cwd, flag('--phase')) : null;
     const gateErr = info && info.found ? reviewGate.gatesAfterFixError(execGit, cwd, path.join(cwd, info.directory), info.phase_number) : null;
     if (gateErr) error(`dispatch begin refused: ${gateErr}`);
-    const r = dispatchLease.begin({ cwd, phase: flag('--phase'), role: flag('--role'), id: flag('--id'), events, ttlMin: phaseBudget.ttlMinutes(cwd), ownerPid: flag('--owner-pid') ? Number(flag('--owner-pid')) : undefined, reason: flag('--reason'), plan: flag('--plan') });
-    for (const e of r.auto_closed || []) appendEvent(cwd, e);
-    if (r.quarantined) appendEvent(cwd, { type: 'dispatch_leases_corrupt', phase: dispatch.phaseKey(flag('--phase')), moved_to: r.quarantined });
-    if (r.error) error(r.error);
-    appendEvent(cwd, { type: 'dispatch_begin', phase: r.lease.phase, role: r.lease.role, id: r.lease.id, ...(r.lease.begin_reason ? { reason: r.lease.begin_reason } : {}) });
-    output({ ...r, logged: true }, raw);
-    return;
   }
-  if (sub === 'end') {
-    const stale = flag('--stale');
-    const r = dispatchLease.end({ cwd, id: stale || flag('--id'), stale: stale !== undefined, reason: flag('--reason'), events });
-    // `end` takes no --phase: the id's own `dispatch_begin` event names it.
-    const began = [...events].reverse().find((e) => e && e.type === 'dispatch_begin' && e.id === (stale || flag('--id')));
-    if (r.quarantined) appendEvent(cwd, { type: 'dispatch_leases_corrupt', phase: dispatch.phaseKey(flag('--phase') || (began && began.phase)), moved_to: r.quarantined });
-    if (r.error) error(r.error);
-    appendEvent(cwd, dispatchLease.closeEvent(r.lease));
-    output({ ...r, logged: true }, raw);
-    return;
-  }
-  if (sub === 'reap-dead') {
-    const k = dispatch.phaseKey(flag('--phase'));
-    const lastCommitMs = Math.max(0, ...reviewGate.phaseCommits(execGit, cwd, k).map((c) => c.ts * 1000));
-    const r = dispatchLease.reapDead({ cwd, phase: k, events, lastCommitMs });
-    if (r.error) error(r.error);
-    for (const c of r.closed) appendEvent(cwd, dispatchLease.closeEvent(c));
-    output({ phase: k, leases: r.leases }, raw);
-    return;
-  }
-  error('Unknown dispatch subcommand. Available: begin, end, reap-dead');
+  const lastCommitMs = sub === 'reap-dead' ? Math.max(0, ...reviewGate.phaseCommits(execGit, cwd, k).map((c) => c.ts * 1000)) : 0;
+  // Leases and their events commit together; a refusal still keeps the automatic closes it performed.
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    const events = readEvents(db);
+    const log = (list) => list.forEach((e) => insertEvent(db, e));
+    if (sub === 'begin') {
+      const r = dispatchLease.begin({ db, cwd, phase: flag('--phase'), role: flag('--role'), id: flag('--id'), events, ttlMin: phaseBudget.ttlMinutes(cwd), ownerPid: flag('--owner-pid') ? Number(flag('--owner-pid')) : undefined, reason: flag('--reason'), plan: flag('--plan') });
+      log(r.auto_closed || []);
+      if (r.error) return { errorText: r.error };
+      log([{ type: 'dispatch_begin', phase: r.lease.phase, role: r.lease.role, id: r.lease.id, ...(r.lease.begin_reason ? { reason: r.lease.begin_reason } : {}) }]);
+      return { out: { ...r, logged: true } };
+    }
+    if (sub === 'end') {
+      const r = dispatchLease.end({ db, id: stale || flag('--id'), stale: stale !== undefined, reason: flag('--reason'), events });
+      if (r.error) return { errorText: r.error };
+      log([dispatchLease.closeEvent(r.lease)]);
+      return { out: { ...r, logged: true } };
+    }
+    const r = dispatchLease.reapDead({ db, phase: k, events, lastCommitMs });
+    if (r.error) return { errorText: r.error };
+    log(r.closed.map(dispatchLease.closeEvent));
+    return { out: { phase: k, leases: r.leases } };
+  }));
+}
+
+// worktree add|remove|reap: the registry check, the git call and the row write share one immediate transaction.
+function cmdWorktree(cwd, args, raw) {
+  const sub = args[0];
+  const flag = (name) => { const i = args.indexOf(name); return i !== -1 ? args[i + 1] : undefined; };
+  const run = { add: worktrees.add, remove: worktrees.remove, reap: worktrees.reap }[sub];
+  if (!run) error('Unknown worktree subcommand. Available: add, remove, reap');
+  const git = (a, dir) => { const r = spawnSync('git', a, { cwd: dir || cwd, encoding: 'utf8', timeout: 30000 }); return { status: r.status ?? 1, stdout: r.stdout || '', stderr: r.stderr || '' }; };
+  const opts = { phase: flag('--phase'), plan: flag('--plan'), lease: flag('--lease'), ownerPid: flag('--owner-pid') ? Number(flag('--owner-pid')) : undefined, force: args.includes('--force') };
+  return withStore(cwd, raw, (db, store) => store.tx(db, () => {
+    const r = run({ db, cwd, git }, opts);
+    if (r.error) return { errorText: r.error };
+    (r.events || []).forEach((e) => insertEvent(db, e));
+    return { out: r.out };
+  }));
 }
 
 function phaseBudgetStatus(cwd, phase, events) {
@@ -12028,7 +11953,7 @@ function roadmapInputs(cwd) {
   const content = safeReadFile(path.join(cwd, '.planning', 'ROADMAP.md'));
   if (content === null) error('ROADMAP.md not found');
   const phases = parseRoadmapPhases(content, path.join(cwd, '.planning', 'phases'));
-  return { phases, events: readExecutionEvents(cwd), truth: makeTruthFn(cwd) };
+  return { phases, events: getHistory(cwd), truth: makeTruthFn(cwd) };
 }
 
 function cmdRoadmapNext(cwd, args, raw) {
@@ -12042,14 +11967,15 @@ function cmdRoadmapNext(cwd, args, raw) {
     truth,
     ownerGate: { blocked_by: gateView.blocked_by_owner_gate, status: gateView.blocked_by_owner_gate ? ((ownerGates.find(ownerGates.readAll(cwd), gateView.blocked_by_owner_gate, getMilestoneInfo(cwd).version) || {}).status || 'not_requested') : null, pr_waiting: gateView.pr_waiting },
     retryParked: args.includes('--retry-parked'),
-    exclude: config.parallel_phases && args.includes('--exclude') ? (args[args.indexOf('--exclude') + 1] || '').split(',').filter(Boolean).map((x) => x.replace(/^0+(?=\d)/, '')) : [],
-    hasCheckpoint: (k) => { const info = findPhaseInternal(cwd, k); return !!info && fs.existsSync(path.join(cwd, info.directory, 'CHECKPOINT.json')); },
+    exclude: args.includes('--exclude') ? (args[args.indexOf('--exclude') + 1] || '').split(',').filter(Boolean).map((x) => x.replace(/^0+(?=\d)/, '')) : [],
+    hasCheckpoint: (k) => storedRow(cwd, phaseCheckpointKey(k)) !== null,
     gateMarked: dispatch.hasEvent(events, 'gate_pre_pr_passed'),
     riskDomains: (k) => phaseRiskFields(cwd, k).phase_risk_domains,
     prRecorded: dispatch.hasEvent(events, 'pr_created') || dispatch.hasEvent(events, 'pr_requested') || dispatch.hasEvent(events, 'pr_skipped'),
     hasRemote: hasGitRemote(cwd),
     config: {
       coordinator_model: config.coordinator_model ?? 'sonnet',
+      max_phases: config.parallel.max_phases,
       base_branch: resolveBaseBranch(cwd),
       legacy: args.includes('--legacy') || process.env.GSD_LEGACY === '1',
     },
@@ -12086,34 +12012,38 @@ function cmdRoadmapRecord(cwd, args, raw) {
   if (!phase) error('roadmap record: --phase required (or --kind pr)');
   if (resultArg === undefined) error('roadmap record: --result required');
   closedPhaseKeys(cwd, true);
-  const events = readExecutionEvents(cwd);
+  const events = getHistory(cwd);
   const k = dispatch.phaseKey(phase);
   const truth = phaseTruth(cwd, k);
-  const out = dispatch.record({
-    phase: k,
-    result: resultArg,
-    truth,
-    events,
-    spike: rigour.resolveRigour(cwd, k, getMilestoneInfo(cwd).version).rigour === 'spike',
-    ladder: (ph, errorMsg, step) => {
-      const applied = applyExecutionStateFailure(cwd, { phase: ph, errorMsg, step });
-      return applied.ok ? { action: applied.result.action, attempts: applied.result.attempts } : { action: 'escalate' };
-    },
+  const spike = rigour.resolveRigour(cwd, k, getMilestoneInfo(cwd).version).rigour === 'spike';
+  const spend = phaseBudgetStatus(cwd, k, events);
+  const completion = (e) => ({ ...e, budget_class: spend.budget_class, wall_minutes_spent: spend.wall_minutes_spent, dispatches_spent: spend.dispatches_spent, total_wall_minutes: spend.total_wall_minutes, total_dispatches: spend.total_dispatches, budget_wall_minutes: spend.budget_wall_minutes, pct: spend.pct, warn: spend.warn, breach: spend.breach });
+  // `phase complete` may already have written this completion (with its final spend) and nothing has reopened the phase since.
+  const lastOfPhase = events.filter((x) => dispatch.phaseKey(x.phase) === k).at(-1);
+  // The counter, its ladder decision and every event of the record commit together.
+  return withStore(cwd, raw, (db, store) => {
+    const recorded = store.tx(db, () => {
+      const out = dispatch.record({
+        phase: k,
+        result: resultArg,
+        truth,
+        events,
+        spike,
+        ladder: (ph, errorMsg, step) => {
+          const applied = applyExecutionStateFailure(db, cwd, { phase: ph, errorMsg, step });
+          return { action: applied.action, attempts: applied.attempts };
+        },
+      });
+      if (out.usage_error) return { errorText: out.usage_error };
+      if (out.action === 'complete') clearExecutionState(db, { phase: k });
+      out.events
+        .filter((e) => e.type !== 'phase_complete' || !(lastOfPhase && lastOfPhase.type === 'phase_complete'))
+        .forEach((e) => insertEvent(db, e.type === 'phase_complete' ? completion(e) : e));
+      return { out };
+    });
+    if (recorded.errorText) return recorded;
+    return { out: { ...recorded.out, windows: dispatchLease.windows(cwd, events, k), notices: dispatchLease.unleasedSpawns(cwd, events, k), truth: { complete: truth.complete, errors: truth.errors, work_errors: truth.work_errors, form_errors: truth.form_errors } } };
   });
-  if (out.usage_error) error(out.usage_error);
-  if (out.action === 'complete') {
-    applyExecutionStateSuccess(cwd, { phase: k });
-  }
-  for (const e of out.events) {
-    if (e.type !== 'phase_complete') { appendEvent(cwd, e); continue; }
-    // `phase complete` already wrote this completion (with its final spend) and nothing has reopened the phase since.
-    const mine = events.filter((x) => dispatch.phaseKey(x.phase) === k);
-    if (mine.length > 0 && mine[mine.length - 1].type === 'phase_complete') continue;
-    // The completion resets the budget window: record the final spend in the event so `budget status` can still show it.
-    const b = phaseBudgetStatus(cwd, k, events);
-    appendEvent(cwd, { ...e, budget_class: b.budget_class, wall_minutes_spent: b.wall_minutes_spent, dispatches_spent: b.dispatches_spent, total_wall_minutes: b.total_wall_minutes, total_dispatches: b.total_dispatches, budget_wall_minutes: b.budget_wall_minutes, pct: b.pct, warn: b.warn, breach: b.breach });
-  }
-  output({ ...out, windows: dispatchLease.windows(cwd, events, k), notices: dispatchLease.unleasedSpawns(cwd, events, k), truth: { complete: truth.complete, errors: truth.errors, work_errors: truth.work_errors, form_errors: truth.form_errors } }, raw);
 }
 
 // ─── Session Analysis Commands ────────────────────────────────────────────────
@@ -13637,7 +13567,11 @@ async function main() {
   switch (command) {
     case 'state': {
       const subcommand = args[1];
-      if (subcommand === 'update') {
+      if (subcommand === 'migrate') {
+        cmdStateMigrate(cwd, raw);
+      } else if (subcommand === 'render') {
+        cmdStateRender(cwd, raw);
+      } else if (subcommand === 'update') {
         cmdStateUpdate(cwd, args[2], args[3]);
       } else if (subcommand === 'get') {
         cmdStateGet(cwd, args[2], raw);
@@ -13671,19 +13605,15 @@ async function main() {
         cmdStateUpdateProgress(cwd, raw);
       } else if (subcommand === 'add-decision') {
         const phaseIdx = args.indexOf('--phase');
-        const summaryIdx = args.indexOf('--summary');
-        const rationaleIdx = args.indexOf('--rationale');
         cmdStateAddDecision(cwd, {
           phase: phaseIdx !== -1 ? args[phaseIdx + 1] : null,
-          summary: summaryIdx !== -1 ? args[summaryIdx + 1] : null,
-          rationale: rationaleIdx !== -1 ? args[rationaleIdx + 1] : '',
+          summary: stateArgText(args, 'summary'),
+          rationale: stateArgText(args, 'rationale') ?? '',
         }, raw);
       } else if (subcommand === 'add-blocker') {
-        const textIdx = args.indexOf('--text');
-        cmdStateAddBlocker(cwd, textIdx !== -1 ? args[textIdx + 1] : null, raw);
+        cmdStateAddBlocker(cwd, stateArgText(args, 'text'), raw);
       } else if (subcommand === 'resolve-blocker') {
-        const textIdx = args.indexOf('--text');
-        cmdStateResolveBlocker(cwd, textIdx !== -1 ? args[textIdx + 1] : null, raw);
+        cmdStateResolveBlocker(cwd, stateArgText(args, 'text'), raw);
       } else if (subcommand === 'record-session') {
         const stoppedIdx = args.indexOf('--stopped-at');
         const resumeIdx = args.indexOf('--resume-file');
@@ -13825,21 +13755,10 @@ async function main() {
         cmdVerifyE2EGaps(cwd, args[2], raw);
       } else if (subcommand === 'test-content') {
         cmdVerifyTestContent(cwd, args[2], raw);
-      } else if (subcommand === 'append-gap') {
-        const truthIdx = args.indexOf('--truth');
-        const reasonIdx = args.indexOf('--reason');
-        const failureTypeIdx = args.indexOf('--failure-type');
-        const artifactsIdx = args.indexOf('--artifacts');
-        cmdVerifyAppendGap(cwd, args[2], {
-          truth: truthIdx !== -1 ? args[truthIdx + 1] : null,
-          reason: reasonIdx !== -1 ? args[reasonIdx + 1] : null,
-          failureType: failureTypeIdx !== -1 ? args[failureTypeIdx + 1] : null,
-          artifactsJson: artifactsIdx !== -1 ? args[artifactsIdx + 1] : null,
-        }, raw);
       } else if (subcommand === 'gate-handshake') {
         cmdVerifyGateHandshake(cwd, raw);
       } else {
-        error('Unknown verify subcommand. Available: form, plan-structure, phase-completeness, references, commits, artifacts, key-links, migration-timestamps, dependency-stability, phase-gate, e2e-gaps, test-content, append-gap, gate-handshake');
+        error('Unknown verify subcommand. Available: form, plan-structure, phase-completeness, references, commits, artifacts, key-links, migration-timestamps, dependency-stability, phase-gate, e2e-gaps, test-content, gate-handshake');
       }
       break;
     }
@@ -14005,6 +13924,8 @@ async function main() {
         cmdPhaseComplete(cwd, args[2], raw, { formDebt: args.includes('--form-debt') });
       } else if (subcommand === 'checkpoint') {
         cmdPhaseCheckpoint(cwd, args.slice(2), raw);
+      } else if (subcommand === 'verdict') {
+        cmdPhaseVerdict(cwd, args.slice(2), raw);
       } else if (subcommand === 'archive') {
         await cmdPhaseArchive(cwd, args[2], raw);
       } else if (subcommand === 'inject-context') {
@@ -14014,7 +13935,7 @@ async function main() {
       } else if (subcommand === 'size' || subcommand === 'limits' || subcommand === 'check' || subcommand === 'split-recommend') {
         await cmdPhaseSize(cwd, args.slice(1), raw);
       } else {
-        error('Unknown phase subcommand. Available: next-decimal, add, insert, remove, complete, checkpoint, archive, inject-context, cleanup-checkpoints, size, limits, check, split-recommend');
+        error('Unknown phase subcommand. Available: next-decimal, add, insert, remove, complete, checkpoint, verdict, archive, inject-context, cleanup-checkpoints, size, limits, check, split-recommend');
       }
       break;
     }
@@ -14323,6 +14244,17 @@ async function main() {
       break;
     }
 
+    case 'worktree': {
+      cmdWorktree(cwd, args.slice(1), raw);
+      break;
+    }
+
+    case 'finding': {
+      if (args[1] !== 'next') error('Unknown finding subcommand. Available: next <phase>');
+      cmdFindingNext(cwd, args.slice(2), raw);
+      break;
+    }
+
     case 'plan': {
       if (args[1] === 'rebase-check') {
         const rc = planOverlap.cmdRebaseCheck(cwd, args[2]);
@@ -14330,7 +14262,9 @@ async function main() {
         output(rc, raw, undefined, rc.clean ? 0 : 1);
         break;
       }
-      if (args[1] !== 'overlap') error('Unknown plan subcommand. Available: overlap <planA> <planB>, rebase-check <plan>');
+      if (args[1] === 'complete') { cmdPlanComplete(cwd, args.slice(2), raw); break; }
+      if (args[1] === 'checkpoint') { cmdPlanCheckpoint(cwd, args.slice(2), raw); break; }
+      if (args[1] !== 'overlap') error('Unknown plan subcommand. Available: overlap <planA> <planB>, rebase-check <plan>, complete <planId>, checkpoint <planId>');
       const r = planOverlap.cmdOverlap(cwd, args[2], args[3]);
       if (r.error) error(r.error);
       output(r, raw, undefined, r.disjoint ? 0 : 1);
@@ -14420,11 +14354,6 @@ async function main() {
 
     case 'token': {
       cmdToken(cwd, args.slice(1), raw);
-      break;
-    }
-
-    case 'token-usage': {
-      cmdTokenUsage(cwd, args.slice(1), raw);
       break;
     }
 
@@ -14531,18 +14460,8 @@ async function main() {
       break;
     }
 
-    case 'dashboard': {
-      await cmdDashboard(args.slice(1));
-      break;
-    }
-
     case 'health': {
       await cmdHealth(args.slice(1));
-      break;
-    }
-
-    case 'savings': {
-      cmdSavings(cwd, args.slice(1), raw);
       break;
     }
 
@@ -15640,7 +15559,7 @@ Was ${model} the right choice for this task? (y/n): `;
         }
         const resolvedFeaturePath = findProjectRoot(featureEventProjectPath);
         const result = appendEvent(resolvedFeaturePath, { type: featureEventType, ...featureEventData });
-        output(result, raw, 'Feature event appended to EXECUTION_LOG.md');
+        output(result, raw, 'Feature event appended');
       } catch (err) {
         error(`log-feature-event: failed to append event: ${err.message}`);
       }
@@ -15675,9 +15594,10 @@ Was ${model} the right choice for this task? (y/n): `;
 // point currently executing main() -- otherwise Node's circular-dependency
 // resolution would hand back an empty/partial exports object mid-main().
 module.exports = {
+  adoptState,
   parseDeathSignature,
   parseResetTime,
-  checkStaleness,
+  stalenessFrom,
   parseCheckpointForResume,
   buildResumeBrief,
   computeManifestDrift,
@@ -15692,7 +15612,6 @@ module.exports = {
   getPhaseInvariantsText,
   buildEvalCandidateFromDebugFile,
   buildEvalCandidatesFromVerificationFile,
-  appendVerificationGap,
   writeEvalCandidates,
   validateEvalCandidateSchema,
   classifyFailure,
@@ -15726,5 +15645,8 @@ module.exports = {
 // side effects (which would call process.exit() inside the test process).
 // The CLI's own behavior is completely unaffected by this guard.
 if (require.main === module) {
-  main();
+  main().catch((e) => {
+    if (!e || !e.code) throw e;
+    output({ error: `${e.code}: ${e.message}` }, false, undefined, 1);
+  });
 }

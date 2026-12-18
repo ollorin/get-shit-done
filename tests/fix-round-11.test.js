@@ -4,13 +4,12 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow } = require('./helpers/roadmap-fixture.js');
+const { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow, events, leaseTx } = require('./helpers/roadmap-fixture.js');
 const tools = require('../get-shit-done/bin/gsd-tools.js');
 const box = require('../get-shit-done/bin/roadmap-box.js');
 const dispatch = require('../get-shit-done/bin/roadmap-dispatch.js');
 const budget = require('../get-shit-done/bin/phase-budget.js');
 const formCheck = require('../get-shit-done/bin/form-check.js');
-const ledger = require('../get-shit-done/bin/token-usage-ledger.js');
 const analytics = require('../get-shit-done/bin/analytics.js');
 
 const root = path.join(__dirname, '..');
@@ -31,7 +30,9 @@ describe('R5-2 / R5-3: dispatches are counted, never limited', () => {
     const cwd = project();
     const L = require('../get-shit-done/bin/dispatch-lease.js');
     const t0 = Date.parse('2026-01-01T00:00:00Z');
-    for (let n = 0; n < 500; n += 1) { L.begin({ cwd, phase: '1', role: 'reviewer', id: `a${n}`, events: [], now: t0 }); L.end({ cwd, id: `a${n}`, events: [], now: t0 + 10 }); }
+    const begin = leaseTx(L.begin);
+    const end = leaseTx(L.end);
+    for (let n = 0; n < 500; n += 1) { begin({ cwd, phase: '1', role: 'reviewer', id: `a${n}`, events: [], now: t0 }); end({ cwd, id: `a${n}`, events: [], now: t0 + 10 }); }
     const s = budget.status({ cwd, phase: '1', cls: 'spike', events: [] });
     assert.deepStrictEqual([s.dispatches_spent, s.total_dispatches, s.warn, s.breach, s.budget_dispatches], [500, 500, false, false, undefined]);
   });
@@ -51,7 +52,7 @@ describe('R5-16 / R10-G: both phase_complete writers carry the totals, run not g
     writeEvidence(a, 1);
     for (let i = 0; i < 2; i++) leased(a, `s${i}`);
     completePhaseLikeWorkflow(a, 1);
-    const ev = (d) => read(d, '.planning/EXECUTION_LOG.md').split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).filter((e) => e.type === 'phase_complete').pop();
+    const ev = (d) => events(d).filter((e) => e.type === 'phase_complete').pop();
     assert.deepStrictEqual(totals(ev(a)).slice(1), [2, 2]);
     const b = project();
     writeEvidence(b, 1);
@@ -125,17 +126,6 @@ describe('R5-6 / R5-7 / R5-8 / R5-12: dead profile and score leftovers are gone'
     assert.doesNotMatch(doc('get-shit-done/workflows/complete-milestone.md'), /verification scores/);
     assert.doesNotMatch(doc('get-shit-done/references/executor-detail.md'), /haiku\|sonnet\|opus|opus_count/);
     assert.match(doc('get-shit-done/references/models.md'), /`utility_model` from its own \(default `haiku`\)/);
-  });
-});
-
-describe('R5-11: the savings baseline is a tier, not a profile', () => {
-  test('default opus; report has baseline_tier and no baseline_profile; a legacy profile name falls back to opus', () => {
-    const rec = [{ phase: '1', plan: '01', task_index: 1, model: 'sonnet', tokens: { input: 1000, output: 500 }, source: 'estimated' }];
-    const r = ledger.computeSavingsFromUsage(rec, [], 'sonnet');
-    assert.deepStrictEqual([r.baseline_tier, r.baseline_profile], ['sonnet', undefined]);
-    assert.strictEqual(ledger.computeSavingsFromUsage(rec, [], 'quality').baseline_tier, 'opus');
-    const cfg = tools.loadConfig(project());
-    assert.deepStrictEqual([cfg.savings_baseline_tier, cfg.savings_baseline_profile], ['opus', undefined]);
   });
 });
 

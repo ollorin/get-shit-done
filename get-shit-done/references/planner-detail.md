@@ -507,7 +507,7 @@ Valid values (case-insensitive): `haiku`, `sonnet`; any other value fails `verif
 | `must_haves` | Yes | Goal-backward verification criteria. MUST NOT be empty — every plan must have at least one verifiable truth and one artifact. |
 | `e2e_flows` | **Conditional** | REQUIRED if plan type is `frontend` or plan creates/modifies UI components (.tsx/.jsx). List of user journeys testable after this plan completes. Triggers UI QA in coordinator. Empty `[]` is only valid for backend-only plans with no UI impact. |
 
-Wave numbers are pre-computed during planning. Execute-phase reads `wave` directly from frontmatter.
+Wave numbers are pre-computed during planning for display and sort order only. Only `depends_on` orders execution: a plan that must run after another lists it in `depends_on`, never relies on a higher `wave`.
 
 ## Context Section Rules
 
@@ -1133,7 +1133,7 @@ for each plan in plan_order:
 
 <step name="group_into_plans">
 Rules:
-1. Same-wave tasks with no file conflicts → parallel plans
+1. Plans with no dependency between them and disjoint `files_modified` get the same wave; a plan set that serialises such plans states why.
 2. Shared files → same plan or sequential plans
 3. Checkpoint tasks → `autonomous: false`
 4. Each plan: within the line cap of `references/rigour.md`, single concern, ~50% context target
@@ -1261,11 +1261,10 @@ Continue to `update_roadmap` step normally.
 </step>
 
 <step name="update_roadmap">
-Update ROADMAP.md to finalize phase placeholders:
+Finalize the phase placeholders in `.planning/ROADMAP.md` (the orchestrator imports it with `gsd-tools state migrate`):
 
-1. Read `.planning/ROADMAP.md`
-2. Find phase entry (`### Phase {N}:`)
-3. Update placeholders:
+1. Find phase entry (`### Phase {N}:`)
+2. Update placeholders:
 
 **Goal** (only if placeholder):
 - `[To be planned]` → derive from CONTEXT.md > RESEARCH.md > phase description
@@ -1281,7 +1280,7 @@ Plans:
 - [ ] {phase}-02-PLAN.md — {brief objective}
 ```
 
-4. Write updated ROADMAP.md
+3. Save ROADMAP.md
 </step>
 
 <step name="git_commit">

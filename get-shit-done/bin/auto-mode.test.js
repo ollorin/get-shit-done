@@ -16,6 +16,7 @@ describe('resolveAutoMode (U1)', () => {
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-auto-'));
     fs.mkdirSync(path.join(dir, '.planning'), { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: dir });
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 

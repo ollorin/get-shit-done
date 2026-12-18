@@ -1,0 +1,33 @@
+# 63-01 criterion 5: state migrate + state render on a COPY of casino-mall .planning (temp git repo, original untouched)
+## migrate (stdout)
+{
+  "migrated": true,
+  "counts": {
+    "milestones": 8,
+    "phases": 77,
+    "plans": 430,
+    "decisions": 1788,
+    "fields": 11,
+    "items": 95
+  },
+  "skipped": []
+}
+## render (stdout)
+{
+  "rendered": [
+    ".planning/STATE.md",
+    ".planning/ROADMAP.md",
+    ".planning/DECISIONS.md"
+  ]
+}
+## STATE.md: diff of tail -n +2 rendered vs original (lines of output)
+       0
+## ROADMAP.md: diff of tail -n +2 rendered vs original (lines of output)
+       0
+## ROADMAP phase/checkbox lines: original vs rendered
+original 77 rendered 77
+sorted-set sha256 original: e68fd7404d286506
+sorted-set sha256 rendered: e68fd7404d286506
+## DECISIONS: id count and sorted-id sha256, DECISIONS.jsonl vs DECISIONS.md
+jsonl     1788 sha 65383e9ff2708c33
+md        1788 sha 65383e9ff2708c33

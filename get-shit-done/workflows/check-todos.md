@@ -128,7 +128,7 @@ Use AskUserQuestion:
 ```bash
 mv ".planning/todos/pending/[filename]" ".planning/todos/done/"
 ```
-Update STATE.md todo count. Present problem/solution context. Begin work or ask how to proceed.
+Present problem/solution context. Begin work or ask how to proceed.
 
 **Add to phase plan:**
 Note todo reference in phase planning notes. Keep in pending. Return to list or exit.
@@ -142,12 +142,6 @@ Keep in pending. Start discussion about problem and approaches.
 
 **Put it back:**
 Return to list_todos step.
-</step>
-
-<step name="update_state">
-After any action that changes todo count:
-
-Re-run `init todos` to get updated count, then update STATE.md "### Pending Todos" section if exists.
 </step>
 
 <step name="git_commit">

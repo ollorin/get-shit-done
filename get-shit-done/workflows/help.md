@@ -101,7 +101,7 @@ Execute all plans in a phase.
 - Groups plans by wave (from frontmatter), executes waves sequentially
 - Plans within each wave run in parallel via Task tool
 - Verifies phase goal after all plans complete
-- Updates REQUIREMENTS.md, ROADMAP.md, STATE.md
+- Updates REQUIREMENTS.md, ROADMAP.md, STATE.md through `gsd-tools`
 - Self-healing on task failure: 1st failure retries silently, 2nd+ failure auto-spawns `gsd-debugger`, ceiling (`execution.max_attempts`, default 4) escalates with debugger findings attached
 
 Usage: `/gsd:execute-phase 5`
@@ -114,7 +114,6 @@ Execute small, ad-hoc tasks with GSD guarantees but skip optional agents.
 Quick mode uses the same system with a shorter path:
 - Spawns planner + executor (skips researcher, checker, verifier)
 - Quick tasks live in `.planning/quick/` separate from planned phases
-- Updates STATE.md tracking (not ROADMAP.md)
 
 Use when you know exactly what to do and the task is small enough to not need research or verification.
 
@@ -207,7 +206,7 @@ Usage: `/gsd:resume-work`
 Create context handoff when pausing work mid-phase.
 
 - Creates .continue-here file with current state
-- Updates STATE.md session continuity section
+- Records the session with `gsd-tools state record-session`
 - Captures in-progress work context
 
 Usage: `/gsd:pause-work`
@@ -235,7 +234,6 @@ Capture idea or task as todo from current conversation.
 - Creates structured todo file in `.planning/todos/pending/`
 - Infers area from file paths for grouping
 - Checks for duplicates before creating
-- Updates STATE.md todo count
 
 Usage: `/gsd:add-todo` (infers from conversation)
 Usage: `/gsd:add-todo Add auth token refresh`

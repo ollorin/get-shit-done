@@ -1,0 +1,10 @@
+Rehearsal on a COPY of /Users/ollorin/casino-mall/.planning in a temp git repo (/tmp/cm-rehearsal.*), tools = branch feature/sqlite-project-state at 03abc691. Nothing written under /Users/ollorin/casino-mall.
+Plain files in .planning/phases: integ-57-58-61-FINAL-REVIEW.md, integ-57-58-61-RECHECK.md, integ-live-findings.md (the ENOTDIR trigger of the audit; now skipped).
+
+$ gsd-tools state migrate        rc=0, 0.36 s wall
+  milestones 8, phases 77, plans 430, decisions 1788, fields 11, items 95, events 5124, waivers 2, outcomes 510
+$ gsd-tools state render         rc=0, 0.15 s wall
+  rendered .planning/STATE.md, ROADMAP.md, DECISIONS.md
+.planning/state dump size: see du below.
+  .planning/state: 4868 KiB
+  run_events.jsonl:  1522396 bytes

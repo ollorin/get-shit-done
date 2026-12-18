@@ -10,9 +10,18 @@ A fork of the Get Shit Done framework (glittercowboy/get-shit-done) with major e
 
 Every feedback loop the framework produces now closes itself: failures (debugger root-causes + verification gaps) become permanent CI regression evals; eval failures + telemetry drive diagnosed, budget-and-eval-gated prompt-revision diffs (human-approved, never auto-applied); the task-router consults a real outcome ledger and bounded-escalates failing tasks up the tier ladder; token savings are reported from actually-recorded usage instead of theoretical baselines; gsd-test-writer and gsd-integration-tester — designed in earlier milestones but never spawned — are now wired into the golden path (toggleable); high-risk plans get adversarial attacker/defender/judge review; structured handoff briefs and verbatim invariant re-injection keep long runs on-constraint across agent boundaries and resumes; and the pre-PR gate is project-aware, self-hosting on GSD's own repo.
 
-## Current Milestone: Planning next
+## Current Milestone: v1.16.0 SQLite Project State
 
-No active milestone. Run `/gsd:new-milestone` to start the next cycle (questioning → research → requirements → roadmap).
+**Goal:** Move GSD project state into one SQLite store shared by all worktrees, port or delete the markdown-patching gsd-tools commands, make parallel phases/plans a reliably planned and dispatched default with balance, and add a worktree reaper.
+
+**Target features:**
+- Single transactional SQLite store for all project state (roadmap, phase/plan status, decisions, execution log, leases, checkpoints)
+- One command surface for state changes (no hand-editing markdown state files)
+- Reliable parallel execution of independent phases and plans with balance (caps, finish-first, overlap detection)
+- Worktree registry and reaper for clean recovery from killed runs
+- Readable generated views (STATE.md, ROADMAP.md, DECISIONS.md) committed at phase/milestone end
+
+**Design constraints:** Simple and elegant. No daemons, sync services, merge drivers, or two-way markdown↔DB sync. Code deleted counts as progress. Every phase should leave the codebase smaller or equal.
 
 **Still-open candidates for later:** reconcile v1.13.0 (phases 41-43 completed on disk but never formally verified/archived through this workflow — still unreconciled after two milestone closures); gsd-tools.js module split + coverage raise; knowledge-system file consolidation (19 → ~6 files); Charlotte QA 3-mode (ui-qa/ux-audit/e2e) end-to-end wiring; cross-process file locking for STATE.md/ROADMAP.md/config.json; auto-applied prompt revisions (currently human-approved by deliberate MVP boundary); judge-panel calibration against human corrections; Windows path handling.
 
@@ -97,7 +106,13 @@ Claude learns to make autonomous decisions based on the user's reasoning pattern
 
 ### Active
 
-(None yet — requirements for the next milestone are defined via `/gsd:new-milestone`.)
+- [ ] Single SQLite store for all project state (roadmap, phases, plans, decisions, execution log, leases, checkpoints)
+- [ ] One command surface for state changes (no hand-editing markdown state files)
+- [ ] Parallel execution of independent phases (cap 2, finish-first, overlap detection)
+- [ ] Parallel execution of independent plans within a phase (cap 2, file-disjoint)
+- [ ] Worktree registry and reaper (clean recovery from killed runs)
+- [ ] Migration from markdown state to SQLite store (idempotent, safe)
+- [ ] Generated readable views (STATE.md, ROADMAP.md, DECISIONS.md) committed at phase/milestone end
 
 **Note:** v1.13.0 (phases 41-43) was defined 2026-03-11 but never formally executed; its scope (gsd:prd, new-milestone PRD integration, docs-updater) is present in the codebase today. This has now carried across two milestone closures (v1.14.0 and v1.15.0) without being reconciled. Reconcile/audit v1.13 status separately before it goes stale further — do not double-build.
 
@@ -174,4 +189,4 @@ Node.js (CommonJS gsd-tools.js + ESM modules), TypeScript (telegram-mcp), SQLite
 | Pre-PR gate derives checks from the project's own manifest files (package.json scripts etc.) rather than a hardcoded tool list | Must self-host on GSD and degrade gracefully on unknown project types | ✓ Good — self-hosting proof passed against the real repo root, 905/905 |
 
 ---
-*Last updated: 2026-07-06 after v1.15.0 milestone (Self-Improving Quality Loop, 8 phases 54-61, 27 plans, 905/905 tests) — previously: 2026-07-06 v1.15.0 started; 2026-07-06 v1.14.0 shipped (PR #3); 2026-07-02 deep-dive audit in docs/analysis/*
+*Last updated: 2026-12-17 after v1.16.0 milestone started (SQLite Project State) — previously: 2026-07-06 after v1.15.0 milestone (Self-Improving Quality Loop, 8 phases 54-61, 27 plans, 905/905 tests); 2026-07-06 v1.15.0 started; 2026-07-06 v1.14.0 shipped (PR #3); 2026-07-02 deep-dive audit in docs/analysis/*

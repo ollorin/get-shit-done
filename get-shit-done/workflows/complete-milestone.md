@@ -20,7 +20,7 @@ When a milestone completes:
 
 1. Extract full milestone details to `.planning/milestones/v[X.Y]-ROADMAP.md`
 2. Archive requirements to `.planning/milestones/v[X.Y]-REQUIREMENTS.md`
-3. Update ROADMAP.md — replace milestone details with one-line summary
+3. Collapse the milestone in ROADMAP.md to a one-line summary (then `gsd-tools state migrate`)
 4. Delete REQUIREMENTS.md (fresh one for next milestone)
 5. Perform full PROJECT.md evolution review
 6. Offer to create next milestone inline
@@ -655,7 +655,7 @@ has been reorganized by a prior (possibly crashed) run of this step:
 ```bash
 ALREADY_REORGANIZED=$(grep -c "^## Milestones" .planning/ROADMAP.md 2>/dev/null || echo 0)
 ```
-If `ALREADY_REORGANIZED` is greater than 0, skip the "Reorganize ROADMAP.md" rewrite below and go
+If `ALREADY_REORGANIZED` is greater than 0, skip the "Reorganize ROADMAP.md" step below and go
 straight to "Then delete originals".
 
 **Reorganize ROADMAP.md** — group completed milestone phases:
@@ -687,6 +687,8 @@ rm -f .planning/REQUIREMENTS.md
 ```
 
 (`-f` makes re-running this step after a prior partial deletion silent/idempotent instead of erroring on an already-removed file.)
+
+Then run `gsd-tools state migrate` to import the reorganized roadmap.
 
 </step>
 
@@ -753,23 +755,7 @@ node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: update retrosp
 
 <step name="update_state">
 
-Most STATE.md updates were handled by `milestone complete`, but verify and update remaining fields:
-
-**Project Reference:**
-
-```markdown
-## Project Reference
-
-See: .planning/PROJECT.md (updated [today])
-
-**Core value:** [Current core value from PROJECT.md]
-**Current focus:** [Next milestone or "Planning next milestone"]
-```
-
-**Accumulated Context:**
-- Clear decisions summary (full log in PROJECT.md)
-- Clear resolved blockers
-- Keep open blockers for next milestone
+`milestone complete` already updated STATE.md; no further state is written here.
 
 </step>
 

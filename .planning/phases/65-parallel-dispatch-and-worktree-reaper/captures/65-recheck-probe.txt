@@ -1,0 +1,41 @@
+PASS A1 first next returns [1,2], free_slots 0 :: ["1","2"] free=0 action=spawn_coordinator
+PASS A2 after 1 done, 2 live: nothing_ready (3 waits) :: action=nothing_ready phases=[] free=1
+PASS A3 after both: [3] :: ["3"]
+PASS B1 finish-first: started 1 before fresh 3 :: ["1(resumed)"]
+PASS B2 no live: both started phases returned, fresh 3 not :: ["1(resumed)","2(resumed)"]
+PASS C1 add registers three worktrees :: 0:{
+  "path": "/private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/gsd-rm-qg23lI/.tmp/wt-9-01",
+  "branch": "wt/9-01",
+  "created": true,
+  "reused": false
+} | 0:{
+  "path": "/private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/gsd-rm-qg23lI/.tmp/wt-9-02",
+  "branch": "wt/9-02",
+  "created": true,
+  "reused": false
+} | 0:{
+  "path": "/private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/gsd-rm-qg23lI/.tmp/wt-9-03",
+  "branch": "wt/9-03",
+  "created": true,
+  "reused": false
+}
+PASS C2 store rows hold branch/phase/plan/owner :: wt/9-01|9|01|1 ; wt/9-02|9|02|1 ; wt/9-03|9|03|1
+PASS C3 add refused while an orphan exists (A-05) :: Error: worktree add refused: orphan worktree(s) /private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/gsd-rm-qg23lI/.tmp/wt-9-02 (9/02), /private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/gsd-rm-qg23lI/.tmp/wt-9-03 (9/03); run gsd-tools worktree reap, or rerun that plan
+PASS C4 reap removes the clean orphan :: [{"path":"/private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/gsd-rm-qg23lI/.tmp/wt-9-02","branch":"wt/9-02","phase":"9","plan":"02"}]
+PASS C5 reap keeps and reports the dirty orphan :: [{"path":"/private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/gsd-rm-qg23lI/.tmp/wt-9-03","branch":"wt/9-03","phase":"9","plan":"03","reason":"dirty"}]
+PASS C6 reap never touches the live-owner worktree :: live=1
+PASS C7 rerun of killed plan adopts existing worktree+branch :: 0 {
+  "path": "/private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/gsd-rm-qg23lI/.tmp/wt-9-03",
+  "branch": "wt/9-03",
+  "created": false,
+  "reused": true
+} 
+PASS C8 add with a pre-existing wt/ branch attaches instead of -b :: 0 {
+  "path": "/private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/gsd-rm-qg23lI/.tmp/wt-9-05",
+  "branch": "wt/9-05",
+  "created": true,
+  "reused": false
+} 
+PASS C9 add refused on a worktree held by a live other owner :: Error: worktree add refused: /private/var/folders/86/1g7kwhj95xb5llbkxd7s4_gw0000gp/T/gsd-rm-qg23lI/.tmp/wt-9-01 (9/01) held by pid 93865
+INFO D1 wave-1 + wave-2 plan without depends_on, disjoint files: ready=["01-01","01-02"] (wave 2 starts with wave 1)
+probe exit 0 (0 failed)

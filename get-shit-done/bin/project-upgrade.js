@@ -12,13 +12,15 @@ const { withSyncDefaults } = require('./project-registry.js');
 const { registryDirFor, readRegistry } = require('./project-registry-store.js');
 const { presetGateScripts } = require('./profile-doctor-checks.js');
 const { migrateConfig, neededMigrationIds } = require('./profile-migrations.js');
-const { dirtyLines, commitPaths, untrackedUnder, isRepo, onBranch, forkSha } = require('./project-upgrade-git.js');
+const { backupUntracked, dirtyLines, commitPaths, untrackedUnder, isRepo, onBranch, forkSha } = require('./project-upgrade-git.js');
 const { appendRun, readRuns, RECORD_ID_RE } = require('./project-upgrade-log.js');
 const { parseJsonc } = require('./jsonc.js');
+const { VIEW_MARKER, STATE_BACKUP_PATHS } = require('./state-store.js');
 
 const COMMIT_MESSAGE = 'chore(gsd): upgrade framework files';
 const FORK_ROOT = path.join(__dirname, '..', '..');
 const LOCAL_SETTINGS = '.claude/settings.local.json';
+const VIEWS = Object.freeze(['STATE.md', 'ROADMAP.md', 'DECISIONS.md'].map((f) => `.planning/${f}`));
 const WRITE_ACTIONS = new Set(['create', 'overwrite', 'merge', 'update', 'delete']);
 // Script basenames whose hook entries settings.local.json loses because a framework hook replaces them.
 // subagent-stop-record.ts is the basename the neighbour's install-subagent-stop-hook.sh itself matches (jq contains());
@@ -139,15 +141,24 @@ function planProject({ name, root }, ctx) {
     ...(plan.ops.settingsText === null ? [] : [SETTINGS]),
     ...(migrations.changed ? [MANIFEST] : []),
   ])];
-  const dirty = dirtyLines(root, paths);
+  // A hand-written view the adopt would overwrite is checked; a marked one is generated output of an earlier run.
+  const handWritten = VIEWS.filter((v) => fs.existsSync(path.join(root, v)) && !fs.readFileSync(path.join(root, v), 'utf8').startsWith(VIEW_MARKER));
+  const dirty = dirtyLines(root, [...paths, ...handWritten]);
   if (dirty.length > 0) return { problems: [problem(name, `uncommitted changes in files the upgrade writes: ${dirty.join(', ')}`)] };
   return { problems: [], plan, paths, engineRuns, migrations: migrations.list, configText: configChanged ? asText(nextConfig) : null, localText: localChanged ? asText(nextLocal) : null };
 }
 
+const commitDocsOf = (root) => {
+  try { return JSON.parse(fs.readFileSync(path.join(root, CONFIG), 'utf8')).commit_docs; } catch { return undefined; }
+};
+
 function applyProject({ name, root }, planned, ctx) {
+  const paths = [...new Set([...planned.paths, ...VIEWS, ...STATE_BACKUP_PATHS, '.planning/DECISIONS.jsonl'])];
+  const created = untrackedUnder(root, paths);
+  const adopted = require('./gsd-tools.js').adoptState(root);
+  if (adopted.exitCode) return { error: problem(name, `state migrate refused: ${adopted.out.error}; nothing committed`) };
   const configFile = path.join(root, CONFIG);
   const before = fs.readFileSync(configFile);
-  const created = untrackedUnder(root, planned.paths);
   const restore = () => writeAtomic(configFile, before);
   try {
     if (planned.configText !== null) writeAtomic(configFile, planned.configText);
@@ -164,8 +175,9 @@ function applyProject({ name, root }, planned, ctx) {
     restore();
     return { error: problem(name, `write failed: ${e.message}`) };
   }
-  const commit = commitPaths(root, planned.paths, ctx.message, created);
-  return commit.error === undefined ? { commit } : { error: problem(name, commit.error) };
+  const commit = commitPaths(root, paths, ctx.message, created);
+  const gap = backupUntracked(root, STATE_BACKUP_PATHS, commitDocsOf(root));
+  return commit.error === undefined ? { commit, gap } : { error: problem(name, commit.error) };
 }
 
 const refusal = (lines) => ({ exitCode: 1, lines, commits: [] });
@@ -219,6 +231,7 @@ function upgradeAll(opts = {}) {
   const checks = doctor === undefined ? [] : read.projects.map((p) => ({ project: p, ...doctor(p.root) }));
   const lines = [
     ...results.map((r) => (r.error ? `FAILED ${r.error}` : `${r.project.name}: ${r.commit.committed ? `committed ${r.commit.sha}` : r.commit.note}`)),
+    ...results.filter((r) => r.gap).map((r) => `${r.project.name}: backup_untracked ${r.gap.backup_untracked.join(', ')}: ${r.gap.fix}`),
     ...checks.flatMap(doctorLines),
   ];
   const ok = results.every((r) => !r.error) && checks.every((c) => c.exitCode === 0);

@@ -483,9 +483,9 @@ If gaps found, include in draft for user decision.
 
 **Write files first, then return.** This ensures artifacts persist even if context is lost.
 
-1. **Write ROADMAP.md** using output format
+1. **Write ROADMAP.md** using output format (the orchestrator imports it with `gsd-tools state migrate`)
 
-2. **Write STATE.md** using output format
+2. **Write STATE.md** using output format (imported by the same `gsd-tools state migrate`)
 
 3. **Update REQUIREMENTS.md traceability section**
 

@@ -179,7 +179,7 @@ Reply: approve | A-NN <answer> ... | change <what>
 - `change <what>`: edit the PRD, record a `D-` (`--source prd:approval`), show the screen again.
 - `approve`: write `<!-- approval: approved {date} -->`; unanswered critical questions stay open on their defaults.
 
-Commit the PRD, `.planning/prds/BASELINE.md` if it changed, `.planning/DECISIONS.jsonl` and `.planning/DECISIONS.md` together.
+Commit the PRD, `.planning/prds/BASELINE.md` if it changed, `.planning/DECISIONS.md` together.
 
 ## Step 6: Finalize
 

@@ -121,6 +121,45 @@ describe('project upgrade', () => {
     assert.deepStrictEqual(fx.roots.map((r) => [head(r.root), snapshot(r.root)]), before);
   });
 
+  test('a pre-store project is migrated and its views committed once; an unparseable STATE.md refuses that project only', () => {
+    const fx = fixture();
+    const [a, b] = fx.roots;
+    writeAt(a.root, '.planning/STATE.md', '# Project State\n\n## Current Position\n\nPhase: 07 of 07 (Alpha)\nStatus: executing\n');
+    writeAt(a.root, '.planning/ROADMAP.md', '# Roadmap\n\n## v1.0 Fixture\n\n- [ ] Phase 07: Alpha\n\n### Phase 07: Alpha\n\n**Goal:** first\n**Depends on:** None\n');
+    writeAt(b.root, '.planning/STATE.md', 'no heading here\n');
+    for (const r of fx.roots) { git(r.root, 'add', '-A'); git(r.root, 'commit', '-q', '-m', 'planning'); }
+    const heads = fx.roots.map((r) => head(r.root));
+    const first = run(fx);
+    assert.strictEqual(first.exitCode, 1);
+    assert.match(first.lines.join('\n'), /FAILED beta: state migrate refused: .*STATE\.md/);
+    assert.strictEqual(head(b.root), heads[1]);
+    assert.strictEqual(git(a.root, 'log', '-1', '--format=%s'), COMMIT_MESSAGE);
+    assert.match(git(a.root, 'show', '--name-only', '--format=', 'HEAD'), /\.planning\/ROADMAP\.md/);
+    assert.match(git(a.root, 'show', '--name-only', '--format=', 'HEAD'), /\.planning\/state\/kv\.jsonl/);
+    assert.strictEqual(git(a.root, 'status', '--porcelain'), '');
+    assert.strictEqual(fs.existsSync(path.join(b.root, '.planning/state')), false, 'a refused project gets no dump');
+    assert.match(fs.readFileSync(path.join(a.root, '.planning/STATE.md'), 'utf8'), /^<!-- /);
+    const after = [head(a.root), snapshot(a.root)];
+    assert.strictEqual(run(fx).exitCode, 1);
+    assert.deepStrictEqual([head(a.root), snapshot(a.root)], after);
+  });
+
+  test('a rerun after a failure past the adopt still commits the generated views; an uncommitted hand edit of a view refuses first', () => {
+    const fx = fixture();
+    const [a] = fx.roots;
+    const state = '# Project State\n\n## Current Position\n\nPhase: 07 of 07 (Alpha)\nStatus: executing\n';
+    writeAt(a.root, '.planning/STATE.md', state);
+    writeAt(a.root, '.planning/ROADMAP.md', '# Roadmap\n\n## v1.0 Fixture\n\n- [ ] Phase 07: Alpha\n\n### Phase 07: Alpha\n\n**Goal:** first\n**Depends on:** None\n');
+    git(a.root, 'add', '-A'); git(a.root, 'commit', '-q', '-m', 'planning');
+    writeAt(a.root, '.planning/STATE.md', `${state}\nmine\n`);
+    assert.match(run(fx).lines.join('\n'), /alpha: uncommitted changes.*STATE\.md/);
+    writeAt(a.root, '.planning/STATE.md', state);
+    assert.strictEqual(require('./gsd-tools.js').adoptState(a.root).exitCode, undefined);
+    assert.match(git(a.root, 'status', '--porcelain'), /STATE\.md/);
+    assert.strictEqual(run(fx).exitCode, 0);
+    assert.match(git(a.root, 'show', '--name-only', '--format=', 'HEAD'), /\.planning\/STATE\.md/);
+  });
+
   test('corrupt settings.local.json in one project refuses before any write', () => {
     const fx = fixture();
     writeAt(fx.roots[1].root, '.claude/settings.local.json', '{ not json');
@@ -243,6 +282,20 @@ describe('project upgrade', () => {
   });
 });
 
+describe('project upgrade: backup', () => {
+  test('a root .gitignore with .planning/ is reported as backup_untracked with the fix', () => {
+    const fx = fixture();
+    const [a, b] = fx.roots;
+    writeAt(a.root, '.gitignore', '.planning/\n');
+    const r = run(fx);
+    assert.strictEqual(r.exitCode, 0, r.lines.join('\n'));
+    const gap = r.lines.filter((l) => l.includes('backup_untracked'));
+    assert.strictEqual(gap.length, 1, r.lines.join('\n'));
+    assert.ok(gap[0].startsWith(`${a.name}: `) && gap[0].includes('.planning/state') && gap[0].includes('!.planning/state/'));
+    assert.ok(!r.lines.some((l) => l.startsWith(`${b.name}: backup_untracked`)));
+  });
+});
+
 describe('project upgrade: review fixes', () => {
   test('a failing pre-commit hook restores every touched file, prints the hook output, exits non-zero, and the next run redoes the upgrade', () => {
     const fx = fixture();
@@ -263,6 +316,38 @@ describe('project upgrade: review fixes', () => {
     assert.strictEqual(second.exitCode, 0, second.lines.join('\n'));
     assert.match(second.lines.join('\n'), /alpha: committed/);
     assert.strictEqual(fs.readFileSync(path.join(a.root, '.claude/rules/style.md'), 'utf8'), '# Style v2\n');
+  });
+
+  test('a refused commit removes the dump the adopt created, and the next run commits it', () => {
+    const fx = fixture();
+    const [a] = fx.roots;
+    writeAt(a.root, '.planning/STATE.md', '# Project State\n\n## Current Position\n\nPhase: 07 of 07 (Alpha)\nStatus: executing\n');
+    writeAt(a.root, '.planning/ROADMAP.md', '# Roadmap\n\n## v1.0 Fixture\n\n- [ ] Phase 07: Alpha\n\n### Phase 07: Alpha\n\n**Goal:** first\n**Depends on:** None\n');
+    git(a.root, 'add', '-A'); git(a.root, 'commit', '-q', '-m', 'planning');
+    const hook = path.join(a.root, '.git/hooks/pre-commit');
+    fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    assert.strictEqual(run(fx).exitCode, 1);
+    assert.strictEqual(git(a.root, 'status', '--porcelain'), '');
+    assert.deepStrictEqual(fs.readdirSync(path.join(a.root, '.planning/state')), []);
+    fs.rmSync(hook);
+    writeAt(a.root, '.planning/gsd-state.db', 'db-bytes');
+    assert.strictEqual(run(fx).exitCode, 0);
+    const committed = git(a.root, 'show', '--name-only', '--format=', 'HEAD');
+    ['.planning/state/kv.jsonl', '.planning/.gitattributes', '.planning/.gitignore'].forEach((f) => assert.ok(committed.split('\n').includes(f), `${f} committed`));
+    assert.ok(!committed.split('\n').some((f) => f.endsWith('.db')), 'no .db staged');
+    assert.strictEqual(git(a.root, 'status', '--porcelain'), '');
+  });
+
+  test('adopting a project commits no .db', () => {
+    const fx = fixture();
+    const [a] = fx.roots;
+    writeAt(a.root, '.planning/STATE.md', '# Project State\n\n## Current Position\n\nPhase: 07 of 07 (Alpha)\nStatus: executing\n');
+    writeAt(a.root, '.planning/ROADMAP.md', '# Roadmap\n\n## v1.0 Fixture\n\n- [ ] Phase 07: Alpha\n\n### Phase 07: Alpha\n\n**Goal:** first\n**Depends on:** None\n');
+    git(a.root, 'add', '-A'); git(a.root, 'commit', '-q', '-m', 'planning');
+    assert.strictEqual(run(fx).exitCode, 0);
+    const committed = git(a.root, 'show', '--name-only', '--format=', 'HEAD').split('\n');
+    assert.ok(!committed.some((f) => f.endsWith('.db')));
+    assert.ok(!fs.existsSync(path.join(a.root, '.planning/gsd-state.db')));
   });
 
   test('a detached HEAD refuses in the plan, before any write', () => {

@@ -44,7 +44,7 @@ If the command exits 1 and INIT has `error: project_context_missing`: stop, prin
 
 Parse JSON for: `auto_mode`, `executor_model`, `ruling_model`, `ruling_model_fallback`, `utility_model`, `reviewer_model`, `base_branch`, `ui_qa_mode`, `commit_docs`, `parallelization`, `branching_strategy`, `branch_name`, `phase_found`, `phase_dir`, `phase_number`, `phase_name`, `phase_slug`, `plans`, `incomplete_plans`, `plan_count`, `incomplete_count`, `state_exists`, `roadmap_exists`, `phase_req_ids`, `risk_addons`, `phase_base` (`{phase base}` below; re-read it with init before the final review), `brief_path`, `stack_profile_path`, `stack_commands`. Every spawned agent receives `brief_path` and `stack_profile_path` (when not null) in its `<files_to_read>`, and `stack_commands` verbatim.
 
-**Rigour and budget (print first):** init also returns the rigour fields. `references/rigour.md` is the contract (levels, risk-domain add-ons, caps, budget). Before anything else print its first line (`Phase {N}: rigour ..., risk domains: ..., budget ...`), counting what plan-phase already logged. Pass `rigour`, the spike roots and the remaining budget in every spawn prompt. Bracket every child spawn with `gsd-tools dispatch begin --phase {N} --role <executor|reviewer|...> --id <agent>` and `dispatch end --id <agent>` at return (a second open executor is refused unless both leases carry `--plan` for file-disjoint plans, at most two; a dead agent is closed with `dispatch end --stale <id> --reason "<text>"`, every spawn including reviewer, ruling, verifier and summary: rigour.md rule 7), and call `gsd-tools budget status --phase {N}` before each new gap cycle. At `warn` finish the current step and do no optional work; at `breach` start no new cycle, still run the final review and everything rule 12 of `references/rigour.md` lists (rule 7: two passes at risk add-ons) when every plan has a SUMMARY, then follow rigour.md rule 7: the phase completes only if nothing mandatory was skipped, else print the owner report naming what was skipped and end with the trailer `{"status": "blocked", "reason": "budget_exceeded"}`. Never report `completed` over a skipped mandatory check.
+**Rigour and budget (print first):** init also returns the rigour fields. `references/rigour.md` is the contract (levels, risk-domain add-ons, caps, budget). Before anything else print its first line (`Phase {N}: rigour ..., risk domains: ..., budget ...`), counting what plan-phase already logged. Pass `rigour`, the spike roots and the remaining budget in every spawn prompt. Bracket every child spawn with `gsd-tools dispatch begin --phase {N} --role <executor|reviewer|...> --id <agent>` and `dispatch end --id <agent>` at return (every executor lease carries `--plan {plan_id}`, so a second executor in this or another phase is refused unless its plan is file-disjoint, at most two; a dead agent is closed with `dispatch end --stale <id> --reason "<text>"`, every spawn including reviewer, ruling, verifier and summary: rigour.md rule 7), and call `gsd-tools budget status --phase {N}` before each new gap cycle. At `warn` finish the current step and do no optional work; at `breach` start no new cycle, still run the final review and everything rule 12 of `references/rigour.md` lists (rule 7: two passes at risk add-ons) when every plan has a SUMMARY, then follow rigour.md rule 7: the phase completes only if nothing mandatory was skipped, else print the owner report naming what was skipped and end with the trailer `{"status": "blocked", "reason": "budget_exceeded"}`. Never report `completed` over a skipped mandatory check.
 
 **Spike:** When `rigour` is `spike`: no test steward; the final review is the only review; the verifier prompt carries the spike checks and final-review questions of `references/rigour.md`; its findings follow rule 12 of `references/rigour.md` (`executor_model` is the floor `sonnet` or stronger, never `haiku`: the executor is the investigator; a spike plan is ONE executor on its `phase-plan-index` `executor_model` (its highest task tag, never below the floor)); the coordinator logs the ruling with `gsd-tools execution-log event --type spike_ruling --data '{"phase":"{N}"}'` when it spawns it; nothing open is silently parked, and a CRITICAL/HIGH is never left open without a closing record or a ruling id (the phase does not complete); the last spike phase writes `SPIKE-RESULT.md` (per question: answer, capture path, go/no-go, what must be rebuilt). Every executor prompt carries rule 11 of `references/rigour.md` (a "no" needs a root-cause or search capture, else `inconclusive`), the answer-table shape, "every probe asserts what it claims and a loosened assertion keeps the failing capture", "SUMMARY at most 15 lines" and "a probe row that records FAIL is a result, not a failed self-check: `## Self-Check: PASSED` when every file, capture and commit exists; the verdict is the first word after `Self-Check:`" (the executor agent file stays unchanged: its preamble is at its token budget).
 
@@ -89,7 +89,7 @@ Running on the base branch is not allowed. Options:
 
 **If `CURRENT_BRANCH` is NOT the base branch:** Proceed silently.
 
-**"phase" or "milestone":** Use pre-computed `branch_name` from init:
+**"phase" or "milestone":** When PROJECT_ROOT is a `wt/{N}` lane worktree (parallel phases), skip this step: its branch is already checked out and no coordinator touches another's checkout. Otherwise use pre-computed `branch_name` from init:
 ```bash
 git checkout -b "$BRANCH_NAME" 2>/dev/null || git checkout "$BRANCH_NAME"
 ```
@@ -110,7 +110,7 @@ Load plan inventory with wave grouping in one call:
 PLAN_INDEX=$(node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" phase-plan-index "${PHASE_NUMBER}")
 ```
 
-Parse JSON for: `phase`, `plans[]` (each with `id`, `wave`, `autonomous`, `objective`, `files_modified`, `task_count`, `has_summary`, `gap_closure`, `depends_on`, `declared_wave`), `waves` (map of effective wave number → plan IDs; `wave` is already raised past every `depends_on` plan, `declared_wave` is the frontmatter value), `incomplete`, `has_checkpoints`.
+Parse JSON for: `phase`, `plans[]` (each with `id`, `wave`, `autonomous`, `objective`, `files_modified`, `task_count`, `has_summary`, `gap_closure`, `depends_on`, `declared_wave`), `waves` (map of effective wave number → plan IDs; `wave` is already raised past every `depends_on` plan, `declared_wave` is the frontmatter value), `incomplete`, `ready` (plan ids that may start now: dependency-done, pairwise file-disjoint, at most `max_plans`), `max_plans`, `has_checkpoints`.
 
 **Null safety:** `objective` may be `null` if the plan frontmatter omits it — always use a fallback: `plan.objective ?? "(no objective)"`. Do NOT pipe through python3 or shell scripts that assume fields are non-null; read the JSON value directly from the bash variable.
 
@@ -130,14 +130,16 @@ Report:
 </step>
 
 <step name="execute_waves">
-Execute each wave in sequence. Plans of a wave run one after another, except that two plans of the wave may run as two executors (rigour.md "Never relaxed" 6) when `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" plan overlap {planA} {planB}` exits 0 (file-disjoint) and `claims check {plan}` is clear for both; each executor gets its own worktree and `dispatch begin --role executor --plan {plan}`. Any other pair runs sequentially; never UI QA in parallel; `PARALLELIZATION` is otherwise ignored.
+Run plans in the order of `ready` from a fresh `phase-plan-index` after each plan or pair finishes, until `incomplete` is empty. Two ready plans may run as two executors (rigour.md "Never relaxed" 6) when `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" plan overlap {planA} {planB}` exits 0 (file-disjoint) and `claims check {plan}` is clear for both; each executor gets its own worktree and `dispatch begin --role executor --plan {plan}`. A refusal runs the pair serially; never UI QA in parallel; `PARALLELIZATION` is otherwise ignored.
 
 **Two-executor procedure** (the coordinator runs every step; a failed step stops the pair and re-plans it serially):
-1. Per executor, `git worktree add -b wt/{phase}-{plan_id} .tmp/wt-{phase}-{plan_id} HEAD` (git refuses two worktrees on one branch). Copy the git-ignored local-stack version pins listed in the project's shared-stack rule from the main checkout into the worktree, never a remote project link. Write each executor's claim rows into `.tmp/phase-file-claims.md` of the MAIN checkout (coordinator only), then `dispatch begin --role executor --plan {plan}`.
-2. Brief each executor: PROJECT_ROOT is its worktree; the checkpoint path `.planning/phases/{phase_dir}/TASK-CHECKPOINT-{plan_id}.json` is relative to the worktree; commit only on its `wt/` branch with explicit pathspecs; never run the stack reset or a live test bucket (the stack lock stays serialized: run only tests that need no served runtime); write no STATE.md, ROADMAP.md, REQUIREMENTS.md, EXECUTION_LOG or DECISIONS ledger entry (the coordinator alone writes them).
-3. When both return, merge the two `wt/` branches into the phase branch one at a time with `git merge --no-ff`; a conflict stops the pair: run `git merge --abort`, remove both worktrees with `git worktree remove --force`, delete both `wt/` branches with `git branch -D`, `dispatch end` both leases, then re-run the two plans serially (leftover `wt/` branches would make a serial re-run's `git worktree add -b` fail). For a resume, read each executor's checkpoint from its own worktree path.
-4. Run the gates once on the merged tree, then write STATE.md and ROADMAP.md once.
-5. Remove each worktree with `git worktree remove .tmp/wt-{phase}-{plan_id}` and its branch with `git branch -d wt/{phase}-{plan_id}`, then `dispatch end` both leases.
+1. Per executor, `gsd-tools worktree add --phase {phase} --plan {plan_id} --lease {agent id}`: its `path` is the executor's PROJECT_ROOT; `reused: true` = resume from that worktree's plan checkpoint; a refusal = run the plan serially in the phase checkout. Copy the git-ignored local-stack version pins listed in the project's shared-stack rule from the main checkout into the worktree, never a remote project link. Write each executor's claim rows into `.tmp/phase-file-claims.md` of the MAIN checkout (coordinator only), then `dispatch begin --role executor --plan {plan}`.
+2. Brief each executor: PROJECT_ROOT is its worktree; it records its resume point with `gsd-tools plan checkpoint {plan_id}` (the store is shared by every worktree); commit only on its `wt/` branch with explicit pathspecs; never run the stack reset or a live test bucket (the stack lock stays serialized: run only tests that need no served runtime); write no STATE.md, ROADMAP.md, REQUIREMENTS.md, execution event or DECISIONS ledger entry (the coordinator alone writes them).
+3. When both return, commit the store views and dump the phase branch left dirty (`gsd-tools commit "chore(gsd): state" --files .planning/STATE.md`), then merge the two `wt/` branches into the phase branch one at a time with `git merge --no-ff`; on a conflict confined to store files (`.planning/state/*.jsonl`, `.planning/STATE.md`, `.planning/ROADMAP.md`, `.planning/DECISIONS.md`) run `gsd-tools state render` (both worktrees share one store), then `git add` those files and `git commit --no-edit`; any other conflict stops the pair: run `git merge --abort`, `gsd-tools worktree remove --phase {phase} --plan {plan_id} --force` for both, `dispatch end` both leases, then re-run the two plans serially. For a resume, read each executor's checkpoint from its own worktree path.
+4. Run the gates once on the merged tree, then record the outcomes once (`gsd-tools plan complete`, `roadmap update-plan-progress`).
+5. `gsd-tools worktree remove --phase {phase} --plan {plan_id}` for each, then `dispatch end` both leases.
+
+Run `gsd-tools worktree reap` once and print each `kept` entry (path, reason) to the chat; never delete a kept worktree by hand.
 
 Initialize context tracking: `COMPLETED_CONTEXT_BLOCK = ""` (updated after each wave completes).
 
@@ -146,9 +148,9 @@ Initialize context tracking: `COMPLETED_CONTEXT_BLOCK = ""` (updated after each 
 0.5. **Check for a prior interrupted executor run, per plan about to be spawned (Executor Resilience Protocol):**
 
    ```bash
-   TASK_CKPT_PATH=".planning/phases/{phase_dir}/TASK-CHECKPOINT-{plan_id}.json"   # per plan; `resilience check-staleness` falls back to a legacy TASK-CHECKPOINT.json. Two-executor mode: read it under the executor's worktree, `.tmp/wt-{phase}-{plan_id}/`, not the main checkout.
+   TASK_CKPT=$(node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" plan checkpoint {plan_id})   # per plan row; {"plan":...,"exists":false} when none
    ```
-   If `TASK_CKPT_PATH` (or a legacy phase-scoped TASK-CHECKPOINT.json) exists with no matching `{plan_id}-SUMMARY.md` (a death):
+   If `TASK_CKPT` is a checkpoint row (`exists` is not false) with no matching `{plan_id}-SUMMARY.md` (a death):
    1. Verify every commit hash it claims actually exists: `git log --oneline --all | grep -F "{hash}"` for each. If any is missing, the state is unverifiable — log loudly and fall back to a normal fresh spawn instead of trusting it.
    2. **Prefer resume-by-agentId over cold fresh-spawn when in-session (App #2, `@get-shit-done/references/agent-messaging.md`).** Decide by this rule:
       - **agentId present AND same session** (`EXECUTOR_AGENT_IDS[{plan_id}]` is set — the interrupted executor ran in THIS coordinator session, not across a quota/launchd resume): `SendMessage(to: <agentId>, …)` to RESUME that same executor from its transcript, telling it to continue from `next_task_index`. Its transcript carries richer context (already-loaded files, key decisions) than a handoff doc can. This is the preferred path.
@@ -196,7 +198,7 @@ Initialize context tracking: `COMPLETED_CONTEXT_BLOCK = ""` (updated after each 
 
    **Handoff brief (plan-level executor spawns at spike, and the verifier; a per-task executor gets none).** Assemble the fixed 5-section brief per `@get-shit-done/references/handoff-brief.md`, deterministically when possible: `node ~/.claude/get-shit-done/bin/gsd-tools.js handoff brief --json '{...}'` returns `brief_text`. PHASE GOAL from ROADMAP.md; KEY DECISIONS locked in CONTEXT.md and STATE.md for this phase; OPEN RISKS (the plan-checker's unresolved issues and watch-items); FILE MAP of the files the phase touches; HARD RULES the executor must honor. Put the result in `<handoff_brief>` of the spawn prompts below and of the verifier prompt.
 
-   **Per-task routing.** Except at spike, spawn one executor per task, on the task's tier tag, with the bounded escalation loop and token-usage records, as `@~/.claude/get-shit-done/references/task-routing.md` says. The plan-level spawns below are the spike path (one executor per plan, `model` = the plan's `executor_model`).
+   **Per-task routing.** Except at spike, spawn one executor per task, on the task's tier tag, with the bounded escalation loop, as `@~/.claude/get-shit-done/references/task-routing.md` says. The plan-level spawns below are the spike path (one executor per plan, `model` = the plan's `executor_model`).
 
    **Rulings do not idle the lane.** A task that returns a Rule-4 decision (`references/executor-task.md`) or any step that meets the ruling trigger row of `references/rigour.md` spawns ONE ruling dispatch on `{ruling_model}` in the background and marks only the task (and every task or plan that depends on it, by `depends_on` or shared files) as awaiting that ruling. Every other task, plan, gate and review step keeps running while the ruling runs; the coordinator never ends its turn or polls idle while independent work remains. Bracket the ruling with `gsd-tools dispatch begin --phase {N} --role ruling --id <agent>` and `dispatch end --id <agent>` like any other non-executor spawn (it is not an executor lease, so the cap of two executors is unchanged). Resume the awaiting task only after the ruling returns, and never end the turn before it does. When the ruling returns, record it (`D-` row) and resume the awaiting task with the answer. Phase-complete, the final review and any merge wait for every open ruling; work done meanwhile on a task the ruling then changes is redone, not patched.
 
@@ -209,7 +211,7 @@ Initialize context tracking: `COMPLETED_CONTEXT_BLOCK = ""` (updated after each 
      prompt="
        <objective>
        Execute plan {plan_number} of phase {phase_number}-{phase_name}.
-       Commit each task atomically. Create SUMMARY.md. Update STATE.md and ROADMAP.md (single executor only: in two-executor mode the coordinator alone writes STATE.md and ROADMAP.md after both executors return; you write neither).
+       Commit each task atomically. Create SUMMARY.md. Record the outcome with `gsd-tools plan complete` and `roadmap update-plan-progress` (single executor only: in two-executor mode the coordinator alone records them after both executors return; you record neither).
        </objective>
 
        <execution_context>
@@ -253,7 +255,7 @@ Initialize context tracking: `COMPLETED_CONTEXT_BLOCK = ""` (updated after each 
      prompt="
        <objective>
        Execute plan {plan_number} of phase {phase_number}-{phase_name}.
-       Commit each task atomically. Create SUMMARY.md. Update STATE.md and ROADMAP.md (single executor only: in two-executor mode the coordinator alone writes STATE.md and ROADMAP.md after both executors return; you write neither).
+       Commit each task atomically. Create SUMMARY.md. Record the outcome with `gsd-tools plan complete` and `roadmap update-plan-progress` (single executor only: in two-executor mode the coordinator alone records them after both executors return; you record neither).
        </objective>
 
        <execution_context>
@@ -379,8 +381,8 @@ Initialize context tracking: `COMPLETED_CONTEXT_BLOCK = ""` (updated after each 
       STALENESS_CHECK=$(node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" resilience check-staleness ".planning/phases/{phase_dir}/TASK-CHECKPOINT-{plan_id}.json")
       IS_STALE=$(node -e "console.log(JSON.parse(process.argv[1]).stale)" "$STALENESS_CHECK")
       ```
-      - **`IS_DEATH` true AND `RESET_TIME_ISO` non-empty** (session/quota-limit death): write `.planning/phases/{phase_dir}/PAUSED.json` (`type: "session_limit"`, `reset_time_iso`, `plan`, the last known TASK-CHECKPOINT-{plan_id}.json contents, `resume_instruction`). Compute the wait, capped at 6 hours, using the identical epoch-math pattern as `execute-roadmap.md`'s 4a step. If the wait is **under 30 minutes**: sleep-loop (same pattern), then spawn a continuation executor directly. If **30 minutes or longer**, or the reset time is implausible/unparseable: do NOT sleep here — return `status: "paused_session_limit"` with `reset_time_iso` to this coordinator's own caller instead of blocking this coordinator's context for hours. Log `--type executor_death_detected`.
-      - **`IS_DEATH` true with no reset time, OR `IS_STALE` true** (context-overflow death — no clean handoff, but committed work exists on disk): handle identically to the pre-spawn handoff case (step 0.5 above) — spawn a continuation executor from TASK-CHECKPOINT-{plan_id}.json immediately, no waiting. Log `--type executor_death_detected`.
+      - **`IS_DEATH` true AND `RESET_TIME_ISO` non-empty** (session/quota-limit death): write `.planning/phases/{phase_dir}/PAUSED.json` (`type: "session_limit"`, `reset_time_iso`, `plan`, the last known `plan checkpoint {plan_id}` row, `resume_instruction`). Compute the wait, capped at 6 hours, using the identical epoch-math pattern as `execute-roadmap.md`'s 4a step. If the wait is **under 30 minutes**: sleep-loop (same pattern), then spawn a continuation executor directly. If **30 minutes or longer**, or the reset time is implausible/unparseable: do NOT sleep here — return `status: "paused_session_limit"` with `reset_time_iso` to this coordinator's own caller instead of blocking this coordinator's context for hours. Log `--type executor_death_detected`.
+      - **`IS_DEATH` true with no reset time, OR `IS_STALE` true** (context-overflow death — no clean handoff, but committed work exists on disk): handle identically to the pre-spawn handoff case (step 0.5 above) — spawn a continuation executor from the `plan checkpoint {plan_id}` row immediately, no waiting. Log `--type executor_death_detected`.
       - **Neither matches:** fall through to the retry/debug/escalate ladder below — this is a genuine task-logic failure.
 
    Full wait/respawn/bubble-up decision tree and the PAUSED.json schema: `@get-shit-done/references/resilience.md`.
@@ -819,7 +821,7 @@ Read status:
 grep "^status:" "$PHASE_DIR"/*-VERIFICATION.md | cut -d: -f2 | tr -d ' '
 ```
 
-Record the lifecycle marker immediately, on all three statuses (`phase complete` in `update_roadmap` refuses a phase whose `CHECKPOINT.json` is not at `verify`; this command is its only writer):
+Record the lifecycle marker immediately, on all three statuses (`phase complete` in `update_roadmap` refuses a phase whose phase checkpoint row is not at `verify`; this command is its only writer):
 ```bash
 node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" phase checkpoint "${PHASE_NUMBER}" --step verify --status {passed|human_needed|gaps_found}
 ```
