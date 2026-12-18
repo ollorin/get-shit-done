@@ -6,12 +6,13 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { STATE_BACKUP_PATHS, resolveConflict } = require('./state-store.js');
+const { STATE_BACKUP_PATHS, resolveConflict, listConflicts } = require('./state-store.js');
 
 const DEADLINE_MS = 20000;
 const CLAIM_PREFIX = 'claim:';
 const CLAIMS_FILE = '.planning/state/kv.jsonl';
-const REFUSED = /rejected|non-fast-forward|fetch first|cannot lock ref/;
+// `git push --porcelain` prints one `! [rejected]` or `! [remote rejected]` ref line on stdout for a refused ref, whatever the locale.
+const REJECTED_LINE = /^!.*rejected\]/m;
 const claimKey = (k) => `${CLAIM_PREFIX}${k}`;
 
 const parseClaim = (raw) => {
@@ -54,7 +55,7 @@ const git = (cwd, args, deadlineMs = DEADLINE_MS) => {
     });
     return { ok: true, stdout: stdout.trim(), stderr: '', timedOut: false };
   } catch (e) {
-    return { ok: false, stdout: '', stderr: String(e.stderr ?? ''), timedOut: e.code === 'ETIMEDOUT' };
+    return { ok: false, stdout: String(e.stdout ?? ''), stderr: String(e.stderr ?? ''), timedOut: e.code === 'ETIMEDOUT' };
   }
 };
 
@@ -75,14 +76,27 @@ function commitState(cwd, message, deadlineMs = DEADLINE_MS) {
     : { ok: false, reason: 'commit_failed' };
 }
 
+const pushOutcome = (r) => (r.ok ? 'pushed' : r.timedOut ? 'timeout' : REJECTED_LINE.test(r.stdout) ? 'rejected' : 'unreachable');
+
+// A branch without an upstream is pushed with -u (the one remote, else origin). A refused first push sets the upstream
+// from a fetch, so the caller's pull path can merge what the remote holds.
+function pushNewBranch(cwd, remotes, deadlineMs) {
+  const branch = git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], deadlineMs);
+  if (!branch.ok || branch.stdout === 'HEAD') return { status: 'no_upstream' };
+  const remote = remotes.length === 1 ? remotes[0] : 'origin';
+  const outcome = pushOutcome(git(cwd, ['push', '-u', '--porcelain', remote, 'HEAD'], deadlineMs));
+  if (outcome !== 'rejected') return { status: outcome };
+  const tracked = git(cwd, ['fetch', remote, branch.stdout], deadlineMs).ok
+    && git(cwd, ['branch', '--set-upstream-to', `${remote}/${branch.stdout}`], deadlineMs).ok;
+  return { status: tracked ? 'rejected' : 'unreachable' };
+}
+
 // One `git push` under a deadline. A refused push (the upstream moved) is `rejected`; a hang is `timeout`.
 function pushClaim(cwd, { deadlineMs = DEADLINE_MS } = {}) {
-  if (git(cwd, ['remote'], deadlineMs).stdout === '') return { status: 'no_remote' };
-  if (!git(cwd, ['rev-parse', '--abbrev-ref', '@{u}'], deadlineMs).ok) return { status: 'no_upstream' };
-  const r = git(cwd, ['push'], deadlineMs);
-  if (r.ok) return { status: 'pushed' };
-  if (r.timedOut) return { status: 'timeout' };
-  return { status: REFUSED.test(r.stderr) ? 'rejected' : 'unreachable' };
+  const remotes = git(cwd, ['remote'], deadlineMs).stdout.split('\n').filter(Boolean);
+  if (remotes.length === 0) return { status: 'no_remote' };
+  if (!git(cwd, ['rev-parse', '--abbrev-ref', '@{u}'], deadlineMs).ok) return pushNewBranch(cwd, remotes, deadlineMs);
+  return { status: pushOutcome(git(cwd, ['push', '--porcelain'], deadlineMs)) };
 }
 
 // A failed pull is aborted, so no merge is left in progress.
@@ -106,6 +120,15 @@ function yieldClaim(db, k, up) {
   if (readClaims(db).get(k) !== up.owner) writeClaim(db, k, up.owner, up.since);
 }
 
+// After a pull a claim not lost stays ours: a conflict on its row is resolved to our version, and a row the import
+// replaced (the upstream's release) is written again.
+function keepClaim(db, k, me, at) {
+  const conflict = listConflicts(db).find((c) => c.table === 'kv' && c.key === claimKey(k));
+  const mine = conflict?.versions.find((v) => parseClaim(v.row.value)?.owner === me);
+  if (mine) resolveConflict(db, 'kv', claimKey(k), mine.rev);
+  if (readClaims(db).get(k) !== me) writeClaim(db, k, me, at);
+}
+
 function settle(ks, me, reason, push, lost) {
   const phases = ks.map((k) => {
     const l = lost.find((x) => x.k === k);
@@ -114,18 +137,20 @@ function settle(ks, me, reason, push, lost) {
       : { phase: k, owner: me, status: push === 'pushed' ? 'pushed' : 'local', reason, push };
   });
   const local = phases.find((p) => p.status === 'local');
-  const notice = local
+  const notice = local && local.push !== 'no_remote'
     ? `phase ${local.phase} claim is local only (${local.push}): git push to publish it, or gsd-tools roadmap release ${local.phase} to free it`
     : null;
   return { phases, notice };
 }
 
 // Writes the claims (`tx`), commits them (`commit`), pushes. A refused push pulls: a key the upstream holds for
-// someone else yields (`lost`), the yield is committed and the claim pushed once more. Each push and pull has a deadline.
+// someone else yields (`lost`), the settled claims are committed and the claim pushed once more. Each push and pull has a deadline.
 function takeClaims(cwd, ks, me, { tx, commit, at, deadlineMs = DEADLINE_MS }) {
   tx((db) => ks.forEach((k) => writeClaim(db, k, me, at)));
   const committed = commit(`chore(gsd): claim phase ${ks.join(', ')}`);
   const reason = committed.ok ? 'committed' : committed.reason;
+  // Nothing was committed, so a push would publish nothing: report the claim as local.
+  if (!committed.ok) return settle(ks, me, reason, reason, []);
   const first = pushClaim(cwd, { deadlineMs });
   if (first.status !== 'rejected') return settle(ks, me, reason, first.status, []);
   // Event lines appended after the last commit would make the pull refuse a dirty tree.
@@ -135,13 +160,15 @@ function takeClaims(cwd, ks, me, { tx, commit, at, deadlineMs = DEADLINE_MS }) {
     const up = upstreamOwner(cwd, k, { deadlineMs });
     return up.owner !== null && up.owner !== me ? [{ k, up }] : [];
   });
-  if (lost.length > 0) {
-    tx((db) => lost.forEach(({ k, up }) => yieldClaim(db, k, up)));
-    const yielded = commit(`chore(gsd): yield phase ${lost.map((l) => l.k).join(', ')} claim`);
-    if (!yielded.ok && yielded.reason !== 'nothing_to_commit') return settle(ks, me, reason, 'yield_failed', lost);
-  }
+  // The pulled dump may hold a competing version of our claim (an upstream release): keep ours for every key not lost.
+  tx((db) => {
+    lost.forEach(({ k, up }) => yieldClaim(db, k, up));
+    ks.filter((k) => !lost.some((l) => l.k === k)).forEach((k) => keepClaim(db, k, me, at));
+  });
+  const yielded = commit(`chore(gsd): settle phase ${ks.join(', ')} claim after pull`);
+  if (!yielded.ok && yielded.reason !== 'nothing_to_commit') return { ...settle(ks, me, reason, 'yield_failed', lost), pulled: true };
   const second = pushClaim(cwd, { deadlineMs });
-  return settle(ks, me, reason, second.status === 'rejected' ? 'second_rejected' : second.status, lost);
+  return { ...settle(ks, me, reason, second.status === 'rejected' ? 'second_rejected' : second.status, lost), pulled: true };
 }
 
 module.exports = {

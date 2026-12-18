@@ -97,9 +97,12 @@ test('commit_docs false writes the claim row and commits nothing', () => {
   assert.equal(commits(dir), count);
 });
 
-test('a malformed claim row is not a claim: the phase is offered and nothing throws', () => {
+test('a malformed claim row (not JSON, or a non-string owner) is not a claim: the phase is offered and nothing throws', () => {
   const dir = makeProject(PHASES);
-  withDb(dir, (db) => db.prepare("INSERT INTO kv (key, value) VALUES ('claim:1', 'not json')").run());
+  withDb(dir, (db) => {
+    db.prepare("INSERT INTO kv (key, value) VALUES ('claim:1', 'not json')").run();
+    db.prepare("INSERT INTO kv (key, value) VALUES ('claim:3', ?)").run(JSON.stringify({ owner: 42, since: 'x' }));
+  });
   const r = gsd(dir, ['roadmap', 'next']);
   assert.equal(r.rc, 0);
   assert.equal(r.json.phase, '1');
@@ -125,6 +128,15 @@ test('a park record ends the claim with reason park', () => {
   const rec = gsd(dir, ['roadmap', 'record', '--phase', '1', '--result', '{"status":"blocked","reason":"x"}']);
   assert.equal(rec.json.action, 'park');
   assert.deepEqual([kvValue(dir, 'claim:1').owner, kvValue(dir, 'claim:1').reason], [null, 'park']);
+});
+
+test('a fail record ends the claim with reason fail', () => {
+  const dir = makeProject(PHASES);
+  gsd(dir, ['roadmap', 'next', '--start']);
+  const failed = '{"status":"failed","error":"boom"}';
+  const actions = Array.from({ length: 8 }, () => gsd(dir, ['roadmap', 'record', '--phase', '1', '--result', failed]).json.action);
+  assert.ok(actions.includes('fail'), actions.join());
+  assert.deepEqual([kvValue(dir, 'claim:1').owner, kvValue(dir, 'claim:1').reason], [null, 'fail']);
 });
 
 test('roadmap release frees a stale claim, names who released it, and is idempotent', () => {
@@ -167,8 +179,8 @@ const INDEP = [{ n: '1', name: 'one' }, { n: '2', name: 'two' }, { n: '3', name:
 const ONE_AT_A_TIME = { parallel: { max_phases: 1 } };
 
 // A project whose state is committed and pushed (-u) to a fresh bare remote.
-function sharedProject(extra = () => {}) {
-  const base = makeProject(INDEP, ONE_AT_A_TIME);
+function sharedProject(extra = () => {}, options = {}) {
+  const base = makeProject(INDEP, { ...ONE_AT_A_TIME, ...options });
   extra(base);
   gsd(base, ['roadmap', 'next']);
   git(base, 'add', '-A');
@@ -188,8 +200,8 @@ function cloneOf(remote, email) {
   return dir;
 }
 
-const remoteOwners = (remote) => Object.fromEntries(
-  git(remote, 'show', 'HEAD:.planning/state/kv.jsonl').split('\n').map((l) => JSON.parse(l))
+const remoteOwners = (remote, ref = 'HEAD') => Object.fromEntries(
+  git(remote, 'show', `${ref}:.planning/state/kv.jsonl`).split('\n').map((l) => JSON.parse(l))
     .filter((r) => r.key.startsWith('claim:')).map((r) => [r.key, JSON.parse(r.value).owner]),
 );
 
@@ -246,12 +258,12 @@ test('a stale claim is released by another clone and the next start claims it', 
   assert.deepEqual(again.json.claim.phases.map((p) => [p.phase, p.status]), [['1', 'pushed']]);
 });
 
-test('no remote: the claim is local, one stderr line, the phase still starts', () => {
+test('no remote: the claim is local, no stderr notice, the phase still starts', () => {
   const dir = makeProject(PHASES);
   const r = spawnSync(process.execPath, [TOOLS, 'roadmap', 'next', '--start', '--raw'], { cwd: dir, encoding: 'utf-8', env: { ...process.env, GSD_LEGACY: '1' } });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout).claim.phases[0], { phase: '1', owner: 'gsd-test@example.com', status: 'local', reason: 'committed', push: 'no_remote' });
-  assert.equal(r.stderr.trim().split('\n').length, 1);
+  assert.equal(r.stderr, '');
   assert.equal(starts(dir, '1'), 1);
 });
 
@@ -303,4 +315,65 @@ test('a pull that conflicts outside the state files is aborted: the claim stays 
   assert.equal(JSON.parse(r.stdout).claim.phases[0].push, 'pull_failed');
   assert.notEqual(spawnSync('git', ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { cwd: A }).status, 0);
   assert.equal(starts(A, '1'), 1);
+});
+
+test('a run branch with no upstream pushes its claim with -u; the second clone on the same fresh branch loses the race', () => {
+  const { remote } = sharedProject();
+  const A = cloneOf(remote, 'a@t');
+  const B = cloneOf(remote, 'b@t');
+  git(A, 'checkout', '-q', '-b', 'run');
+  git(B, 'checkout', '-q', '-b', 'run');
+  const a = gsd(A, ['roadmap', 'next', '--start']);
+  assert.deepEqual(a.json.claim.phases.map((p) => [p.phase, p.status, p.push]), [['1', 'pushed', 'pushed']]);
+  assert.deepEqual(remoteOwners(remote, 'run'), { 'claim:1': 'a@t' });
+  const b = gsd(B, ['roadmap', 'next', '--start']);
+  assert.deepEqual(b.json.claim.phases.map((p) => [p.phase, p.status, p.owner]), [['1', 'lost', 'a@t'], ['2', 'pushed', 'b@t']]);
+  assert.equal(git(B, 'rev-parse', '--abbrev-ref', '@{u}'), 'origin/run');
+  assert.deepEqual(remoteOwners(remote, 'run'), { 'claim:1': 'a@t', 'claim:2': 'b@t' });
+});
+
+test('a claim whose commit was skipped is local, reported once, and never reaches the remote', () => {
+  const { remote } = sharedProject(() => {}, { commit_docs: false });
+  const A = cloneOf(remote, 'a@t');
+  const r = spawnSync(process.execPath, [TOOLS, 'roadmap', 'next', '--start', '--raw'], { cwd: A, encoding: 'utf-8', env: { ...process.env, GSD_LEGACY: '1' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).claim.phases[0], { phase: '1', owner: 'a@t', status: 'local', reason: 'commit_skipped', push: 'commit_skipped' });
+  assert.equal(r.stderr.trim().split('\n').length, 1);
+  assert.deepEqual(remoteOwners(remote), {});
+});
+
+test('a pull that brings a completion of the phase re-decides: the stale clone does not start it again', () => {
+  const { remote } = sharedProject((d) => {
+    fs.mkdirSync(path.join(d, '.planning', 'phases'), { recursive: true });
+    fs.writeFileSync(path.join(d, '.planning', 'phases', '.gitkeep'), '');
+  });
+  const A = cloneOf(remote, 'a@t');
+  const B = cloneOf(remote, 'b@t');
+  gsd(A, ['roadmap', 'next', '--start']);
+  writeEvidence(A, 1);
+  completePhaseLikeWorkflow(A, 1);
+  assert.equal(gsd(A, ['roadmap', 'record', '--phase', '1', '--result', '{"status":"completed"}']).json.action, 'complete');
+  git(A, 'add', '-A');
+  git(A, 'commit', '-q', '-m', 'phase 1 complete');
+  git(A, 'push', '-q', 'origin', 'HEAD');
+  const b = gsd(B, ['roadmap', 'next', '--start']);
+  assert.equal(b.rc, 0);
+  assert.equal(b.json.phase, '2');
+  assert.equal(starts(B, '1'), 1, 'only the start A already logged');
+});
+
+test('a pull that brings a competing version of our claim (an upstream release) keeps ours and leaves no conflict', () => {
+  const { remote } = sharedProject();
+  const C = cloneOf(remote, 'c@t');
+  const A = cloneOf(remote, 'a@t');
+  const B = cloneOf(remote, 'b@t');
+  gsd(A, ['roadmap', 'next', '--start']);
+  git(B, 'pull', '-q', '--no-rebase', '--no-edit');
+  assert.equal(gsd(B, ['roadmap', 'release', '1']).json.released, true);
+  git(B, 'push', '-q', 'origin', 'HEAD');
+  const c = gsd(C, ['roadmap', 'next', '--start']);
+  assert.deepEqual(c.json.claim.phases.map((p) => [p.phase, p.status, p.owner]), [['1', 'pushed', 'c@t']]);
+  assert.equal(kvValue(C, 'claim:1').owner, 'c@t');
+  assert.equal(remoteOwners(remote)['claim:1'], 'c@t');
+  assert.equal(withDb(C, (db) => store.listConflicts(db).filter((x) => x.key === 'claim:1').length), 0);
 });

@@ -12021,6 +12021,10 @@ function storeTx(cwd, fn) {
   return r.out;
 }
 
+const commitStateIfTracked = (cwd, config, message) => (!config.commit_docs || isGitIgnored(cwd, '.planning/state')
+  ? { ok: false, reason: 'commit_skipped' }
+  : phaseClaims.commitState(cwd, message));
+
 function claimPhases(cwd, config, me, keys) {
   if (me === null) {
     process.stderr.write('roadmap next: no git user.email, phases not claimed\n');
@@ -12029,9 +12033,7 @@ function claimPhases(cwd, config, me, keys) {
   return phaseClaims.takeClaims(cwd, keys, me, {
     at: new Date().toISOString(),
     tx: (fn) => storeTx(cwd, fn),
-    commit: (message) => (!config.commit_docs || isGitIgnored(cwd, '.planning/state')
-      ? { ok: false, reason: 'commit_skipped' }
-      : phaseClaims.commitState(cwd, message)),
+    commit: (message) => commitStateIfTracked(cwd, config, message),
   });
 }
 
@@ -12043,53 +12045,55 @@ const claimOutput = (attempts) => (attempts.length === 1 && attempts[0].status =
 function cmdRoadmapNext(cwd, args, raw) {
   const start = args.includes('--start');
   if (start) closedPhaseKeys(cwd, true);
-  const { phases, events, truth } = roadmapInputs(cwd);
   const config = loadConfig(cwd);
-  const gateView = ownerGateView(cwd, events);
   const me = phaseClaims.gitUserEmail(cwd);
-  const decide = (claims) => dispatch.next({
-    phases,
-    events,
-    truth,
-    claimed: new Map([...claims].filter(([, owner]) => owner !== me)),
-    ownerGate: { blocked_by: gateView.blocked_by_owner_gate, status: gateView.blocked_by_owner_gate ? ((ownerGates.find(ownerGates.readAll(cwd), gateView.blocked_by_owner_gate, getMilestoneInfo(cwd).version) || {}).status || 'not_requested') : null, pr_waiting: gateView.pr_waiting },
-    retryParked: args.includes('--retry-parked'),
-    exclude: args.includes('--exclude') ? (args[args.indexOf('--exclude') + 1] || '').split(',').filter(Boolean).map((x) => x.replace(/^0+(?=\d)/, '')) : [],
-    hasCheckpoint: (k) => storedRow(cwd, phaseCheckpointKey(k)) !== null,
-    gateMarked: dispatch.hasEvent(events, 'gate_pre_pr_passed'),
-    riskDomains: (k) => phaseRiskFields(cwd, k).phase_risk_domains,
-    prRecorded: dispatch.hasEvent(events, 'pr_created') || dispatch.hasEvent(events, 'pr_requested') || dispatch.hasEvent(events, 'pr_skipped'),
-    hasRemote: hasGitRemote(cwd),
-    config: {
-      coordinator_model: config.coordinator_model ?? 'sonnet',
-      max_phases: config.parallel.max_phases,
-      base_branch: resolveBaseBranch(cwd),
-      legacy: args.includes('--legacy') || process.env.GSD_LEGACY === '1',
-    },
-  });
+  const decide = ({ phases, events, truth }, claims) => {
+    const gateView = ownerGateView(cwd, events);
+    return dispatch.next({
+      phases,
+      events,
+      truth,
+      claimed: new Map([...claims].filter(([, owner]) => owner !== me)),
+      ownerGate: { blocked_by: gateView.blocked_by_owner_gate, status: gateView.blocked_by_owner_gate ? ((ownerGates.find(ownerGates.readAll(cwd), gateView.blocked_by_owner_gate, getMilestoneInfo(cwd).version) || {}).status || 'not_requested') : null, pr_waiting: gateView.pr_waiting },
+      retryParked: args.includes('--retry-parked'),
+      exclude: args.includes('--exclude') ? (args[args.indexOf('--exclude') + 1] || '').split(',').filter(Boolean).map((x) => x.replace(/^0+(?=\d)/, '')) : [],
+      hasCheckpoint: (k) => storedRow(cwd, phaseCheckpointKey(k)) !== null,
+      gateMarked: dispatch.hasEvent(events, 'gate_pre_pr_passed'),
+      riskDomains: (k) => phaseRiskFields(cwd, k).phase_risk_domains,
+      prRecorded: dispatch.hasEvent(events, 'pr_created') || dispatch.hasEvent(events, 'pr_requested') || dispatch.hasEvent(events, 'pr_skipped'),
+      hasRemote: hasGitRemote(cwd),
+      config: {
+        coordinator_model: config.coordinator_model ?? 'sonnet',
+        max_phases: config.parallel.max_phases,
+        base_branch: resolveBaseBranch(cwd),
+        legacy: args.includes('--legacy') || process.env.GSD_LEGACY === '1',
+      },
+    });
+  };
   // A repeated look at a running phase is not a new start: a resumed phase_start right after another is not logged again.
-  const repeat = (e) => e.type === 'phase_start' && e.resumed && (events.filter((x) => dispatch.evPhase(x) === e.phase).at(-1) || {}).type === 'phase_start';
-  // A start another owner takes first drops out (it is `lost`); the next free phase is claimed in the next attempt. Each phase is tried once.
-  const tried = new Set();
-  const attempts = [];
-  let claims = readClaimsOrFail(cwd);
-  let result = decide(claims);
-  const newStarts = () => (start
-    ? [...new Set(result.log.filter((x) => x.type === 'phase_start' && !repeat(x)).map((x) => dispatch.phaseKey(x.phase)))]
+  const repeatIn = (events) => (e) => e.type === 'phase_start' && e.resumed && (events.filter((x) => dispatch.evPhase(x) === e.phase).at(-1) || {}).type === 'phase_start';
+  const newStarts = (result, events, claims, tried) => (start
+    ? [...new Set(result.log.filter((x) => x.type === 'phase_start' && !repeatIn(events)(x)).map((x) => dispatch.phaseKey(x.phase)))]
       .filter((k) => claims.get(k) !== me && !tried.has(k))
     : []);
-  for (let keys = newStarts(); keys.length > 0; keys = newStarts()) {
-    keys.forEach((k) => tried.add(k));
+  // A start another owner takes first drops out (it is `lost`); the next free phase is claimed in the next round. Each phase is tried once.
+  // A round that pulled also re-reads the log and claims, so a completion or release the pull brought in is part of the decision.
+  const claimRound = (inputs, claims, tried, attempts) => {
+    const result = decide(inputs, claims);
+    const keys = newStarts(result, inputs.events, claims, tried);
+    if (keys.length === 0) return { result, attempts, events: inputs.events };
     const attempt = claimPhases(cwd, config, me, keys);
-    attempts.push(attempt);
-    if (!(attempt.phases ?? []).some((p) => p.status === 'lost')) break;
-    claims = readClaimsOrFail(cwd);
-    result = decide(claims);
-  }
+    const next = [...attempts, attempt];
+    const again = attempt.pulled === true || (attempt.phases ?? []).some((p) => p.status === 'lost');
+    return again
+      ? claimRound(roadmapInputs(cwd), readClaimsOrFail(cwd), new Set([...tried, ...keys]), next)
+      : { result, attempts: next, events: inputs.events };
+  };
+  const { result, attempts, events } = claimRound(roadmapInputs(cwd), readClaimsOrFail(cwd), new Set(), []);
   const claim = attempts.length > 0 ? claimOutput(attempts) : null;
   if (claim?.notice) process.stderr.write(`${claim.notice}\n`);
   // The final decision is taken after the last lost claim was yielded, so it never starts a lost phase.
-  if (start) for (const e of result.log.filter((x) => !repeat(x))) appendEvent(cwd, e);
+  if (start) for (const e of result.log.filter((x) => !repeatIn(events)(x))) appendEvent(cwd, e);
   const answer = result.action === 'done' ? { ...result, form_debt: milestoneFormDebt(cwd) } : result;
   output(claim ? { ...answer, claim } : answer, raw);
 }
@@ -12108,9 +12112,7 @@ function cmdRoadmapRelease(cwd, phaseArg, raw) {
       return r;
     });
     if (!ended.ended) return { out: { released: false, phase: k, reason: 'no_claim' } };
-    const committed = !loadConfig(cwd).commit_docs || isGitIgnored(cwd, '.planning/state')
-      ? { ok: false, reason: 'commit_skipped' }
-      : phaseClaims.commitState(cwd, `chore(gsd): release phase ${k} claim`);
+    const committed = commitStateIfTracked(cwd, loadConfig(cwd), `chore(gsd): release phase ${k} claim`);
     return { out: { released: true, phase: k, was: ended.was, by: me, reason: committed.ok ? 'committed' : committed.reason } };
   });
 }

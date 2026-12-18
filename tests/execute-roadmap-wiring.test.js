@@ -236,6 +236,8 @@ describe('F65-04 parallel phase coordinators', () => {
   test('the claim contract names roadmap release and claimed, and part C reports state conflicts', () => {
     assert.ok(ROADMAP.includes('roadmap release'));
     assert.ok(ROADMAP.includes('`claimed`'));
+    assert.match(ROADMAP, /ends the run, with that list printed[^\n]*once no coordinator of this run is live; until then treat it as `nothing_ready`/);
+    assert.match(ROADMAP, /a branch without an upstream is pushed with `-u`/);
     assert.ok(ROADMAP.slice(ROADMAP.indexOf('**C. On `done`**')).includes('state conflicts'));
   });
   test('every roadmap next command in execute-roadmap.md uses --start', () => {
