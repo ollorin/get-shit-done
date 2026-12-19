@@ -210,7 +210,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 
 - [x] Phase 70: Project mode and reduced MVP pipeline (completed 2026-12-19)
 - [x] Phase 71: MVP rules per stack and switch to standard (completed 2026-12-19)
-- [ ] Phase 72: MVP interview, stack fit and PRDs
+- [x] Phase 72: MVP interview, stack fit and PRDs (completed 2026-12-19)
 - [ ] Phase 73: Multi-PRD milestone and ready build
 
 #### Phase 70: Project mode and reduced MVP pipeline
@@ -247,7 +247,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 2. One stack-fit research dispatch reads the stack catalogue and picks Cloudflare Workers/Pages, Next.js + Supabase + Redis, Flutter with Supabase, or a combination, written with one line of reasons to the stack profile; when none fits it records one proposed technology as an irreversible `A-` owner question, the stack-dependent steps wait, and auto mode stops there (D-v3pmc7). The summary shows risk domains and stack before PRDs are written.
 3. 2 to 4 PRDs are generated through prd-v2 (`--coordinated`, one commit at the end), each MVP Boundary holding only core-function stories, the rest in its Phase 2 list; a story outside the core function is reported, not silently kept.
 4. Integration tests cover: brief with derived risk domains for each sign-in/money/data combination; PRD count between 2 and 4; an off-core MVP story reported; web-only brief, mobile-with-payments brief, and an unsupported-capability brief that yields the owner question and no deploy.
-**Plans:** 0 plans
+**Plans:** 1/1 plans complete
 
 #### Phase 73: Multi-PRD milestone and ready build
 **Goal:** After the owner's composition and roadmap approvals, an MVP is built from all its PRDs in one unattended run that ends at a web preview URL and mobile release artifacts with the remaining owner steps listed.
@@ -275,7 +275,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 | 69 | v1.17.0 | 2/2 | Complete (2/2 plans) (completed 2026-12-18) | - |
 | 70 | v1.18.0 | 2/2 | Complete  (completed 2026-12-19) | - |
 | 71 | v1.18.0 | 2/2 | Complete  (completed 2026-12-19) | - |
-| 72 | v1.18.0 | 0/0 | Not started | - |
+| 72 | v1.18.0 | 1/1 | Complete  (completed 2026-12-19) | - |
 | 73 | v1.18.0 | 0/0 | Not started | - |
 
 ## Decision Points
