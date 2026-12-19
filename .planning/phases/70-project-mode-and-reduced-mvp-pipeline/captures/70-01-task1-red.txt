@@ -1,0 +1,213 @@
+TAP version 13
+# Subtest: resolveProjectMode
+    # Subtest: mvp is selected only by the exact value mvp
+    not ok 1 - mvp is selected only by the exact value mvp
+      ---
+      duration_ms: 41.827167
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:30:3'
+      failureType: 'testCodeFailure'
+      error: 'rigour.resolveProjectMode is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:32:35)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    # Subtest: absent, standard and unreadable config read standard without a notice
+    not ok 2 - absent, standard and unreadable config read standard without a notice
+      ---
+      duration_ms: 33.236667
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:35:3'
+      failureType: 'testCodeFailure'
+      error: 'rigour.resolveProjectMode is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:37:35)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: an unknown value reads standard and its notice names the value
+    not ok 3 - an unknown value reads standard and its notice names the value
+      ---
+      duration_ms: 30.891042
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:44:3'
+      failureType: 'testCodeFailure'
+      error: 'rigour.resolveProjectMode is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:47:24)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: a plan with scope_exit: true turns an mvp phase to standard with a notice; scope_exit false stays mvp
+    not ok 4 - a plan with scope_exit: true turns an mvp phase to standard with a notice; scope_exit false stays mvp
+      ---
+      duration_ms: 31.181958
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:53:3'
+      failureType: 'testCodeFailure'
+      error: 'rigour.resolveProjectMode is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:57:22)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..4
+not ok 1 - resolveProjectMode
+  ---
+  duration_ms: 138.92625
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:29:1'
+  failureType: 'subtestsFailed'
+  error: '4 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: projectModeFields
+    # Subtest: mvp adds the reduced pipeline, and the risk policy only with risk add-ons
+    not ok 1 - mvp adds the reduced pipeline, and the risk policy only with risk add-ons
+      ---
+      duration_ms: 34.341042
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:67:3'
+      failureType: 'testCodeFailure'
+      error: 'rigour.projectModeFields is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:68:26)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: standard carries only project_mode
+    not ok 2 - standard carries only project_mode
+      ---
+      duration_ms: 31.880916
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:77:3'
+      failureType: 'testCodeFailure'
+      error: 'rigour.projectModeFields is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:78:47)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..2
+not ok 2 - projectModeFields
+  ---
+  duration_ms: 66.743083
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:65:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: MVP budget defaults
+    # Subtest: mvp limits are 45 standard and 75 risk; workflow.budget still overrides; standard is unchanged
+    not ok 1 - mvp limits are 45 standard and 75 risk; workflow.budget still overrides; standard is unchanged
+      ---
+      duration_ms: 37.39625
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:83:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+          {
+            budget_class: 'standard',
+        +   budget_wall_minutes: 90
+        -   budget_wall_minutes: 45
+          }
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        budget_class: 'standard'
+        budget_wall_minutes: 45
+      actual:
+        budget_class: 'standard'
+        budget_wall_minutes: 90
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:84:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..1
+not ok 3 - MVP budget defaults
+  ---
+  duration_ms: 37.990709
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:82:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: project.mode is a known project key
+    # Subtest: profile check does not warn about project.mode and still warns about project.bogus
+    not ok 1 - profile check does not warn about project.mode and still warns about project.bogus
+      ---
+      duration_ms: 244.992709
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:93:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        The expression evaluated to a falsy value:
+        
+          assert.ok(!warnings.includes('unknown key: project.mode'))
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:96:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..1
+not ok 4 - project.mode is a known project key
+  ---
+  duration_ms: 245.257167
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:92:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..4
+# tests 8
+# suites 4
+# pass 0
+# fail 8
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 681.997083

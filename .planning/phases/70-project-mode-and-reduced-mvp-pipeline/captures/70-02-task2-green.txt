@@ -1,0 +1,385 @@
+TAP version 13
+# Subtest: resolveProjectMode
+    # Subtest: mvp is selected only by the exact value mvp
+    ok 1 - mvp is selected only by the exact value mvp
+      ---
+      duration_ms: 29.125375
+      type: 'test'
+      ...
+    # Subtest: absent, standard and unreadable config read standard without a notice
+    ok 2 - absent, standard and unreadable config read standard without a notice
+      ---
+      duration_ms: 26.291792
+      type: 'test'
+      ...
+    # Subtest: an unknown value reads standard and its notice names the value
+    ok 3 - an unknown value reads standard and its notice names the value
+      ---
+      duration_ms: 27.775708
+      type: 'test'
+      ...
+    # Subtest: a plan with scope_exit: true turns an mvp phase to standard with a notice; scope_exit false stays mvp
+    ok 4 - a plan with scope_exit: true turns an mvp phase to standard with a notice; scope_exit false stays mvp
+      ---
+      duration_ms: 30.011167
+      type: 'test'
+      ...
+    1..4
+ok 1 - resolveProjectMode
+  ---
+  duration_ms: 114.287583
+  type: 'suite'
+  ...
+# Subtest: projectModeFields
+    # Subtest: mvp adds the reduced pipeline, and the risk policy only with risk add-ons
+    ok 1 - mvp adds the reduced pipeline, and the risk policy only with risk add-ons
+      ---
+      duration_ms: 23.374208
+      type: 'test'
+      ...
+    # Subtest: standard carries only project_mode
+    ok 2 - standard carries only project_mode
+      ---
+      duration_ms: 24.977125
+      type: 'test'
+      ...
+    1..2
+ok 2 - projectModeFields
+  ---
+  duration_ms: 48.543541
+  type: 'suite'
+  ...
+# Subtest: MVP budget defaults
+    # Subtest: mvp limits are 45 standard and 75 risk; workflow.budget still overrides; standard is unchanged
+    ok 1 - mvp limits are 45 standard and 75 risk; workflow.budget still overrides; standard is unchanged
+      ---
+      duration_ms: 26.087
+      type: 'test'
+      ...
+    1..1
+ok 3 - MVP budget defaults
+  ---
+  duration_ms: 26.339084
+  type: 'suite'
+  ...
+# Subtest: project.mode is a known project key
+    # Subtest: profile check does not warn about project.mode and still warns about project.bogus
+    ok 1 - profile check does not warn about project.mode and still warns about project.bogus
+      ---
+      duration_ms: 146.223834
+      type: 'test'
+      ...
+    1..1
+ok 4 - project.mode is a known project key
+  ---
+  duration_ms: 146.36525
+  type: 'suite'
+  ...
+# Subtest: init, budget status and config-set carry the project mode
+    # Subtest: project_mode per config value; an unknown value adds a notice on stderr
+    ok 1 - project_mode per config value; an unknown value adds a notice on stderr
+      ---
+      duration_ms: 634.440542
+      type: 'test'
+      ...
+    # Subtest: mvp init carries the reduced pipeline and the 45 minute budget; standard does not
+    ok 2 - mvp init carries the reduced pipeline and the 45 minute budget; standard does not
+      ---
+      duration_ms: 242.158375
+      type: 'test'
+      ...
+    # Subtest: a risk phase in mvp has the 75 minute budget and the risk policy with second_pass false
+    ok 3 - a risk phase in mvp has the 75 minute budget and the risk policy with second_pass false
+      ---
+      duration_ms: 405.493292
+      type: 'test'
+      ...
+    # Subtest: standard output differs from mvp only by mvp_pipeline and risk_policy keys
+    ok 4 - standard output differs from mvp only by mvp_pipeline and risk_policy keys
+      ---
+      duration_ms: 329.892458
+      type: 'test'
+      ...
+    # Subtest: auto mode is independent of the project mode
+    ok 5 - auto mode is independent of the project mode
+      ---
+      duration_ms: 343.948292
+      type: 'test'
+      ...
+    # Subtest: a budget override is kept in mvp; the sizer notice compares to the mvp default
+    ok 6 - a budget override is kept in mvp; the sizer notice compares to the mvp default
+      ---
+      duration_ms: 253.951625
+      type: 'test'
+      ...
+    # Subtest: budget status uses the mode default
+    ok 7 - budget status uses the mode default
+      ---
+      duration_ms: 337.178917
+      type: 'test'
+      ...
+    # Subtest: config-set project.mode accepts only standard or mvp
+    ok 8 - config-set project.mode accepts only standard or mvp
+      ---
+      duration_ms: 299.017542
+      type: 'test'
+      ...
+    1..8
+ok 5 - init, budget status and config-set carry the project mode
+  ---
+  duration_ms: 2846.521291
+  type: 'suite'
+  ...
+# Subtest: verify form: MVP plan checks (D-c9573e)
+    # Subtest: a risk phase in mvp needs a Threat model section; standard does not
+    ok 1 - a risk phase in mvp needs a Threat model section; standard does not
+      ---
+      duration_ms: 457.737375
+      type: 'test'
+      ...
+    # Subtest: a plan naming a password hash or card primitive needs scope_exit: true in mvp
+    ok 2 - a plan naming a password hash or card primitive needs scope_exit: true in mvp
+      ---
+      duration_ms: 752.513333
+      type: 'test'
+      ...
+    # Subtest: the term scan reads task actions only, and a word that only contains a term does not match
+    ok 3 - the term scan reads task actions only, and a word that only contains a term does not match
+      ---
+      duration_ms: 466.788041
+      type: 'test'
+      ...
+    1..3
+ok 6 - verify form: MVP plan checks (D-c9573e)
+  ---
+  duration_ms: 1677.4365
+  type: 'suite'
+  ...
+# Subtest: the review gate and phase complete in MVP
+    # Subtest: mvp risk phase: one pass passes the gate; standard and an unknown value still need pass 2
+    ok 1 - mvp risk phase: one pass passes the gate; standard and an unknown value still need pass 2
+      ---
+      duration_ms: 1925.743833
+      type: 'test'
+      ...
+    # Subtest: phase complete still refuses without a passed VERIFICATION in mvp
+    ok 2 - phase complete still refuses without a passed VERIFICATION in mvp
+      ---
+      duration_ms: 1723.85425
+      type: 'test'
+      ...
+    1..2
+ok 7 - the review gate and phase complete in MVP
+  ---
+  duration_ms: 3649.799583
+  type: 'suite'
+  ...
+# Subtest: 70-02 MVP wiring: plan side (shipped text)
+    # Subtest: the first line names the mode in rigour.md and plan-phase.md; the rigour-only line is gone from both
+    ok 1 - the first line names the mode in rigour.md and plan-phase.md; the rigour-only line is gone from both
+      ---
+      duration_ms: 22.3455
+      type: 'test'
+      ...
+    # Subtest: rigour.md has one MVP section that names the init fields and the D-c9573e risk flow
+    ok 2 - rigour.md has one MVP section that names the init fields and the D-c9573e risk flow
+      ---
+      duration_ms: 19.945
+      type: 'test'
+      ...
+    # Subtest: plan-phase MVP branch is keyed on init fields, runs one plan-check round and re-runs init after the planner
+    ok 3 - plan-phase MVP branch is keyed on init fields, runs one plan-check round and re-runs init after the planner
+      ---
+      duration_ms: 20.35825
+      type: 'test'
+      ...
+    # Subtest: plan-checker Dimension 13 blocks a risk MVP plan without a threat model or an unflagged scope exit
+    ok 4 - plan-checker Dimension 13 blocks a risk MVP plan without a threat model or an unflagged scope exit
+      ---
+      duration_ms: 19.558125
+      type: 'test'
+      ...
+    # Subtest: plan-checker: the MVP clause replaces T0 in Dimension 13 and in Check 8-T4 \#3; the standard T0 rule stays
+    ok 5 - plan-checker: the MVP clause replaces T0 in Dimension 13 and in Check 8-T4 \#3; the standard T0 rule stays
+      ---
+      duration_ms: 18.703417
+      type: 'test'
+      ...
+    # Subtest: the coordinator skips discuss in MVP as it does for spike
+    ok 6 - the coordinator skips discuss in MVP as it does for spike
+      ---
+      duration_ms: 18.586666
+      type: 'test'
+      ...
+    1..6
+ok 8 - 70-02 MVP wiring: plan side (shipped text)
+  ---
+  duration_ms: 119.779541
+  type: 'suite'
+  ...
+# Subtest: 70-02 MVP wiring: execute side and verifier (shipped text)
+    # Subtest: each skipped execute step names project_mode; mechanical_gates still runs in MVP
+    ok 1 - each skipped execute step names project_mode; mechanical_gates still runs in MVP
+      ---
+      duration_ms: 18.499208
+      type: 'test'
+      ...
+    # Subtest: the final review is one pass in MVP, and the risk add-on pass 2 is not in MVP
+    ok 2 - the final review is one pass in MVP, and the risk add-on pass 2 is not in MVP
+      ---
+      duration_ms: 18.426125
+      type: 'test'
+      ...
+    # Subtest: the verifier flags a missing real-stack integration test as a HIGH finding on the MVP line
+    ok 3 - the verifier flags a missing real-stack integration test as a HIGH finding on the MVP line
+      ---
+      duration_ms: 18.737958
+      type: 'test'
+      ...
+    # Subtest: the verifier threat source is the plan threat-model section in MVP and the file otherwise
+    ok 4 - the verifier threat source is the plan threat-model section in MVP and the file otherwise
+      ---
+      duration_ms: 18.547958
+      type: 'test'
+      ...
+    # Subtest: the verifier preamble stays within its prompt budget
+    ok 5 - the verifier preamble stays within its prompt budget
+      ---
+      duration_ms: 20.265916
+      type: 'test'
+      ...
+    1..5
+ok 9 - 70-02 MVP wiring: execute side and verifier (shipped text)
+  ---
+  duration_ms: 94.705
+  type: 'suite'
+  ...
+# Subtest: Phase 53-02: prompt-budget.js pure measurement functions
+    # Subtest: measurePreamble
+        # Subtest: file WITH the marker -> only counts chars before the marker, markerPresent:true
+        ok 1 - file WITH the marker -> only counts chars before the marker, markerPresent:true
+          ---
+          duration_ms: 3.172125
+          type: 'test'
+          ...
+        # Subtest: file WITHOUT the marker -> counts the whole file, markerPresent:false
+        ok 2 - file WITHOUT the marker -> counts the whole file, markerPresent:false
+          ---
+          duration_ms: 1.663458
+          type: 'test'
+          ...
+        # Subtest: token estimate is exactly Math.ceil(charCount/4) on a deliberately-chosen char count
+        ok 3 - token estimate is exactly Math.ceil(charCount/4) on a deliberately-chosen char count
+          ---
+          duration_ms: 1.763875
+          type: 'test'
+          ...
+        1..3
+    ok 1 - measurePreamble
+      ---
+      duration_ms: 7.7895
+      type: 'suite'
+      ...
+    # Subtest: measurePreambleFromContent
+        # Subtest: pure content-string variant produces identical output to measurePreamble(filePath) for the same content
+        ok 1 - pure content-string variant produces identical output to measurePreamble(filePath) for the same content
+          ---
+          duration_ms: 1.306625
+          type: 'test'
+          ...
+        # Subtest: no marker present -> counts whole string, markerPresent:false
+        ok 2 - no marker present -> counts whole string, markerPresent:false
+          ---
+          duration_ms: 0.7065
+          type: 'test'
+          ...
+        1..2
+    ok 2 - measurePreambleFromContent
+      ---
+      duration_ms: 2.193042
+      type: 'suite'
+      ...
+    # Subtest: checkAllBudgets
+        # Subtest: every fixture file under budget -> aggregate pass:true, each result pass:true
+        ok 1 - every fixture file under budget -> aggregate pass:true, each result pass:true
+          ---
+          duration_ms: 4.568417
+          type: 'test'
+          ...
+        # Subtest: one fixture file deliberately over its configured budget -> aggregate pass:false, overage visible
+        ok 2 - one fixture file deliberately over its configured budget -> aggregate pass:false, overage visible
+          ---
+          duration_ms: 4.261875
+          type: 'test'
+          ...
+        # Subtest: configured file path that does not exist on disk -> that result reports failure without throwing
+        ok 3 - configured file path that does not exist on disk -> that result reports failure without throwing
+          ---
+          duration_ms: 1.291667
+          type: 'test'
+          ...
+        # Subtest: malformed budgets config -> reports error, does not throw, pass:false
+        ok 4 - malformed budgets config -> reports error, does not throw, pass:false
+          ---
+          duration_ms: 1.999417
+          type: 'test'
+          ...
+        1..4
+    ok 3 - checkAllBudgets
+      ---
+      duration_ms: 12.777333
+      type: 'suite'
+      ...
+    # Subtest: CLI integration: gsd-tools.js budget check --raw
+        # Subtest: against a temp fixture set with all files under budget -> valid JSON, pass:true, exit 0
+        ok 1 - against a temp fixture set with all files under budget -> valid JSON, pass:true, exit 0
+          ---
+          duration_ms: 140.513917
+          type: 'test'
+          ...
+        # Subtest: against a temp fixture set with one file over budget -> valid JSON, pass:false, exit 1
+        ok 2 - against a temp fixture set with one file over budget -> valid JSON, pass:false, exit 1
+          ---
+          duration_ms: 133.388625
+          type: 'test'
+          ...
+        # Subtest: legacy `budget` cost/spend command (no `check` subcommand) is unaffected by the new dispatch
+        ok 3 - legacy `budget` cost/spend command (no `check` subcommand) is unaffected by the new dispatch
+          ---
+          duration_ms: 161.893833
+          type: 'test'
+          ...
+        1..3
+    ok 4 - CLI integration: gsd-tools.js budget check --raw
+      ---
+      duration_ms: 435.977167
+      type: 'suite'
+      ...
+    1..4
+ok 10 - Phase 53-02: prompt-budget.js pure measurement functions
+  ---
+  duration_ms: 460.627375
+  type: 'suite'
+  ...
+# Subtest: prompt-budget boundary and not-found fields
+    # Subtest: a preamble exactly at its budget passes, one token under the budget fails, a missing file reports markerPresent false
+    ok 1 - a preamble exactly at its budget passes, one token under the budget fails, a missing file reports markerPresent false
+      ---
+      duration_ms: 1.79775
+      type: 'test'
+      ...
+    1..1
+ok 11 - prompt-budget boundary and not-found fields
+  ---
+  duration_ms: 1.867625
+  type: 'suite'
+  ...
+1..11
+# tests 45
+# suites 15
+# pass 45
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8860.350875

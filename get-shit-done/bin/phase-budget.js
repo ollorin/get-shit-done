@@ -11,6 +11,13 @@ const DEFAULTS = {
   standard: { wall_minutes: 90 },
   risk: { wall_minutes: 150 },
 };
+// MVP mode (project.mode: mvp, D-h50ay3): 45 minutes standard and spike, 75 risk.
+const MVP_DEFAULTS = {
+  spike: { wall_minutes: 45 },
+  standard: { wall_minutes: 45 },
+  risk: { wall_minutes: 75 },
+};
+const defaultsFor = (mode) => (mode === 'mvp' ? MVP_DEFAULTS : DEFAULTS);
 
 const rawConfig = (cwd) => {
   try { return JSON.parse(fs.readFileSync(path.join(cwd, '.planning', 'config.json'), 'utf8')) || {}; } catch { return {}; }
@@ -18,14 +25,14 @@ const rawConfig = (cwd) => {
 
 const budgetClass = ({ rigour, riskAddons }) => (rigour === 'spike' ? 'spike' : riskAddons ? 'risk' : 'standard');
 
-function limits(cwd, cls) {
+function limits(cwd, cls, mode) {
   const cfg = (((rawConfig(cwd).workflow || {}).budget || {})[cls]) || {};
   const pos = (v, d) => (typeof v === 'number' && v > 0 ? v : d);
-  return { wall_minutes: pos(cfg.wall_minutes, DEFAULTS[cls].wall_minutes) };
+  return { wall_minutes: pos(cfg.wall_minutes, defaultsFor(mode)[cls].wall_minutes) };
 }
 
-function budgetFields(cwd, cls) {
-  const l = limits(cwd, cls);
+function budgetFields(cwd, cls, mode) {
+  const l = limits(cwd, cls, mode);
   return { budget_class: cls, budget_wall_minutes: l.wall_minutes };
 }
 
@@ -44,8 +51,8 @@ function finalOf(events, phase) {
   return final;
 }
 
-function status({ cwd, phase, cls, events }) {
-  const l = limits(cwd, cls);
+function status({ cwd, phase, cls, events, mode }) {
+  const l = limits(cwd, cls, mode);
   const final = finalOf(events, phase);
   // After `phase complete` the window resets to zero; the numbers the phase ended on are in its phase_complete event.
   if (final) {
@@ -60,4 +67,4 @@ function status({ cwd, phase, cls, events }) {
 
 const ttlMinutes = (cwd) => { const v = ((rawConfig(cwd).workflow || {}).dispatch || {}).ttl_minutes; return typeof v === 'number' && v > 0 ? v : leases.DEFAULT_TTL_MIN; };
 
-module.exports = { ttlMinutes, DEFAULTS, budgetClass, budgetFields, limits, status };
+module.exports = { ttlMinutes, DEFAULTS, MVP_DEFAULTS, defaultsFor, budgetClass, budgetFields, limits, status };

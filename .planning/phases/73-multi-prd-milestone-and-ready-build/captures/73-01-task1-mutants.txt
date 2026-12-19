@@ -1,0 +1,7 @@
+approval-dropped rc=1 # fail 1
+selected-slice rc=1 # fail 3
+delivered-some rc=1 # fail 1
+proof-removed rc=1 # fail 2
+compose-exit0-empty rc=1 # fail 1
+owner-step-dropped rc=1 # fail 1
+parse-error-exit1 rc=1 # fail 1

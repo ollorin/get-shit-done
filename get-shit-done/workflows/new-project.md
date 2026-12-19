@@ -15,7 +15,7 @@ Check if `--auto` flag is present in $ARGUMENTS.
 - Skip brownfield mapping offer (assume greenfield)
 - Skip deep questioning (extract context from provided document)
 - Config: YOLO mode is implicit (skip that question), but ask granularity/git/agents FIRST (Step 2a)
-- After config: run Steps 6-9 automatically with smart defaults:
+- After config: run Steps 6-9 automatically with smart defaults (MVP: 5.7, then 9):
   - Research: Always yes
   - Requirements: Include all table stakes + features from provided document
   - Requirements approval: Auto-approve
@@ -54,6 +54,8 @@ Parse JSON for: `researcher_model`, `synthesizer_model`, `roadmapper_model`, `co
 
 **If `project_exists` is true:** Error — project already initialized. Use `/gsd:progress`.
 
+**Auto mode, MVP idea** (`--auto`, and the idea document says MVP): answer each question of `node "$T" mvp catalogue` from the idea document as one JSON object, where `T="$HOME/.claude/get-shit-done/bin/gsd-tools.js"`, then run `node "$T" mvp brief --answers '<json>'`. Exit 1: print `Stopped: the idea document lacks <missing ids>` and end before any write (no git init, no config). Exit 2: stop and show the error.
+
 **If `has_git` is false:** Initialize git:
 ```bash
 git init
@@ -82,7 +84,7 @@ Exit command.
 
 ## 2a. Auto Mode Config (auto mode only)
 
-**If auto mode:** Collect config settings upfront before processing the idea document.
+**If auto mode:** Collect config settings upfront before processing the idea document. The project mode (Normal or MVP) is not asked here; section 4.5 asks it.
 
 YOLO mode is implicit (auto = YOLO). Ask remaining config questions. If they cannot be asked (no interactive channel), apply exactly these defaults, the options labelled "(Recommended)": `granularity: "coarse"`, `parallelization.enabled: true`, `planning.commit_docs: true`, `workflow.research`, `workflow.plan_check` and `workflow.verifier` all `true`. Never pick the cheaper option implicitly.
 
@@ -192,6 +194,8 @@ node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" config-set workflow._auto_ch
 Proceed to Step 4 (skip Steps 3 and 5).
 
 ## 3. Deep Questioning
+
+**MVP mode (`project.mode` is `mvp`):** if `config get project.mode --default none --raw` prints `none`, ask the project-mode question of 4.5 now. With `mvp`, ask each question of `node "$T" mvp catalogue` once, one at a time: choice and yes/no questions via AskUserQuestion with their options, text questions as free text; no follow-up threads. Set `stores_user_data` true only when the core-function answer keeps data about a person. Run `node "$T" mvp brief --answers '<json>'`; exit 1 asks only the `missing` ids. Auto mode uses the answers of section 1. Then section 4. The text below is the standard path.
 
 **If auto mode:** Skip (already handled in Step 2a). Extract project context from provided document instead and proceed to Step 4.
 
@@ -334,6 +338,10 @@ node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: initialize pro
 ```
 
 ## 4.5. Product Brief
+
+**Project mode (one question, asked whenever `config get project.mode --default none --raw` prints `none`, even when the rest of 4.5 is skipped):** `Normal (Recommended)` = the full flow; `MVP` = the reduced pipeline for a first version (`references/rigour.md`, MVP section). Write the answer with `config-set project.mode standard` or `config-set project.mode mvp`. **Auto mode:** take `mvp` when the idea document says the project is an MVP, else `standard`; never asked, no assumption row. Top-level `mode` stays as 2a sets it.
+
+**MVP mode (`project.mode` is `mvp`):** ask only the owner's title. `risk_domains` and `ruling_topics` are `brief.risk_domains` from section 3 (no assumption row, no other domain unless the owner names one). Identity and Users come from the answers; every other section is `none stated (MVP)`. Record each `defaulted` id as an assumption: `node "$HOME/.claude/get-shit-done/bin/decisions.js" add --kind assumption --source new-project --question "<catalogue text>" --default "<value>" --reversibility costly`.
 
 **Adopt first.** When `context_gate.adoptable.brief` is non-null (a root `PRODUCT-BRIEF.md` exists, `.planning/PRODUCT-BRIEF.md` does not), run `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" project adopt-brief` (copy-if-absent, never overwrites) and record `adopted.from` as the source in your output; the adopted brief is then offered as the proposed answers below.
 
@@ -513,6 +521,10 @@ Use models from init: `researcher_model`, `synthesizer_model`, `roadmapper_model
 
 Ask in this order. Skip any question that detection already answers. Brownfield: propose each answer from `.planning/codebase/STACK.md` and `TESTING.md`, then confirm it.
 
+**MVP mode (`project.mode` is `mvp`), stack fit before question 1:** dispatch one `gsd-project-researcher` (`subagent_type: gsd-project-researcher`, model `researcher_model`) with `.planning/PRODUCT-BRIEF.md` and the output of `node "$T" mvp catalogue`. It reads no web page unless a need is a platform capability check. It returns `needs` (catalogue capability ids; a `web:` or `mobile:` prefix when one platform only), one reason line, and, when a need is in no stack, one proposed technology with its reason. Run `node "$T" mvp fit --answers '<json>' --needs <a,b> [--proposal <technology> --proposal-reason <reason>]`.
+- Exit 0: the stacks answer question 1 (a web stack → `web_ui: {}`, any stack → `backend: {}`); `names` is the chosen stack; step 4 adds the `## Stack Choice` section `<names>: <reason line>`.
+- Exit 1 (`deploy: false`): run `node "$HOME/.claude/get-shit-done/bin/decisions.js" add --kind assumption --source new-project --question "<owner_question.question>" --default "<owner_question.default>" --reversibility irreversible`. Then "Then" steps 3, 5, 6 and 7 wait for the owner's answer; auto mode stops here and names the id.
+
 1. **Preset.** One of `available_presets`, default `base`, written as `stack.preset`. The base deploys everything by default; there is nothing to opt into. Two questions decide the only gated groups:
    - "Does the project have a backend (server-side code that handles requests or stores data)?"
    - "Does it have a web UI?"
@@ -534,7 +546,7 @@ Ask in this order. Skip any question that detection already answers. Brownfield:
 
 4. **Services.** For each: name, URL, health (URL or path), health command if a shell check is needed, launch command, ready signal. None is a valid answer. Written as `stack.services`.
 
-5. **UI QA driver.** Run `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" ui-qa drivers` for the known drivers and the default, and offer exactly those. None (no `ui_qa` key is written), or one driver (`ui-qa drivers` prints each driver's kind: an `mcp` driver is the agent tier; a `command` driver is the scripted tier and needs `--command "<cmd>"`; the other tier is added later as `ui_qa.mcp` / `ui_qa.scripted`); a web UI with no answer gets the default (auto mode: the default). Write it with `gsd-tools.js ui-qa apply --driver <name>`, which sets `stack.capabilities.ui_qa` (driver, agent, tool_prefix, lock_file, recording) and never overwrites a value already set; an unknown name is an error, never a fallback. The driver's agent comes from the contract, not from this workflow. A pack under `presets/packs/` is a separate mechanism and is installed only when named here. Also: reset commands that must not run during a QA session (`stack.capabilities.ui_qa.reset_patterns`), and protected branches.
+5. **UI QA driver.** Run `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" ui-qa drivers` for the known drivers and the default, and offer exactly those. None (no `ui_qa` key is written), or one driver (`ui-qa drivers` prints each driver's kind: an `mcp` driver is the agent tier; a `command` driver is the scripted tier and needs `--command "<cmd>"`; the other tier is added later as `ui_qa.mcp` / `ui_qa.scripted`); a web UI with no answer gets the default (auto mode: the default). Write it with `gsd-tools.js ui-qa apply --driver <name>`, which sets `stack.capabilities.ui_qa` (driver, agent, tool_prefix, lock_file, recording) and never overwrites a value already set; an unknown name is an error, never a fallback. The driver's agent comes from the contract, not from this workflow. UI QA driver packs under `presets/packs/` are installed only when named here; stack rule packs only by the MVP step below. Also: reset commands that must not run during a QA session (`stack.capabilities.ui_qa.reset_patterns`), and protected branches.
 
 6. **Never-touch deploy targets.** Always asked. Answer with the exact command prefixes that reach them: at most 5, each using only `A-Za-z0-9 ._/-`. Written as `stack.deploy.never_touch`; "none" is written as `[]`. `project init` renders each one as a deny row, and a prefix row stops the literal spelling only. Show the owner the rendered rows from the `init` report and say so.
 
@@ -546,12 +558,24 @@ Ask in this order. Skip any question that detection already answers. Brownfield:
    - a `conflict` row means an existing project file was kept; say so.
    - an existing `.claude/settings.json` is merged by the deploy.
    - `project init` exiting 1 with `already initialised: run project sync` means an earlier run already deployed (the context gate re-ran this section because STACK-PROFILE.md is missing). Run `project sync --preset <name>` instead and continue to step 4. A sync exit code 2 is a kept conflict: continue, and report it.
-4. Write `.planning/STACK-PROFILE.md` from `@~/.claude/get-shit-done/templates/stack-profile.md`. It is written last, after the profile check passed and `init` (or `sync`) ran.5. If a UI QA pack was chosen, run `gsd-tools pack install <name>` and show the owner its `manual_settings`.
-6. Review the deployment with `project diff --preset <name>` and report its exit code. There is no `diff` before the deploy: it exits 1 on the defaulted keys of step 3 until `init` has written them.
+4. Write `.planning/STACK-PROFILE.md` from `@~/.claude/get-shit-done/templates/stack-profile.md`. It is written last, after the profile check passed and `init` (or `sync`) ran.
+5. If a UI QA pack was chosen, run `gsd-tools pack install <name>` and show the owner its `manual_settings`.
+6. **MVP (`project.mode` is `mvp`):** question 1 offers `available_presets` from an `init new-project` call made after 4.5 (an MVP is offered `base` only). Then run `gsd-tools pack install <name>` for each pack under `presets/packs/` whose `preset.json` `description` starts `Stack rules for` and names a technology of the chosen stack; a stack with no such pack installs none. Show each `manual_settings`.
+7. Review the deployment with `project diff --preset <name>` and report its exit code. There is no `diff` before the deploy: it exits 1 on the defaulted keys of step 3 until `init` has written them.
 
 Every `diff` call passes `--preset`: without it and without `stack.preset` the command exits 1 with `no preset`.
 
 **Auto mode:** both gated groups are on unless the idea document plainly rules one out (a command-line tool has no web UI). Record each "off" as an assumption with the decisions CLI, as in 4.5, with `--reversibility costly`. A `typecheck` or `lint` the idea document says does not exist is written as the literal `true`, with no assumption. A missing mandatory answer (`test_file`, `test_all`, `typecheck`, `lint`) becomes an assumption, with defaults taken from the detected package manifest. If nothing can be detected and the project has no code yet, write `none` for that key (an assumption is recorded); if it has code, stop and name the key; never invent a command. No UI QA driver (no `ui_qa` key written) → record an assumption: `node "$HOME/.claude/get-shit-done/bin/decisions.js" add --kind assumption --source new-project --question "UI QA driver: none, so no UI QA runs and ui_qa_ran is false each phase" --default "none" --reversibility costly`. `stack.style.rule_set` comes from the detected language. `stack.deploy.never_touch` not stated in the idea document → `[]`, recorded as an assumption with `--reversibility costly`: no deploy command is denied until the owner lists one. `osv-scanner` not found on PATH and a lockfile present → write `stack.cve.allow_missing_scanner: true` and record an assumption with `--reversibility costly`.
+
+## 5.7. MVP PRDs (MVP mode only)
+
+After 5.6 in MVP mode; sections 6-8 are skipped (the milestone from the PRDs is `/gsd:new-milestone`'s job).
+
+1. **Summary.** Before any PRD, show the owner: the core function, the target group, the platforms, `brief.risk_domains`, and the stack (its `names`, or the open owner question id).
+2. **Concepts (2 to 4, the catalogue `prd_count`).** The core-function journey first, then one concept per supporting area the answers need: accounts when `brief.needs` has `sign_in`, checkout when it has `hosted_checkout`, staff tools when the core function needs them. When only the core journey remains, split it at its first seam.
+3. **Drafting.** One `general-purpose` agent per concept (model `sonnet`; no GSD role runs prd-v2), at most 2 at once. Each follows `workflows/prd-v2.md` with `--coordinated --brief .planning/PRODUCT-BRIEF.md --siblings .planning/prds/pending --slug <slug>`; the concept text ends with `Core function: <x>.`
+4. **Check.** Run `decisions render`, then `node "$T" mvp prds <files>`. Print every `off_core` row as `Off-core MVP story: <slug> <story>` (reported, not kept silently). Stop on a count error.
+5. **Commit** the PRDs and DECISIONS.md in one commit.
 
 ## 6. Research Decision
 
@@ -1088,6 +1112,8 @@ node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create roadmap
 ```
 
 ## 9. Done
+
+**MVP mode:** the next step is `/gsd:new-milestone`, which builds the milestone from the PRDs of 5.7.
 
 Present completion summary:
 

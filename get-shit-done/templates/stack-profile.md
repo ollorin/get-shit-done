@@ -66,6 +66,10 @@ Rule set and roots: from `stack.style` (the gate enforces the rules; this sectio
 - Routing: [how requests or events are dispatched: the construct used]
 - Purity: [which modules are pure, and where side effects sit]
 
+## Stack Choice
+
+[MVP only: names and one reason line from `gsd-tools mvp fit`.]
+
 ## Conventions
 
 [Prose: language and runtime versions, error-handling and module rules, anything not machine-read.]

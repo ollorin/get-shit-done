@@ -1,0 +1,780 @@
+TAP version 13
+# Subtest: risk domains per answer combination
+    # Subtest: sign_in=false money_moves=false stores_user_data=false
+    ok 1 - sign_in=false money_moves=false stores_user_data=false
+      ---
+      duration_ms: 1.718166
+      type: 'test'
+      ...
+    # Subtest: sign_in=false money_moves=false stores_user_data=true
+    ok 2 - sign_in=false money_moves=false stores_user_data=true
+      ---
+      duration_ms: 0.28775
+      type: 'test'
+      ...
+    # Subtest: sign_in=false money_moves=true stores_user_data=false
+    ok 3 - sign_in=false money_moves=true stores_user_data=false
+      ---
+      duration_ms: 0.153084
+      type: 'test'
+      ...
+    # Subtest: sign_in=false money_moves=true stores_user_data=true
+    ok 4 - sign_in=false money_moves=true stores_user_data=true
+      ---
+      duration_ms: 0.660292
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=false stores_user_data=false
+    ok 5 - sign_in=true money_moves=false stores_user_data=false
+      ---
+      duration_ms: 0.127166
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=false stores_user_data=true
+    ok 6 - sign_in=true money_moves=false stores_user_data=true
+      ---
+      duration_ms: 0.092083
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=true stores_user_data=false
+    ok 7 - sign_in=true money_moves=true stores_user_data=false
+      ---
+      duration_ms: 0.147958
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=true stores_user_data=true
+    ok 8 - sign_in=true money_moves=true stores_user_data=true
+      ---
+      duration_ms: 0.33475
+      type: 'test'
+      ...
+    1..8
+ok 1 - risk domains per answer combination
+  ---
+  duration_ms: 4.591208
+  type: 'suite'
+  ...
+# Subtest: missing core input
+    # Subtest: no target_group: missing is target_group
+    ok 1 - no target_group: missing is target_group
+      ---
+      duration_ms: 0.348791
+      type: 'test'
+      ...
+    # Subtest: neither text answer: both missing, in question order
+    ok 2 - neither text answer: both missing, in question order
+      ---
+      duration_ms: 0.286042
+      type: 'test'
+      ...
+    # Subtest: whitespace-only core_function is missing
+    ok 3 - whitespace-only core_function is missing
+      ---
+      duration_ms: 0.102958
+      type: 'test'
+      ...
+    # Subtest: full answers are ok
+    ok 4 - full answers are ok
+      ---
+      duration_ms: 0.087666
+      type: 'test'
+      ...
+    1..4
+ok 2 - missing core input
+  ---
+  duration_ms: 0.95375
+  type: 'suite'
+  ...
+# Subtest: answer allow-list
+    # Subtest: platforms outside its options: refused with one error
+    ok 1 - platforms outside its options: refused with one error
+      ---
+      duration_ms: 0.128958
+      type: 'test'
+      ...
+    # Subtest: yes_no given as a string: refused with one error
+    ok 2 - yes_no given as a string: refused with one error
+      ---
+      duration_ms: 0.057791
+      type: 'test'
+      ...
+    # Subtest: unknown key: refused with one error
+    ok 3 - unknown key: refused with one error
+      ---
+      duration_ms: 0.061542
+      type: 'test'
+      ...
+    # Subtest: __proto__ key from JSON: refused with one error
+    ok 4 - __proto__ key from JSON: refused with one error
+      ---
+      duration_ms: 0.06475
+      type: 'test'
+      ...
+    # Subtest: valid answers carry no errors key
+    ok 5 - valid answers carry no errors key
+      ---
+      duration_ms: 0.073583
+      type: 'test'
+      ...
+    1..5
+ok 3 - answer allow-list
+  ---
+  duration_ms: 0.444541
+  type: 'suite'
+  ...
+# Subtest: defaults are reported
+    # Subtest: only the two text answers: defaults applied and listed
+    ok 1 - only the two text answers: defaults applied and listed
+      ---
+      duration_ms: 0.222791
+      type: 'test'
+      ...
+    # Subtest: explicit values: nothing defaulted
+    ok 2 - explicit values: nothing defaulted
+      ---
+      duration_ms: 0.093959
+      type: 'test'
+      ...
+    1..2
+ok 4 - defaults are reported
+  ---
+  duration_ms: 0.356959
+  type: 'suite'
+  ...
+# Subtest: stack fit
+    # Subtest: web without sign-in or payments fits the first web stack
+    ok 1 - web without sign-in or payments fits the first web stack
+      ---
+      duration_ms: 0.324167
+      type: 'test'
+      ...
+    # Subtest: web with sign-in fits the Next.js stack, not the first one
+    ok 2 - web with sign-in fits the Next.js stack, not the first one
+      ---
+      duration_ms: 0.111375
+      type: 'test'
+      ...
+    # Subtest: mobile with sign-in and payments fits the Flutter stack
+    ok 3 - mobile with sign-in and payments fits the Flutter stack
+      ---
+      duration_ms: 0.106291
+      type: 'test'
+      ...
+    # Subtest: both platforms: one entry per platform, web first
+    ok 4 - both platforms: one entry per platform, web first
+      ---
+      duration_ms: 0.111625
+      type: 'test'
+      ...
+    # Subtest: mobile:camera with both is covered on mobile
+    ok 5 - mobile:camera with both is covered on mobile
+      ---
+      duration_ms: 0.83175
+      type: 'test'
+      ...
+    # Subtest: unknown capability on mobile: refused, owner question irreversible with the proposal
+    ok 6 - unknown capability on mobile: refused, owner question irreversible with the proposal
+      ---
+      duration_ms: 0.5195
+      type: 'test'
+      ...
+    # Subtest: web:camera with both: unsupported on web only
+    ok 7 - web:camera with both: unsupported on web only
+      ---
+      duration_ms: 0.216833
+      type: 'test'
+      ...
+    # Subtest: no proposal: default is owner names one technology
+    ok 8 - no proposal: default is owner names one technology
+      ---
+      duration_ms: 0.168583
+      type: 'test'
+      ...
+    1..8
+ok 5 - stack fit
+  ---
+  duration_ms: 2.505542
+  type: 'suite'
+  ...
+# Subtest: inputs are never changed
+    # Subtest: answers, needs and catalogue are deep-equal to their copies after every call
+    ok 1 - answers, needs and catalogue are deep-equal to their copies after every call
+      ---
+      duration_ms: 0.790792
+      type: 'test'
+      ...
+    1..1
+ok 6 - inputs are never changed
+  ---
+  duration_ms: 0.903209
+  type: 'suite'
+  ...
+# Subtest: PRD count and MVP boundary
+    # Subtest: 1 PRD and 5 PRDs: refused by count
+    ok 1 - 1 PRD and 5 PRDs: refused by count
+      ---
+      duration_ms: 0.335291
+      type: 'test'
+      ...
+    # Subtest: 2 and 4 all-core PRDs: ok
+    ok 2 - 2 and 4 all-core PRDs: ok
+      ---
+      duration_ms: 0.200583
+      type: 'test'
+      ...
+    # Subtest: off-core MVP story is reported by slug and story id
+    ok 3 - off-core MVP story is reported by slug and story id
+      ---
+      duration_ms: 0.109417
+      type: 'test'
+      ...
+    # Subtest: an MVP story with no story line is off-core
+    ok 4 - an MVP story with no story line is off-core
+      ---
+      duration_ms: 0.076542
+      type: 'test'
+      ...
+    # Subtest: a PRD without an MVP Boundary line is an error
+    ok 5 - a PRD without an MVP Boundary line is an error
+      ---
+      duration_ms: 0.081375
+      type: 'test'
+      ...
+    # Subtest: template layout: MVP list on the next line, Phase 2 stories not counted
+    ok 6 - template layout: MVP list on the next line, Phase 2 stories not counted
+      ---
+      duration_ms: 0.082292
+      type: 'test'
+      ...
+    # Subtest: all MVP stories marked core: no off-core rows
+    ok 7 - all MVP stories marked core: no off-core rows
+      ---
+      duration_ms: 0.069
+      type: 'test'
+      ...
+    1..7
+ok 7 - PRD count and MVP boundary
+  ---
+  duration_ms: 1.041459
+  type: 'suite'
+  ...
+# Subtest: shipped catalogue
+    # Subtest: three known stacks with the names of D-v3pmc7, unique ids, web or mobile platforms
+    ok 1 - three known stacks with the names of D-v3pmc7, unique ids, web or mobile platforms
+      ---
+      duration_ms: 0.240708
+      type: 'test'
+      ...
+    # Subtest: five questions and prd_count 2 to 4
+    ok 2 - five questions and prd_count 2 to 4
+      ---
+      duration_ms: 0.097625
+      type: 'test'
+      ...
+    1..2
+ok 8 - shipped catalogue
+  ---
+  duration_ms: 0.411
+  type: 'suite'
+  ...
+# Subtest: gsd-tools mvp CLI
+    # Subtest: auto stop: missing core input exits 1 and writes nothing
+    ok 1 - auto stop: missing core input exits 1 and writes nothing
+      ---
+      duration_ms: 196.836375
+      type: 'test'
+      ...
+    # Subtest: web-only fit exits 0 with the first web stack
+    ok 2 - web-only fit exits 0 with the first web stack
+      ---
+      duration_ms: 198.936
+      type: 'test'
+      ...
+    # Subtest: owner question recorded as an irreversible assumption, nothing deployed
+    ok 3 - owner question recorded as an irreversible assumption, nothing deployed
+      ---
+      duration_ms: 396.97025
+      type: 'test'
+      ...
+    # Subtest: PRD check: all-core pair exits 0; an off-core MVP story exits 1 and is named
+    ok 4 - PRD check: all-core pair exits 0; an off-core MVP story exits 1 and is named
+      ---
+      duration_ms: 149.970667
+      type: 'test'
+      ...
+    # Subtest: usage and unreadable inputs exit 2; a valid call exits 0
+    ok 5 - usage and unreadable inputs exit 2; a valid call exits 0
+      ---
+      duration_ms: 252.071167
+      type: 'test'
+      ...
+    1..5
+ok 9 - gsd-tools mvp CLI
+  ---
+  duration_ms: 1194.950125
+  type: 'suite'
+  ...
+# Subtest: shipped workflow text
+    # Subtest: auto check runs before git init in section 1
+    ok 1 - auto check runs before git init in section 1
+      ---
+      duration_ms: 2.644792
+      type: 'test'
+      ...
+    # Subtest: stack wait and the 5.7 section are wired
+    ok 2 - stack wait and the 5.7 section are wired
+      ---
+      duration_ms: 0.217583
+      type: 'test'
+      ...
+    # Subtest: prd-v2 step 6 carries the core mark
+    ok 3 - prd-v2 step 6 carries the core mark
+      ---
+      duration_ms: 0.9535
+      type: 'test'
+      ...
+    1..3
+ok 10 - shipped workflow text
+  ---
+  duration_ms: 3.881333
+  type: 'suite'
+  ...
+# Subtest: MVP PRD composition
+    # Subtest: one eligible PRD is selected
+    not ok 1 - one eligible PRD is selected
+      ---
+      duration_ms: 0.176083
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:326:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.composePrds is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:327:19)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:483:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:451:29)
+        node:internal/per_context/primordials:483:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: three eligible PRDs are all selected in input order
+    not ok 2 - three eligible PRDs are all selected in input order
+      ---
+      duration_ms: 0.053667
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:331:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.composePrds is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:332:19)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: zero eligible: nothing selected
+    not ok 3 - zero eligible: nothing selected
+      ---
+      duration_ms: 0.061083
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:335:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.composePrds is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:336:19)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: an incomplete PRD is left out with reason incomplete
+    not ok 4 - an incomplete PRD is left out with reason incomplete
+      ---
+      duration_ms: 0.097541
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:340:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.composePrds is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:341:19)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: a complete PRD without approval is left out with reason unapproved
+    not ok 5 - a complete PRD without approval is left out with reason unapproved
+      ---
+      duration_ms: 0.052708
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:345:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.composePrds is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:346:19)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: inputs are never changed
+    not ok 6 - inputs are never changed
+      ---
+      duration_ms: 0.08025
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:350:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.composePrds is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:353:9)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..6
+not ok 11 - MVP PRD composition
+  ---
+  duration_ms: 0.605834
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:320:1'
+  failureType: 'subtestsFailed'
+  error: '6 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: MVP delivery record
+    # Subtest: web record holds the URL and the production deploy is owner step 1
+    not ok 1 - web record holds the URL and the production deploy is owner step 1
+      ---
+      duration_ms: 0.142459
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:369:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.deliveryRecord is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:370:19)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:483:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:451:29)
+        node:internal/per_context/primordials:483:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: mobile record lists both artifact paths and the store steps
+    not ok 2 - mobile record lists both artifact paths and the store steps
+      ---
+      duration_ms: 0.090084
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:377:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.deliveryRecord is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:378:19)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: web and mobile entries: two lines and owner steps numbered 1..n across both stacks
+    not ok 3 - web and mobile entries: two lines and owner steps numbered 1..n across both stacks
+      ---
+      duration_ms: 0.09
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:385:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.deliveryRecord is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:386:19)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: a failed build is NOT DELIVERED with its log path
+    not ok 4 - a failed build is NOT DELIVERED with its log path
+      ---
+      duration_ms: 0.424333
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:393:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.deliveryRecord is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:394:19)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: one ok entry beside a failed one is still NOT DELIVERED
+    not ok 5 - one ok entry beside a failed one is still NOT DELIVERED
+      ---
+      duration_ms: 0.073209
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:400:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.deliveryRecord is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:401:19)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: missing preview credentials: first owner step names the variable and the preview command
+    not ok 6 - missing preview credentials: first owner step names the variable and the preview command
+      ---
+      duration_ms: 0.07175
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:404:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.deliveryRecord is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:405:19)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: unproven ok entries fail closed
+    not ok 7 - unproven ok entries fail closed
+      ---
+      duration_ms: 0.086667
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:410:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.deliveryRecord is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:417:21)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: a proven https URL is delivered
+    not ok 8 - a proven https URL is delivered
+      ---
+      duration_ms: 0.071083
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:422:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.deliveryRecord is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:423:28)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: allow-lists and empty input refuse with ok false
+    not ok 9 - allow-lists and empty input refuse with ok false
+      ---
+      duration_ms: 0.079042
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:425:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.deliveryRecord is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:435:21)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: inputs are never changed
+    not ok 10 - inputs are never changed
+      ---
+      duration_ms: 0.156334
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:440:3'
+      failureType: 'testCodeFailure'
+      error: 'mvp.deliveryRecord is not a function'
+      code: 'ERR_TEST_FAILURE'
+      name: 'TypeError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:444:9)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..10
+not ok 12 - MVP delivery record
+  ---
+  duration_ms: 1.379291
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:358:1'
+  failureType: 'subtestsFailed'
+  error: '10 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: gsd-tools mvp compose and record CLI
+    # Subtest: compose: eligible PRDs exit 0; none eligible exits 1; no file exits 2
+    not ok 1 - compose: eligible PRDs exit 0; none eligible exits 1; no file exits 2
+      ---
+      duration_ms: 61.748084
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:462:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+        
+        2 !== 0
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 0
+      actual: 2
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:468:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:483:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:451:29)
+        node:internal/per_context/primordials:483:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: record: undelivered exits 1 and the file holds NOT DELIVERED and the log
+    not ok 2 - record: undelivered exits 1 and the file holds NOT DELIVERED and the log
+      ---
+      duration_ms: 64.631083
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:474:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+        
+        2 !== 1
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 1
+      actual: 2
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:478:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: record: delivered exits 0; bad JSON, a missing --out or a bad entry exit 2
+    not ok 3 - record: delivered exits 0; bad JSON, a missing --out or a bad entry exit 2
+      ---
+      duration_ms: 60.848625
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:483:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+        
+        2 !== 0
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 0
+      actual: 2
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:486:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+        Test.postRun (node:internal/test_runner/test:1173:19)
+        Test.run (node:internal/test_runner/test:1101:12)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..3
+not ok 13 - gsd-tools mvp compose and record CLI
+  ---
+  duration_ms: 187.314417
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/mvp-intake.test.js:450:1'
+  failureType: 'subtestsFailed'
+  error: '3 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..13
+# tests 64
+# suites 13
+# pass 45
+# fail 19
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1466.533584

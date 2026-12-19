@@ -111,6 +111,7 @@ describe('base preset: CLAUDE.md methodology (agnostic-M-03 3.1)', () => {
       ['.claude/rules/frontend-testability.md', 'whole', false],
       ['.claude/rules/qa-exemptions.md', 'whole', false],
       ['.claude/rules/code-style.md', 'whole', false],
+      ['.claude/rules/mvp-overlay.md', 'whole', false],
       ['scripts/style-gate.mjs', 'whole', false],
       ['scripts/style-gate/scan.mjs', 'whole', false],
       ['scripts/style-gate/input-mutation.mjs', 'whole', false],

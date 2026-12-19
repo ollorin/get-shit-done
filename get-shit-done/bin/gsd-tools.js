@@ -1306,6 +1306,9 @@ function cmdConfigSet(cwd, keyPath, value, raw) {
   if ((keyPath === 'models.top' || keyPath === 'models.top_fallback') && !topModel.isAlias(parsedValue)) {
     error(`${keyPath} must be a model alias (e.g. opus), not a model id`);
   }
+  if (keyPath === 'project.mode' && !rigour.PROJECT_MODES.includes(parsedValue)) {
+    error('project.mode must be standard or mvp');
+  }
 
   // Load existing config or start with empty object
   let config = {};
@@ -6694,7 +6697,7 @@ function collectPhaseEvidenceErrors(cwd, phaseNumber, phaseDir, dirFiles, opts =
   const spike = rigour.resolveRigour(cwd, phaseNumber, getMilestoneInfo(cwd).version).rigour === 'spike';
   const ledger = new Map(ledgerRecords(cwd).map((r) => [r.id, r.kind]));
   const verification = readPhaseVerification(cwd, phaseDir, phaseNumber);
-  if (!spike && !closedEarlier && !opts.preVerifier) errors.push(...reviewGate.reviewErrors(phaseDir, dirFiles, touched, { risk: riskAddons(cwd, phaseNumber, 'standard'), phaseNumber, ledger, phaseSection: (p) => getPhaseInvariantsText(cwd, p), verificationOpen: verification.exists ? Number(verification.data.open_critical_high) : undefined }));
+  if (!spike && !closedEarlier && !opts.preVerifier) errors.push(...reviewGate.reviewErrors(phaseDir, dirFiles, touched, { risk: riskAddons(cwd, phaseNumber, 'standard') && projectModeFor(cwd, phaseNumber).project_mode !== 'mvp', phaseNumber, ledger, phaseSection: (p) => getPhaseInvariantsText(cwd, p), verificationOpen: verification.exists ? Number(verification.data.open_critical_high) : undefined }));
   // The verifier writes the answer table, so the pre-verifier gate cannot demand it; the final gate does.
   if (spike && !closedEarlier) errors.push(...spikeCheck.answerTableErrors(cwd, phaseDir, dirFiles, { requireTable: !opts.preVerifier }));
   if (!opts.preVerifier) errors.push(...reviewGate.verificationReviewErrors(verification, spike, closedEarlier, ledger));
@@ -6735,7 +6738,10 @@ function cmdVerifyForm(cwd, args, raw) {
   if (!info) error(`Phase ${phase} not found`);
   const phaseDir = path.join(cwd, info.directory);
   const dirFiles = fs.readdirSync(phaseDir);
-  const errors = formCheck.checkPlans(phaseDir, dirFiles, rigour.resolveRigour(cwd, info.phase_number, getMilestoneInfo(cwd).version).rigour);
+  const level = rigour.resolveRigour(cwd, info.phase_number, getMilestoneInfo(cwd).version).rigour;
+  const mode = projectModeFor(cwd, phase).project_mode;
+  const carry = rigour.mvpCarryover(phaseStarts(cwd), phase, mode);
+  const errors = formCheck.checkPlans(phaseDir, dirFiles, level, { mvp: mode === 'mvp', risk: riskAddons(cwd, phase, level), carryover: carry !== null });
   output({ phase: info.phase_number, passed: errors.length === 0, errors }, raw, undefined, errors.length === 0 ? 0 : 1);
 }
 
@@ -10728,7 +10734,7 @@ function cmdVerifyStewardReturn(cwd, args) {
 
 // init plan-phase: notice only, never a block. A risk phase whose size passes the sizer limits (estimated or on-disk plans, success criteria),
 // or a configured wall-minute budget above twice the class default, prints one notice each.
-function sizerNotices(cwd, phase, planCount, risk) {
+function sizerNotices(cwd, phase, planCount, risk, mode) {
   const notices = [];
   if (risk.budget_class === 'risk') {
     const est = estimatePhaseSize({ requirements: rigour.phaseReqIds(cwd, phase), success_criteria: successCriteriaNumbers(getPhaseInvariantsText(cwd, phase)) });
@@ -10736,7 +10742,7 @@ function sizerNotices(cwd, phase, planCount, risk) {
     if (plans > PHASE_LIMITS.MAX_ESTIMATED_PLANS) notices.push(`risk phase ${phase} has ${plans} plans (sizer limit ${PHASE_LIMITS.MAX_ESTIMATED_PLANS}): the planner returns a split`);
     if (est.successCriteria > PHASE_LIMITS.MAX_SUCCESS_CRITERIA_PER_PHASE) notices.push(`risk phase ${phase} has ${est.successCriteria} success criteria (sizer limit ${PHASE_LIMITS.MAX_SUCCESS_CRITERIA_PER_PHASE}): the planner returns a split`);
   }
-  const base = phaseBudget.DEFAULTS[risk.budget_class].wall_minutes;
+  const base = phaseBudget.defaultsFor(mode)[risk.budget_class].wall_minutes;
   if (risk.budget_wall_minutes > 2 * base) notices.push(`budget override ${risk.budget_wall_minutes} min is ${Math.round((risk.budget_wall_minutes / base) * 10) / 10}x the ${risk.budget_class} default ${base}: split the phase instead`);
   return notices;
 }
@@ -10744,7 +10750,32 @@ function sizerNotices(cwd, phase, planCount, risk) {
 function initRiskFields(cwd, phase) {
   const level = rigour.resolveRigour(cwd, phase, getMilestoneInfo(cwd).version).rigour;
   const addons = riskAddons(cwd, phase, level);
-  return { risk_addons: addons, ...phaseBudget.budgetFields(cwd, phaseBudget.budgetClass({ rigour: level, riskAddons: addons })) };
+  const mode = projectModeFor(cwd, phase).project_mode;
+  return { risk_addons: addons, ...phaseBudget.budgetFields(cwd, phaseBudget.budgetClass({ rigour: level, riskAddons: addons }), mode) };
+}
+
+// The phase_start events of the run log; no store file yet reads as none (a read never creates the store).
+let runLogNoticeSent = false;
+function phaseStarts(cwd) {
+  try {
+    if (!fs.existsSync(require('./state-store.js').resolveStorePath(cwd))) return [];
+    return readInStore(cwd, readEvents).filter((e) => e.type === 'phase_start');
+  } catch (e) {
+    if (!runLogNoticeSent) process.stderr.write(`Notice: run log unreadable (${e.code || 'read error'}); the phase mode falls back to live project.mode\n`);
+    runLogNoticeSent = true;
+    return [];
+  }
+}
+
+// project.mode of the phase: its pinned start mode, else config (rigour.resolveProjectMode); the notice goes to stderr once per init call.
+function projectModeFor(cwd, phase) {
+  return rigour.resolveProjectMode(cwd, findPhaseInternal(cwd, phase)?.directory ?? null, rigour.pinnedMode(phaseStarts(cwd), phase));
+}
+
+function projectModeInitFields(cwd, phase, riskAddonsValue) {
+  const resolved = projectModeFor(cwd, phase);
+  if (resolved.project_mode_notice) process.stderr.write(`Notice: ${resolved.project_mode_notice}\n`);
+  return rigour.projectModeFields(resolved, riskAddonsValue);
 }
 
 const TOP_ROLES = new Set(['gsd-planner', 'gsd-verifier']);
@@ -10974,6 +11005,7 @@ function cmdInitExecutePhase(cwd, phase, includes, raw, gate) {
   if (stackLock.stack_notice) process.stderr.write(`Notice: ${stackLock.stack_notice}\n`);
 
   const migration = migrateOnInit(cwd);
+  const risk = initRiskFields(cwd, phase);
   const result = {
     ...migration,
     ...projectContext.contextFields(cwd),
@@ -10981,9 +11013,10 @@ function cmdInitExecutePhase(cwd, phase, includes, raw, gate) {
     ...autoModeFields(cwd),
     project_context: { legacy: gate?.legacy === true },
     ...rigour.resolveRigour(cwd, phase, getMilestoneInfo(cwd).version),
+    ...projectModeInitFields(cwd, phase, risk.risk_addons),
     phase_req_ids: rigour.phaseReqIds(cwd, phase),
     ...phaseRiskFields(cwd, phase),
-    ...initRiskFields(cwd, phase),
+    ...risk,
     phase_base: phaseBase(cwd, phaseInfo ? phaseInfo.phase_number : phase),
 
     // Models
@@ -11095,7 +11128,8 @@ function cmdInitPlanPhase(cwd, phase, includes, raw, gate) {
   const phaseInfo = findPhaseInternal(cwd, phase);
   const planned = phaseInfo ? null : roadmapPhaseFallback(cwd, phase);
   const risk = initRiskFields(cwd, phase);
-  const sizerNotice = sizerNotices(cwd, phase, phaseInfo?.plans?.length || 0, risk);
+  const carry = rigour.mvpCarryover(phaseStarts(cwd), phase, projectModeFor(cwd, phase).project_mode);
+  const sizerNotice = sizerNotices(cwd, phase, phaseInfo?.plans?.length || 0, risk, projectModeFor(cwd, phase).project_mode);
   for (const n of sizerNotice) process.stderr.write(`Notice: ${n}\n`);
 
   const result = {
@@ -11104,6 +11138,8 @@ function cmdInitPlanPhase(cwd, phase, includes, raw, gate) {
     ...autoModeFields(cwd),
     project_context: { legacy: gate?.legacy === true },
     ...rigour.resolveRigour(cwd, phase, getMilestoneInfo(cwd).version),
+    ...projectModeInitFields(cwd, phase, risk.risk_addons),
+    ...(carry ? { mvp_carryover: carry } : {}),
     phase_req_ids: rigour.phaseReqIds(cwd, phase),
     ...phaseRiskFields(cwd, phase),
     ...risk,
@@ -11260,7 +11296,7 @@ function cmdInitNewProject(cwd, raw) {
     ...topModelFields(cwd),
     ...projectContext.contextFields(cwd),
     ...autoModeFields(cwd),
-    available_presets: projectContext.availablePresets(path.join(__dirname, '..', 'presets')),
+    available_presets: projectContext.availablePresets(path.join(__dirname, '..', 'presets'), rigour.resolveProjectMode(cwd, null).project_mode),
     context_gate: projectContext.contextGate(cwd, { legacy: false }),
 
     // Models
@@ -11300,6 +11336,7 @@ function cmdInitNewMilestone(cwd, raw) {
     ...topModelFields(cwd),
     ...projectContext.contextFields(cwd),
     ...autoModeFields(cwd),
+    project_mode: rigour.resolveProjectMode(cwd, null).project_mode,
     // Models
     researcher_model: resolveModelInternal(cwd, 'gsd-project-researcher'),
     synthesizer_model: resolveModelInternal(cwd, 'gsd-research-synthesizer'),
@@ -11915,6 +11952,7 @@ function cmdInitExecuteRoadmap(cwd, raw) {
     milestone_version: milestone.version,
     milestone_slug: slugifyMilestone(milestone.name),
     base_branch: resolveBaseBranch(cwd),
+    project_mode: rigour.resolveProjectMode(cwd, null).project_mode,
   }, raw);
 }
 
@@ -11984,7 +12022,7 @@ function cmdWorktree(cwd, args, raw) {
 function phaseBudgetStatus(cwd, phase, events) {
   const level = rigour.resolveRigour(cwd, phase, getMilestoneInfo(cwd).version).rigour;
   const cls = phaseBudget.budgetClass({ rigour: level, riskAddons: riskAddons(cwd, phase, level) });
-  return phaseBudget.status({ cwd, phase, cls, events });
+  return phaseBudget.status({ cwd, phase, cls, events, mode: projectModeFor(cwd, phase).project_mode });
 }
 
 // owner-gate request|status|approve|reject --kind composition|roadmap|pr [--milestone V] [--summary S] [--revise] [--spike-phases N,M --spike-roots p,q] [--by W] [--note N] [--owner-confirmed]
@@ -12116,7 +12154,10 @@ function cmdRoadmapNext(cwd, args, raw) {
   const claim = attempts.length > 0 ? claimOutput(attempts) : null;
   if (claim?.notice) process.stderr.write(`${claim.notice}\n`);
   // The final decision is taken after the last lost claim was yielded, so it never starts a lost phase.
-  if (start) for (const e of result.log.filter((x) => !repeatIn(events)(x))) appendEvent(cwd, e);
+  // A new start pins the mode project.mode holds now; a resumed start keeps the pin it was logged with.
+  const pinMode = (readRawConfig(cwd).project || {}).mode === 'mvp' ? 'mvp' : 'standard';
+  const pin = (e) => (e.type === 'phase_start' && !e.resumed ? { ...e, project_mode: pinMode } : e);
+  if (start) for (const e of result.log.filter((x) => !repeatIn(events)(x))) appendEvent(cwd, pin(e));
   const answer = result.action === 'done' ? { ...result, form_debt: milestoneFormDebt(cwd) } : result;
   output(claim ? { ...answer, claim } : answer, raw);
 }
@@ -14553,6 +14594,13 @@ async function main() {
 
     case 'pack': {
       const r = projectPack.runCli(args.slice(1), cwd);
+      writeStdoutSync(JSON.stringify(r.result, null, 2) + '\n');
+      process.exit(r.exitCode);
+      break;
+    }
+
+    case 'mvp': {
+      const r = require('./mvp-intake.js').runCli(args.slice(1), cwd);
       writeStdoutSync(JSON.stringify(r.result, null, 2) + '\n');
       process.exit(r.exitCode);
       break;

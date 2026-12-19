@@ -1,0 +1,362 @@
+TAP version 13
+# Subtest: resolveProjectMode
+    # Subtest: mvp is selected only by the exact value mvp
+    ok 1 - mvp is selected only by the exact value mvp
+      ---
+      duration_ms: 43.123083
+      type: 'test'
+      ...
+    # Subtest: absent, standard and unreadable config read standard without a notice
+    ok 2 - absent, standard and unreadable config read standard without a notice
+      ---
+      duration_ms: 101.886041
+      type: 'test'
+      ...
+    # Subtest: an unknown value reads standard and its notice names the value
+    ok 3 - an unknown value reads standard and its notice names the value
+      ---
+      duration_ms: 42.658416
+      type: 'test'
+      ...
+    # Subtest: a plan with scope_exit: true turns an mvp phase to standard with a notice; scope_exit false stays mvp
+    ok 4 - a plan with scope_exit: true turns an mvp phase to standard with a notice; scope_exit false stays mvp
+      ---
+      duration_ms: 37.187833
+      type: 'test'
+      ...
+    1..4
+ok 1 - resolveProjectMode
+  ---
+  duration_ms: 227.342291
+  type: 'suite'
+  ...
+# Subtest: projectModeFields
+    # Subtest: mvp adds the reduced pipeline, and the risk policy only with risk add-ons
+    ok 1 - mvp adds the reduced pipeline, and the risk policy only with risk add-ons
+      ---
+      duration_ms: 118.356125
+      type: 'test'
+      ...
+    # Subtest: standard carries only project_mode
+    ok 2 - standard carries only project_mode
+      ---
+      duration_ms: 56.197583
+      type: 'test'
+      ...
+    1..2
+ok 2 - projectModeFields
+  ---
+  duration_ms: 174.746625
+  type: 'suite'
+  ...
+# Subtest: MVP budget defaults
+    # Subtest: mvp limits are 45 standard and 75 risk; workflow.budget still overrides; standard is unchanged
+    ok 1 - mvp limits are 45 standard and 75 risk; workflow.budget still overrides; standard is unchanged
+      ---
+      duration_ms: 69.561583
+      type: 'test'
+      ...
+    1..1
+ok 3 - MVP budget defaults
+  ---
+  duration_ms: 70.009
+  type: 'suite'
+  ...
+# Subtest: project.mode is a known project key
+    # Subtest: profile check does not warn about project.mode and still warns about project.bogus
+    ok 1 - profile check does not warn about project.mode and still warns about project.bogus
+      ---
+      duration_ms: 677.257708
+      type: 'test'
+      ...
+    1..1
+ok 4 - project.mode is a known project key
+  ---
+  duration_ms: 677.4735
+  type: 'suite'
+  ...
+# Subtest: init, budget status and config-set carry the project mode
+    # Subtest: project_mode per config value; an unknown value adds a notice on stderr
+    ok 1 - project_mode per config value; an unknown value adds a notice on stderr
+      ---
+      duration_ms: 4854.844875
+      type: 'test'
+      ...
+    # Subtest: mvp init carries the reduced pipeline and the 45 minute budget; standard does not
+    ok 2 - mvp init carries the reduced pipeline and the 45 minute budget; standard does not
+      ---
+      duration_ms: 1672.967958
+      type: 'test'
+      ...
+    # Subtest: a risk phase in mvp has the 75 minute budget and the risk policy with second_pass false
+    ok 3 - a risk phase in mvp has the 75 minute budget and the risk policy with second_pass false
+      ---
+      duration_ms: 850.3145
+      type: 'test'
+      ...
+    # Subtest: standard output differs from mvp only by mvp_pipeline and risk_policy keys
+    ok 4 - standard output differs from mvp only by mvp_pipeline and risk_policy keys
+      ---
+      duration_ms: 514.742167
+      type: 'test'
+      ...
+    # Subtest: auto mode is independent of the project mode
+    ok 5 - auto mode is independent of the project mode
+      ---
+      duration_ms: 521.38375
+      type: 'test'
+      ...
+    # Subtest: a budget override is kept in mvp; the sizer notice compares to the mvp default
+    ok 6 - a budget override is kept in mvp; the sizer notice compares to the mvp default
+      ---
+      duration_ms: 459.388208
+      type: 'test'
+      ...
+    # Subtest: budget status uses the mode default
+    ok 7 - budget status uses the mode default
+      ---
+      duration_ms: 467.198167
+      type: 'test'
+      ...
+    # Subtest: config-set project.mode accepts only standard or mvp
+    ok 8 - config-set project.mode accepts only standard or mvp
+      ---
+      duration_ms: 409.974459
+      type: 'test'
+      ...
+    1..8
+ok 5 - init, budget status and config-set carry the project mode
+  ---
+  duration_ms: 9751.32525
+  type: 'suite'
+  ...
+# Subtest: verify form: MVP plan checks (D-c9573e)
+    # Subtest: a risk phase in mvp needs a Threat model section; standard does not
+    ok 1 - a risk phase in mvp needs a Threat model section; standard does not
+      ---
+      duration_ms: 575.350542
+      type: 'test'
+      ...
+    # Subtest: a plan naming a password hash or card primitive needs scope_exit: true in mvp
+    ok 2 - a plan naming a password hash or card primitive needs scope_exit: true in mvp
+      ---
+      duration_ms: 936.667166
+      type: 'test'
+      ...
+    # Subtest: the term scan reads task actions only, and a word that only contains a term does not match
+    ok 3 - the term scan reads task actions only, and a word that only contains a term does not match
+      ---
+      duration_ms: 699.560917
+      type: 'test'
+      ...
+    1..3
+ok 6 - verify form: MVP plan checks (D-c9573e)
+  ---
+  duration_ms: 2211.85625
+  type: 'suite'
+  ...
+# Subtest: the review gate and phase complete in MVP
+    # Subtest: mvp risk phase: one pass passes the gate; standard and an unknown value still need pass 2
+    ok 1 - mvp risk phase: one pass passes the gate; standard and an unknown value still need pass 2
+      ---
+      duration_ms: 2212.967875
+      type: 'test'
+      ...
+    # Subtest: phase complete still refuses without a passed VERIFICATION in mvp
+    ok 2 - phase complete still refuses without a passed VERIFICATION in mvp
+      ---
+      duration_ms: 2798.009583
+      type: 'test'
+      ...
+    1..2
+ok 7 - the review gate and phase complete in MVP
+  ---
+  duration_ms: 5011.143166
+  type: 'suite'
+  ...
+# Subtest: 70-02 MVP wiring: plan side (shipped text)
+    # Subtest: the first line names the mode in rigour.md and plan-phase.md; the rigour-only line is gone from both
+    ok 1 - the first line names the mode in rigour.md and plan-phase.md; the rigour-only line is gone from both
+      ---
+      duration_ms: 24.453625
+      type: 'test'
+      ...
+    # Subtest: rigour.md has one MVP section that names the init fields and the D-c9573e risk flow
+    ok 2 - rigour.md has one MVP section that names the init fields and the D-c9573e risk flow
+      ---
+      duration_ms: 26.210125
+      type: 'test'
+      ...
+    # Subtest: plan-phase MVP branch is keyed on init fields, runs one plan-check round and re-runs init after the planner
+    ok 3 - plan-phase MVP branch is keyed on init fields, runs one plan-check round and re-runs init after the planner
+      ---
+      duration_ms: 24.970459
+      type: 'test'
+      ...
+    # Subtest: plan-checker Dimension 13 blocks a risk MVP plan without a threat model or an unflagged scope exit
+    ok 4 - plan-checker Dimension 13 blocks a risk MVP plan without a threat model or an unflagged scope exit
+      ---
+      duration_ms: 28.347125
+      type: 'test'
+      ...
+    # Subtest: plan-checker: the MVP clause replaces T0 in Dimension 13 and in Check 8-T4 \#3; the standard T0 rule stays
+    ok 5 - plan-checker: the MVP clause replaces T0 in Dimension 13 and in Check 8-T4 \#3; the standard T0 rule stays
+      ---
+      duration_ms: 26.735167
+      type: 'test'
+      ...
+    # Subtest: the coordinator skips discuss in MVP as it does for spike
+    ok 6 - the coordinator skips discuss in MVP as it does for spike
+      ---
+      duration_ms: 21.279541
+      type: 'test'
+      ...
+    1..6
+ok 8 - 70-02 MVP wiring: plan side (shipped text)
+  ---
+  duration_ms: 152.657875
+  type: 'suite'
+  ...
+# Subtest: 70-02 MVP wiring: execute side and verifier (shipped text)
+    # Subtest: each skipped execute step names project_mode; mechanical_gates still runs in MVP
+    not ok 1 - each skipped execute step names project_mode; mechanical_gates still runs in MVP
+      ---
+      duration_ms: 26.115209
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:341:3'
+      failureType: 'testCodeFailure'
+      error: 'post_phase_ux_sweep'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual: |-
+        <step name="post_phase_ux_sweep">
+        
+        After ALL plans in this phase have completed execution, before `pre_verify_gates`.
+        
+        **Skip** when `ui_qa_mode` (init) is `none`, or when this phase produced no web UI: `verify phase-gate "${PHASE}" --pre-verifier` reports `ui_qa_required: false` AND no SUMMARY.md `key-files` entry is a web-framework view file. Otherwise run the UX audit below; a project that declares the UI QA capability has no mechanism to skip it for a phase that changed UI.
+        
+        1. **Start the services** without asking:
+           ```bash
+           SH_RESULT=$(node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" service-health start default --raw 2>/dev/null)
+           SH_STATUS=$(echo "$SH_RESULT" | node -e "try{const r=JSON.parse(require('fs').readFileSync('/dev/stdin','utf8'));process.stdout.write(r.status||'')}catch{}")
+           ```
+           `already_running` or `started`: continue. `no_config` or empty: probe each `stack.services[].url` and start a DOWN one with its `launch` command in the background, waiting up to 30s; with no `stack.services` and no CLAUDE.md section, stop and report `stack.services is not set`. `start_timeout`: read the project's CLAUDE.md startup instructions and retry; still failing after 60s returns a `human-action` checkpoint (never skip the sweep: the UI QA capability cannot test a dead server). Auto (auto_mode, references/auto-mode.md K4): park the phase and report the dead service; never wait.
+        2. Derive the test scope from the phase success criteria and the SUMMARY.md `key-files`.
+        3. Run the UI QA agent once with `mode=ux-audit`:
+           ```
+           Agent(
+             subagent_type="<UI QA agent: stack.capabilities.ui_qa.agent; legacy: the project's configured QA agent>",
+             model="{reviewer_model}",
+             description="UX audit phase {phase_number}",
+             prompt="mode=ux-audit\nwhat_built={phase goal + key UI files from the SUMMARYs}\ntest_flows={derived from the phase success criteria}\nround=1"
+           )
+           ```
+        4. Issues found: spawn a fix agent (`model` per the FIX_TIER rule in `checkpoint_handling`), then re-run the audit; at most 2 fix rounds for UX issues, critical/high blocking.
+        
+        This runs IN ADDITION to any `ui-qa` checkpoint inside individual plans: those test one plan's scope, this tests the whole phase's UI together.
+        
+        
+      operator: 'match'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:344:14)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: the final review is one pass in MVP, and the risk add-on pass 2 is not in MVP
+    not ok 2 - the final review is one pass in MVP, and the risk add-on pass 2 is not in MVP
+      ---
+      duration_ms: 26.597667
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:349:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        The input did not match the regular expression /not in MVP/. Input:
+        
+        "**Passes.** The prompt above is final pass 1. Standard: ONE pass, then rule 12 of `references/rigour.md` (fix, `{reviewer_model}` re-check which rewrites the statuses and counts, ruling) before the status routing below. Risk add-ons (`risk_addons` true), sequential: pass 1 (`passes: 1`), then ONE fix dispatch for its findings, then pass 2, then (only when pass 2 has findings) its fix dispatch, the `{reviewer_model}` re-check of those fix commits only, and the one ruling for what stays open at CRITICAL/HIGH. Pass 2 is a fresh `{ruling_model}` agent on the FIXED tree. Its prompt is NOT the prompt above (that is pass 1's plan-and-diff brief); use this one, the brief itself is rule 10 of `references/rigour.md`:"
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual: "**Passes.** The prompt above is final pass 1. Standard: ONE pass, then rule 12 of `references/rigour.md` (fix, `{reviewer_model}` re-check which rewrites the statuses and counts, ruling) before the status routing below. Risk add-ons (`risk_addons` true), sequential: pass 1 (`passes: 1`), then ONE fix dispatch for its findings, then pass 2, then (only when pass 2 has findings) its fix dispatch, the `{reviewer_model}` re-check of those fix commits only, and the one ruling for what stays open at CRITICAL/HIGH. Pass 2 is a fresh `{ruling_model}` agent on the FIXED tree. Its prompt is NOT the prompt above (that is pass 1's plan-and-diff brief); use this one, the brief itself is rule 10 of `references/rigour.md`:"
+      operator: 'match'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:351:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: the verifier flags a missing real-stack integration test as a HIGH finding on the MVP line
+    not ok 3 - the verifier flags a missing real-stack integration test as a HIGH finding on the MVP line
+      ---
+      duration_ms: 35.324125
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:354:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        The input did not match the regular expression /integration test/. Input:
+        
+        ''
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual: ''
+      operator: 'match'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:357:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: the verifier threat source is the plan threat-model section in MVP and the file otherwise
+    not ok 4 - the verifier threat source is the plan threat-model section in MVP and the file otherwise
+      ---
+      duration_ms: 34.171375
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:361:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        The input did not match the regular expression /threat-model section/. Input:
+        
+        '**Risk-domain add-ons (dispatch field `risk_addons` is true):** also check server-side authz, read from the code, against `{N}-THREAT-MODEL.md`.'
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+      actual: '**Risk-domain add-ons (dispatch field `risk_addons` is true):** also check server-side authz, read from the code, against `{N}-THREAT-MODEL.md`.'
+      operator: 'match'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:364:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: the verifier preamble stays within its prompt budget
+    ok 5 - the verifier preamble stays within its prompt budget
+      ---
+      duration_ms: 33.659833
+      type: 'test'
+      ...
+    1..5
+not ok 9 - 70-02 MVP wiring: execute side and verifier (shipped text)
+  ---
+  duration_ms: 156.298833
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:332:1'
+  failureType: 'subtestsFailed'
+  error: '4 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..9
+# tests 32
+# suites 9
+# pass 28
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 19160.4815

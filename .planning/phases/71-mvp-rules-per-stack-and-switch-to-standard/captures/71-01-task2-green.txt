@@ -1,0 +1,122 @@
+TAP version 13
+# Subtest: phase start pins the mode
+    # Subtest: a switch takes effect at the next phase start, and each phase keeps its own pin
+    ok 1 - a switch takes effect at the next phase start, and each phase keeps its own pin
+      ---
+      duration_ms: 3839.0305
+      type: 'test'
+      ...
+    # Subtest: a config edit made after a phase started does not change that phase
+    ok 2 - a config edit made after a phase started does not change that phase
+      ---
+      duration_ms: 1099.682709
+      type: 'test'
+      ...
+    # Subtest: scope_exit still forces standard on a pinned mvp phase, with the notice
+    ok 3 - scope_exit still forces standard on a pinned mvp phase, with the notice
+      ---
+      duration_ms: 989.506125
+      type: 'test'
+      ...
+    # Subtest: a config edit made before a phase starts gives that phase standard
+    ok 4 - a config edit made before a phase starts gives that phase standard
+      ---
+      duration_ms: 706.169667
+      type: 'test'
+      ...
+    # Subtest: a resumed start is not pinned again and keeps the original pin
+    ok 5 - a resumed start is not pinned again and keeps the original pin
+      ---
+      duration_ms: 1845.078292
+      type: 'test'
+      ...
+    # Subtest: a project with no roadmap start reads config live and creates no store
+    ok 6 - a project with no roadmap start reads config live and creates no store
+      ---
+      duration_ms: 596.134834
+      type: 'test'
+      ...
+    1..6
+ok 1 - phase start pins the mode
+  ---
+  duration_ms: 9076.867208
+  type: 'suite'
+  ...
+# Subtest: pinnedMode
+    # Subtest: reads the pin of the phase; undefined when the phase has none
+    ok 1 - reads the pin of the phase; undefined when the phase has none
+      ---
+      duration_ms: 0.623917
+      type: 'test'
+      ...
+    # Subtest: the latest pinned start wins
+    ok 2 - the latest pinned start wins
+      ---
+      duration_ms: 0.85175
+      type: 'test'
+      ...
+    1..2
+ok 2 - pinnedMode
+  ---
+  duration_ms: 1.8285
+  type: 'suite'
+  ...
+# Subtest: mvp_carryover
+    # Subtest: only the first standard phase after an MVP phase carries the MVP keys
+    ok 1 - only the first standard phase after an MVP phase carries the MVP keys
+      ---
+      duration_ms: 4864.689208
+      type: 'test'
+      ...
+    # Subtest: a project that never ran MVP has no mvp_carryover key on any init
+    ok 2 - a project that never ran MVP has no mvp_carryover key on any init
+      ---
+      duration_ms: 2735.691541
+      type: 'test'
+      ...
+    # Subtest: form check fails a carryover phase whose plans lack the section, and passes with it
+    ok 3 - form check fails a carryover phase whose plans lack the section, and passes with it
+      ---
+      duration_ms: 2977.004375
+      type: 'test'
+      ...
+    # Subtest: a phase that is not a carryover needs no section
+    ok 4 - a phase that is not a carryover needs no section
+      ---
+      duration_ms: 903.281792
+      type: 'test'
+      ...
+    1..4
+ok 3 - mvp_carryover
+  ---
+  duration_ms: 11481.253833
+  type: 'suite'
+  ...
+# Subtest: mvpCarryover
+    # Subtest: lists the MVP phases before the first standard phase after them
+    ok 1 - lists the MVP phases before the first standard phase after them
+      ---
+      duration_ms: 0.445125
+      type: 'test'
+      ...
+    # Subtest: null for an mvp-resolved phase, a scope-exit phase (own pin mvp) and an empty set
+    ok 2 - null for an mvp-resolved phase, a scope-exit phase (own pin mvp) and an empty set
+      ---
+      duration_ms: 0.200125
+      type: 'test'
+      ...
+    1..2
+ok 4 - mvpCarryover
+  ---
+  duration_ms: 0.7295
+  type: 'suite'
+  ...
+1..4
+# tests 14
+# suites 4
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 20778.212583

@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { renderPreset, loadPreset } = require('./project-deploy-render.js');
+const { renderPreset, loadPreset, projectModeOf, MVP_PRESETS } = require('./project-deploy-render.js');
 const { resolvePaths } = require('./project-deploy-canon.js');
 const { hookCommandsOf, triplesCommands, guardedSet } = require('./project-deploy-guard.js');
 const { sha256, planWholeFile, planBlockFile } = require('./project-deploy-files.js');
@@ -182,7 +182,7 @@ function previewUninitialised(root, dir, command) {
   if (!loaded.ok) return { report: { ...newReport(command), errors: loaded.errors.map((reason) => ({ file: 'preset.json', reason })) }, ops: EMPTY_OPS };
   const { preset } = loaded;
   const files = preset.files
-    .filter((f) => f.capability === null)
+    .filter((f) => f.capability === null && f.mode === null)
     .map((f) => ({ path: f.dest, kind: f.kind, action: exists(path.join(root, f.dest)) ? 'exists' : 'create' }));
   return {
     report: {
@@ -217,6 +217,9 @@ function planDeploy(opts) {
   }
 
   if (config === undefined) return previewUninitialised(root, dir, command);
+  if (projectModeOf(config) === 'mvp' && !MVP_PRESETS.includes(path.basename(dir))) {
+    return stop(command, `preset ${path.basename(dir)} is not offered in MVP mode (project.mode mvp): use base`);
+  }
   const rendered = renderPreset(dir, config);
   if (!rendered.ok) return { report: { ...newReport(command), errors: rendered.errors }, ops: EMPTY_OPS };
   const report = { ...newReport(command), preset: { name: rendered.name, version: rendered.version } };

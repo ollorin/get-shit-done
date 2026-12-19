@@ -1,0 +1,141 @@
+TAP version 13
+# Subtest: resolveProjectMode
+    # Subtest: mvp is selected only by the exact value mvp
+    ok 1 - mvp is selected only by the exact value mvp
+      ---
+      duration_ms: 43.985125
+      type: 'test'
+      ...
+    # Subtest: absent, standard and unreadable config read standard without a notice
+    ok 2 - absent, standard and unreadable config read standard without a notice
+      ---
+      duration_ms: 37.0625
+      type: 'test'
+      ...
+    # Subtest: an unknown value reads standard and its notice names the value
+    ok 3 - an unknown value reads standard and its notice names the value
+      ---
+      duration_ms: 38.661708
+      type: 'test'
+      ...
+    # Subtest: a plan with scope_exit: true turns an mvp phase to standard with a notice; scope_exit false stays mvp
+    ok 4 - a plan with scope_exit: true turns an mvp phase to standard with a notice; scope_exit false stays mvp
+      ---
+      duration_ms: 43.163875
+      type: 'test'
+      ...
+    1..4
+ok 1 - resolveProjectMode
+  ---
+  duration_ms: 164.439667
+  type: 'suite'
+  ...
+# Subtest: projectModeFields
+    # Subtest: mvp adds the reduced pipeline, and the risk policy only with risk add-ons
+    ok 1 - mvp adds the reduced pipeline, and the risk policy only with risk add-ons
+      ---
+      duration_ms: 33.556042
+      type: 'test'
+      ...
+    # Subtest: standard carries only project_mode
+    ok 2 - standard carries only project_mode
+      ---
+      duration_ms: 35.9195
+      type: 'test'
+      ...
+    1..2
+ok 2 - projectModeFields
+  ---
+  duration_ms: 69.686834
+  type: 'suite'
+  ...
+# Subtest: MVP budget defaults
+    # Subtest: mvp limits are 45 standard and 75 risk; workflow.budget still overrides; standard is unchanged
+    ok 1 - mvp limits are 45 standard and 75 risk; workflow.budget still overrides; standard is unchanged
+      ---
+      duration_ms: 34.467291
+      type: 'test'
+      ...
+    1..1
+ok 3 - MVP budget defaults
+  ---
+  duration_ms: 34.733958
+  type: 'suite'
+  ...
+# Subtest: project.mode is a known project key
+    # Subtest: profile check does not warn about project.mode and still warns about project.bogus
+    ok 1 - profile check does not warn about project.mode and still warns about project.bogus
+      ---
+      duration_ms: 215.59725
+      type: 'test'
+      ...
+    1..1
+ok 4 - project.mode is a known project key
+  ---
+  duration_ms: 215.720084
+  type: 'suite'
+  ...
+# Subtest: init, budget status and config-set carry the project mode
+    # Subtest: project_mode per config value; an unknown value adds a notice on stderr
+    ok 1 - project_mode per config value; an unknown value adds a notice on stderr
+      ---
+      duration_ms: 1054.333792
+      type: 'test'
+      ...
+    # Subtest: mvp init carries the reduced pipeline and the 45 minute budget; standard does not
+    ok 2 - mvp init carries the reduced pipeline and the 45 minute budget; standard does not
+      ---
+      duration_ms: 453.579583
+      type: 'test'
+      ...
+    # Subtest: a risk phase in mvp has the 75 minute budget and the risk policy with second_pass false
+    ok 3 - a risk phase in mvp has the 75 minute budget and the risk policy with second_pass false
+      ---
+      duration_ms: 591.028125
+      type: 'test'
+      ...
+    # Subtest: standard output differs from mvp only by mvp_pipeline and risk_policy keys
+    ok 4 - standard output differs from mvp only by mvp_pipeline and risk_policy keys
+      ---
+      duration_ms: 536.061875
+      type: 'test'
+      ...
+    # Subtest: auto mode is independent of the project mode
+    ok 5 - auto mode is independent of the project mode
+      ---
+      duration_ms: 584.598416
+      type: 'test'
+      ...
+    # Subtest: a budget override is kept in mvp; the sizer notice compares to the mvp default
+    ok 6 - a budget override is kept in mvp; the sizer notice compares to the mvp default
+      ---
+      duration_ms: 371.632209
+      type: 'test'
+      ...
+    # Subtest: budget status uses the mode default
+    ok 7 - budget status uses the mode default
+      ---
+      duration_ms: 484.316167
+      type: 'test'
+      ...
+    # Subtest: config-set project.mode accepts only standard or mvp
+    ok 8 - config-set project.mode accepts only standard or mvp
+      ---
+      duration_ms: 415.747416
+      type: 'test'
+      ...
+    1..8
+ok 5 - init, budget status and config-set carry the project mode
+  ---
+  duration_ms: 4491.819958
+  type: 'suite'
+  ...
+1..5
+# tests 16
+# suites 5
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5177.96575

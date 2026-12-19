@@ -10,7 +10,23 @@ A fork of the Get Shit Done framework (glittercowboy/get-shit-done) with major e
 
 Every feedback loop the framework produces now closes itself: failures (debugger root-causes + verification gaps) become permanent CI regression evals; eval failures + telemetry drive diagnosed, budget-and-eval-gated prompt-revision diffs (human-approved, never auto-applied); the task-router consults a real outcome ledger and bounded-escalates failing tasks up the tier ladder; token savings are reported from actually-recorded usage instead of theoretical baselines; gsd-test-writer and gsd-integration-tester — designed in earlier milestones but never spawned — are now wired into the golden path (toggleable); high-risk plans get adversarial attacker/defender/judge review; structured handoff briefs and verbatim invariant re-injection keep long runs on-constraint across agent boundaries and resumes; and the pre-PR gate is project-aware, self-hosting on GSD's own repo.
 
-## Current Milestone: v1.17.0 Multi-User Project State
+## Current Milestone: v1.18.0 MVP Mode
+
+**Goal:** A project can be created in MVP mode (`project.mode: mvp`): a short interview yields several PRDs, the stack is picked from the stacks we already run, the matching light rules are deployed, and phases run a reduced pipeline (minimal tests, one review, small budget) up to a ready build.
+
+**Target features:**
+- Mode question at new-project/init-project, stored as `project.mode`; switching to normal is editing that value
+- MVP interview (≤5 questions) → 2-4 PRDs via prd-v2 → one milestone from several PRDs
+- Stack fit against our stacks (Cloudflare web; Next.js + Supabase + Redis; Flutter); otherwise a proposal and an owner question
+- Base preset + MVP overlay + Flutter/Supabase packs
+- Reduced phase pipeline with a fixed risk-flow safety policy (auth, payments, personal data)
+- Ready build: web preview, iOS/Android test builds; store publication stays with the owner
+
+**Design constraints:** Simple and elegant; one config value selects existing knobs, no parallel flow. PRD: `.planning/prds/pending/mvp-mode.md`.
+
+<details>
+<summary>v1.17.0 Multi-User Project State (shipped 2026-12-18, PR #7)</summary>
+
 
 **Goal:** Let two or more people (or one owner on two machines) work on one GSD project through ordinary git with no server, without losing or duplicating project state.
 
@@ -22,6 +38,8 @@ Every feedback loop the framework produces now closes itself: failures (debugger
 - `roadmap next` answers in about 1 s on large projects and writes nothing unless a phase starts
 
 **Design constraints:** Simple and elegant, no server, git is the transport. PRD: `.planning/prds/pending/multi-user-project-state.md`.
+
+</details>
 
 <details>
 <summary>v1.16.0 SQLite Project State (shipped 2026-12-18, PR #6)</summary>
@@ -205,4 +223,4 @@ Node.js (CommonJS gsd-tools.js + ESM modules), TypeScript (telegram-mcp), SQLite
 | Pre-PR gate derives checks from the project's own manifest files (package.json scripts etc.) rather than a hardcoded tool list | Must self-host on GSD and degrade gracefully on unknown project types | ✓ Good — self-hosting proof passed against the real repo root, 905/905 |
 
 ---
-*Last updated: 2026-12-18 after v1.17.0 milestone started (Multi-User Project State) — previously: 2026-12-17 v1.16.0 started; 2026-07-06 after v1.15.0 milestone (Self-Improving Quality Loop, 8 phases 54-61, 27 plans, 905/905 tests); 2026-07-06 v1.15.0 started; 2026-07-06 v1.14.0 shipped (PR #3); 2026-07-02 deep-dive audit in docs/analysis/*
+*Last updated: 2026-12-18 after v1.18.0 milestone started (MVP Mode) — previously: 2026-12-18 v1.17.0 shipped; 2026-12-17 v1.16.0 started; 2026-07-06 after v1.15.0 milestone (Self-Improving Quality Loop, 8 phases 54-61, 27 plans, 905/905 tests); 2026-07-06 v1.15.0 started; 2026-07-06 v1.14.0 shipped (PR #3); 2026-07-02 deep-dive audit in docs/analysis/*

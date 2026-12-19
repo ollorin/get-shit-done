@@ -1,0 +1,13 @@
+{
+  "name": "flutter",
+  "version": "1",
+  "description": "Stack rules for Flutter: the app rule file (secrets, state and errors, permissions, store requirements, tests). Installed by gsd-tools pack install flutter.",
+  "files": [
+    {
+      "src": "rules/flutter.md",
+      "dest": ".claude/rules/flutter.md",
+      "kind": "whole",
+      "render": false
+    }
+  ]
+}

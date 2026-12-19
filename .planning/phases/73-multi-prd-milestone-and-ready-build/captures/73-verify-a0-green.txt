@@ -1,0 +1,1010 @@
+# command: node --test get-shit-done/bin/mvp-intake.test.js tests/execute-roadmap-wiring.test.js tests/reference-sweep.test.js scripts/agnostic-lint.test.js; then node scripts/agnostic-lint.js check
+TAP version 13
+# Subtest: risk domains per answer combination
+    # Subtest: sign_in=false money_moves=false stores_user_data=false
+    ok 1 - sign_in=false money_moves=false stores_user_data=false
+      ---
+      duration_ms: 3.021
+      type: 'test'
+      ...
+    # Subtest: sign_in=false money_moves=false stores_user_data=true
+    ok 2 - sign_in=false money_moves=false stores_user_data=true
+      ---
+      duration_ms: 0.325125
+      type: 'test'
+      ...
+    # Subtest: sign_in=false money_moves=true stores_user_data=false
+    ok 3 - sign_in=false money_moves=true stores_user_data=false
+      ---
+      duration_ms: 0.149916
+      type: 'test'
+      ...
+    # Subtest: sign_in=false money_moves=true stores_user_data=true
+    ok 4 - sign_in=false money_moves=true stores_user_data=true
+      ---
+      duration_ms: 0.2135
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=false stores_user_data=false
+    ok 5 - sign_in=true money_moves=false stores_user_data=false
+      ---
+      duration_ms: 0.168125
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=false stores_user_data=true
+    ok 6 - sign_in=true money_moves=false stores_user_data=true
+      ---
+      duration_ms: 0.183208
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=true stores_user_data=false
+    ok 7 - sign_in=true money_moves=true stores_user_data=false
+      ---
+      duration_ms: 0.43675
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=true stores_user_data=true
+    ok 8 - sign_in=true money_moves=true stores_user_data=true
+      ---
+      duration_ms: 0.864333
+      type: 'test'
+      ...
+    1..8
+ok 1 - risk domains per answer combination
+  ---
+  duration_ms: 6.825875
+  type: 'suite'
+  ...
+# Subtest: missing core input
+    # Subtest: no target_group: missing is target_group
+    ok 1 - no target_group: missing is target_group
+      ---
+      duration_ms: 1.05725
+      type: 'test'
+      ...
+    # Subtest: neither text answer: both missing, in question order
+    ok 2 - neither text answer: both missing, in question order
+      ---
+      duration_ms: 0.878792
+      type: 'test'
+      ...
+    # Subtest: whitespace-only core_function is missing
+    ok 3 - whitespace-only core_function is missing
+      ---
+      duration_ms: 0.427167
+      type: 'test'
+      ...
+    # Subtest: full answers are ok
+    ok 4 - full answers are ok
+      ---
+      duration_ms: 0.368791
+      type: 'test'
+      ...
+    1..4
+ok 2 - missing core input
+  ---
+  duration_ms: 3.136666
+  type: 'suite'
+  ...
+# Subtest: answer allow-list
+    # Subtest: platforms outside its options: refused with one error
+    ok 1 - platforms outside its options: refused with one error
+      ---
+      duration_ms: 0.403458
+      type: 'test'
+      ...
+    # Subtest: yes_no given as a string: refused with one error
+    ok 2 - yes_no given as a string: refused with one error
+      ---
+      duration_ms: 0.107459
+      type: 'test'
+      ...
+    # Subtest: unknown key: refused with one error
+    ok 3 - unknown key: refused with one error
+      ---
+      duration_ms: 0.087917
+      type: 'test'
+      ...
+    # Subtest: __proto__ key from JSON: refused with one error
+    ok 4 - __proto__ key from JSON: refused with one error
+      ---
+      duration_ms: 0.065125
+      type: 'test'
+      ...
+    # Subtest: valid answers carry no errors key
+    ok 5 - valid answers carry no errors key
+      ---
+      duration_ms: 2.347375
+      type: 'test'
+      ...
+    1..5
+ok 3 - answer allow-list
+  ---
+  duration_ms: 3.221916
+  type: 'suite'
+  ...
+# Subtest: defaults are reported
+    # Subtest: only the two text answers: defaults applied and listed
+    ok 1 - only the two text answers: defaults applied and listed
+      ---
+      duration_ms: 1.8155
+      type: 'test'
+      ...
+    # Subtest: explicit values: nothing defaulted
+    ok 2 - explicit values: nothing defaulted
+      ---
+      duration_ms: 0.341625
+      type: 'test'
+      ...
+    1..2
+ok 4 - defaults are reported
+  ---
+  duration_ms: 2.973083
+  type: 'suite'
+  ...
+# Subtest: stack fit
+    # Subtest: web without sign-in or payments fits the first web stack
+    ok 1 - web without sign-in or payments fits the first web stack
+      ---
+      duration_ms: 1.040875
+      type: 'test'
+      ...
+    # Subtest: web with sign-in fits the Next.js stack, not the first one
+    ok 2 - web with sign-in fits the Next.js stack, not the first one
+      ---
+      duration_ms: 0.369083
+      type: 'test'
+      ...
+    # Subtest: mobile with sign-in and payments fits the Flutter stack
+    ok 3 - mobile with sign-in and payments fits the Flutter stack
+      ---
+      duration_ms: 0.256041
+      type: 'test'
+      ...
+    # Subtest: both platforms: one entry per platform, web first
+    ok 4 - both platforms: one entry per platform, web first
+      ---
+      duration_ms: 0.252
+      type: 'test'
+      ...
+    # Subtest: mobile:camera with both is covered on mobile
+    ok 5 - mobile:camera with both is covered on mobile
+      ---
+      duration_ms: 0.73925
+      type: 'test'
+      ...
+    # Subtest: unknown capability on mobile: refused, owner question irreversible with the proposal
+    ok 6 - unknown capability on mobile: refused, owner question irreversible with the proposal
+      ---
+      duration_ms: 0.956
+      type: 'test'
+      ...
+    # Subtest: web:camera with both: unsupported on web only
+    ok 7 - web:camera with both: unsupported on web only
+      ---
+      duration_ms: 0.469958
+      type: 'test'
+      ...
+    # Subtest: no proposal: default is owner names one technology
+    ok 8 - no proposal: default is owner names one technology
+      ---
+      duration_ms: 0.239166
+      type: 'test'
+      ...
+    1..8
+ok 5 - stack fit
+  ---
+  duration_ms: 4.688666
+  type: 'suite'
+  ...
+# Subtest: inputs are never changed
+    # Subtest: answers, needs and catalogue are deep-equal to their copies after every call
+    ok 1 - answers, needs and catalogue are deep-equal to their copies after every call
+      ---
+      duration_ms: 1.085042
+      type: 'test'
+      ...
+    1..1
+ok 6 - inputs are never changed
+  ---
+  duration_ms: 1.18175
+  type: 'suite'
+  ...
+# Subtest: PRD count and MVP boundary
+    # Subtest: 1 PRD and 5 PRDs: refused by count
+    ok 1 - 1 PRD and 5 PRDs: refused by count
+      ---
+      duration_ms: 0.254209
+      type: 'test'
+      ...
+    # Subtest: 2 and 4 all-core PRDs: ok
+    ok 2 - 2 and 4 all-core PRDs: ok
+      ---
+      duration_ms: 0.29925
+      type: 'test'
+      ...
+    # Subtest: off-core MVP story is reported by slug and story id
+    ok 3 - off-core MVP story is reported by slug and story id
+      ---
+      duration_ms: 0.162167
+      type: 'test'
+      ...
+    # Subtest: an MVP story with no story line is off-core
+    ok 4 - an MVP story with no story line is off-core
+      ---
+      duration_ms: 0.1035
+      type: 'test'
+      ...
+    # Subtest: a PRD without an MVP Boundary line is an error
+    ok 5 - a PRD without an MVP Boundary line is an error
+      ---
+      duration_ms: 0.117459
+      type: 'test'
+      ...
+    # Subtest: template layout: MVP list on the next line, Phase 2 stories not counted
+    ok 6 - template layout: MVP list on the next line, Phase 2 stories not counted
+      ---
+      duration_ms: 0.16025
+      type: 'test'
+      ...
+    # Subtest: all MVP stories marked core: no off-core rows
+    ok 7 - all MVP stories marked core: no off-core rows
+      ---
+      duration_ms: 0.435709
+      type: 'test'
+      ...
+    1..7
+ok 7 - PRD count and MVP boundary
+  ---
+  duration_ms: 1.653583
+  type: 'suite'
+  ...
+# Subtest: shipped catalogue
+    # Subtest: three known stacks with the names of D-v3pmc7, unique ids, web or mobile platforms
+    ok 1 - three known stacks with the names of D-v3pmc7, unique ids, web or mobile platforms
+      ---
+      duration_ms: 0.192959
+      type: 'test'
+      ...
+    # Subtest: five questions and prd_count 2 to 4
+    ok 2 - five questions and prd_count 2 to 4
+      ---
+      duration_ms: 0.157458
+      type: 'test'
+      ...
+    1..2
+ok 8 - shipped catalogue
+  ---
+  duration_ms: 0.400291
+  type: 'suite'
+  ...
+# Subtest: gsd-tools mvp CLI
+    # Subtest: auto stop: missing core input exits 1 and writes nothing
+    ok 1 - auto stop: missing core input exits 1 and writes nothing
+      ---
+      duration_ms: 268.324625
+      type: 'test'
+      ...
+    # Subtest: web-only fit exits 0 with the first web stack
+    ok 2 - web-only fit exits 0 with the first web stack
+      ---
+      duration_ms: 124.962875
+      type: 'test'
+      ...
+    # Subtest: owner question recorded as an irreversible assumption, nothing deployed
+    ok 3 - owner question recorded as an irreversible assumption, nothing deployed
+      ---
+      duration_ms: 610.531041
+      type: 'test'
+      ...
+    # Subtest: PRD check: all-core pair exits 0; an off-core MVP story exits 1 and is named
+    ok 4 - PRD check: all-core pair exits 0; an off-core MVP story exits 1 and is named
+      ---
+      duration_ms: 249.007959
+      type: 'test'
+      ...
+    # Subtest: usage and unreadable inputs exit 2; a valid call exits 0
+    ok 5 - usage and unreadable inputs exit 2; a valid call exits 0
+      ---
+      duration_ms: 387.40625
+      type: 'test'
+      ...
+    1..5
+ok 9 - gsd-tools mvp CLI
+  ---
+  duration_ms: 1640.662375
+  type: 'suite'
+  ...
+# Subtest: shipped workflow text
+    # Subtest: auto check runs before git init in section 1
+    ok 1 - auto check runs before git init in section 1
+      ---
+      duration_ms: 0.350375
+      type: 'test'
+      ...
+    # Subtest: stack wait and the 5.7 section are wired
+    ok 2 - stack wait and the 5.7 section are wired
+      ---
+      duration_ms: 0.69125
+      type: 'test'
+      ...
+    # Subtest: prd-v2 step 6 carries the core mark
+    ok 3 - prd-v2 step 6 carries the core mark
+      ---
+      duration_ms: 0.3455
+      type: 'test'
+      ...
+    1..3
+ok 10 - shipped workflow text
+  ---
+  duration_ms: 1.5115
+  type: 'suite'
+  ...
+# Subtest: MVP PRD composition
+    # Subtest: one eligible PRD is selected
+    ok 1 - one eligible PRD is selected
+      ---
+      duration_ms: 0.26425
+      type: 'test'
+      ...
+    # Subtest: three eligible PRDs are all selected in input order
+    ok 2 - three eligible PRDs are all selected in input order
+      ---
+      duration_ms: 0.143167
+      type: 'test'
+      ...
+    # Subtest: zero eligible: nothing selected
+    ok 3 - zero eligible: nothing selected
+      ---
+      duration_ms: 0.083583
+      type: 'test'
+      ...
+    # Subtest: an incomplete PRD is left out with reason incomplete
+    ok 4 - an incomplete PRD is left out with reason incomplete
+      ---
+      duration_ms: 0.122583
+      type: 'test'
+      ...
+    # Subtest: a complete PRD without approval is left out with reason unapproved
+    ok 5 - a complete PRD without approval is left out with reason unapproved
+      ---
+      duration_ms: 0.064
+      type: 'test'
+      ...
+    # Subtest: inputs are never changed
+    ok 6 - inputs are never changed
+      ---
+      duration_ms: 0.163333
+      type: 'test'
+      ...
+    1..6
+ok 11 - MVP PRD composition
+  ---
+  duration_ms: 0.95975
+  type: 'suite'
+  ...
+# Subtest: MVP delivery record
+    # Subtest: web record holds the URL and the production deploy is owner step 1
+    ok 1 - web record holds the URL and the production deploy is owner step 1
+      ---
+      duration_ms: 0.7535
+      type: 'test'
+      ...
+    # Subtest: mobile record lists both artifact paths and the store steps
+    ok 2 - mobile record lists both artifact paths and the store steps
+      ---
+      duration_ms: 0.384916
+      type: 'test'
+      ...
+    # Subtest: web and mobile entries: two lines and owner steps numbered 1..n across both stacks
+    ok 3 - web and mobile entries: two lines and owner steps numbered 1..n across both stacks
+      ---
+      duration_ms: 0.313708
+      type: 'test'
+      ...
+    # Subtest: a shared owner step of two stacks is listed once
+    ok 4 - a shared owner step of two stacks is listed once
+      ---
+      duration_ms: 0.260958
+      type: 'test'
+      ...
+    # Subtest: a failed build is NOT DELIVERED with its log path
+    ok 5 - a failed build is NOT DELIVERED with its log path
+      ---
+      duration_ms: 0.153125
+      type: 'test'
+      ...
+    # Subtest: one ok entry beside a failed one is still NOT DELIVERED
+    ok 6 - one ok entry beside a failed one is still NOT DELIVERED
+      ---
+      duration_ms: 0.101458
+      type: 'test'
+      ...
+    # Subtest: missing preview credentials: first owner step names the variable and the preview command
+    ok 7 - missing preview credentials: first owner step names the variable and the preview command
+      ---
+      duration_ms: 0.335916
+      type: 'test'
+      ...
+    # Subtest: unproven ok entries fail closed
+    ok 8 - unproven ok entries fail closed
+      ---
+      duration_ms: 0.484958
+      type: 'test'
+      ...
+    # Subtest: a proven https URL is delivered
+    ok 9 - a proven https URL is delivered
+      ---
+      duration_ms: 0.150708
+      type: 'test'
+      ...
+    # Subtest: allow-lists and empty input refuse with ok false
+    ok 10 - allow-lists and empty input refuse with ok false
+      ---
+      duration_ms: 0.392625
+      type: 'test'
+      ...
+    # Subtest: inputs are never changed
+    ok 11 - inputs are never changed
+      ---
+      duration_ms: 0.392958
+      type: 'test'
+      ...
+    1..11
+ok 12 - MVP delivery record
+  ---
+  duration_ms: 3.940083
+  type: 'suite'
+  ...
+# Subtest: gsd-tools mvp compose and record CLI
+    # Subtest: compose: eligible PRDs exit 0; none eligible exits 1; no file exits 2
+    ok 1 - compose: eligible PRDs exit 0; none eligible exits 1; no file exits 2
+      ---
+      duration_ms: 427.358042
+      type: 'test'
+      ...
+    # Subtest: record: undelivered exits 1 and the file holds NOT DELIVERED and the log
+    ok 2 - record: undelivered exits 1 and the file holds NOT DELIVERED and the log
+      ---
+      duration_ms: 144.361292
+      type: 'test'
+      ...
+    # Subtest: record: delivered exits 0; bad JSON, a missing --out or a bad entry exit 2
+    ok 3 - record: delivered exits 0; bad JSON, a missing --out or a bad entry exit 2
+      ---
+      duration_ms: 466.476167
+      type: 'test'
+      ...
+    1..3
+ok 13 - gsd-tools mvp compose and record CLI
+  ---
+  duration_ms: 1038.368541
+  type: 'suite'
+  ...
+# Subtest: 73-01 new-milestone MVP branch (shipped text)
+    # Subtest: standard K2 rule and the no-guessing sentence stay in the text
+    ok 1 - standard K2 rule and the no-guessing sentence stay in the text
+      ---
+      duration_ms: 0.393416
+      type: 'test'
+      ...
+    # Subtest: every paragraph naming the MVP mechanics opens with the MVP marker
+    ok 2 - every paragraph naming the MVP mechanics opens with the MVP marker
+      ---
+      duration_ms: 0.914334
+      type: 'test'
+      ...
+    # Subtest: MVP branch wired: 1.5 runs mvp compose, OG1 names left out, commit names PRDs promoted
+    ok 3 - MVP branch wired: 1.5 runs mvp compose, OG1 names left out, commit names PRDs promoted
+      ---
+      duration_ms: 0.486459
+      type: 'test'
+      ...
+    1..3
+ok 14 - 73-01 new-milestone MVP branch (shipped text)
+  ---
+  duration_ms: 2.011542
+  type: 'suite'
+  ...
+# Subtest: 73-01 ready build and delivery record (shipped text)
+    # Subtest: A0 ready build sits after the completion heading and before the pre-PR gate, and names the record, the file and the credential
+    ok 1 - A0 ready build sits after the completion heading and before the pre-PR gate, and names the record, the file and the credential
+      ---
+      duration_ms: 0.3075
+      type: 'test'
+      ...
+    # Subtest: the initialize parse list carries project_mode
+    ok 2 - the initialize parse list carries project_mode
+      ---
+      duration_ms: 0.2745
+      type: 'test'
+      ...
+    # Subtest: complete-milestone appends the delivery record and never calls NOT DELIVERED delivered
+    ok 3 - complete-milestone appends the delivery record and never calls NOT DELIVERED delivered
+      ---
+      duration_ms: 0.209583
+      type: 'test'
+      ...
+    1..3
+ok 15 - 73-01 ready build and delivery record (shipped text)
+  ---
+  duration_ms: 0.909792
+  type: 'suite'
+  ...
+# Subtest: 1 countLines counts matching lines, not occurrences
+ok 16 - 1 countLines counts matching lines, not occurrences
+  ---
+  duration_ms: 34.653209
+  type: 'test'
+  ...
+# Subtest: 2 word boundary and case flags
+ok 17 - 2 word boundary and case flags
+  ---
+  duration_ms: 51.165208
+  type: 'test'
+  ...
+# Subtest: 3 scopes: disk-walk fallback applies the scope rules
+ok 18 - 3 scopes: disk-walk fallback applies the scope rules
+  ---
+  duration_ms: 48.37475
+  type: 'test'
+  ...
+# Subtest: 3b scopes cover hooks and config json
+ok 19 - 3b scopes cover hooks and config json
+  ---
+  duration_ms: 6.842167
+  type: 'test'
+  ...
+# Subtest: 3a git enumeration: untracked ignored, tracked-and-deleted skipped, git add counts
+ok 20 - 3a git enumeration: untracked ignored, tracked-and-deleted skipped, git add counts
+  ---
+  duration_ms: 353.059458
+  type: 'test'
+  ...
+# Subtest: 4 allow-list cap: up to max allowed, the rest denied
+ok 21 - 4 allow-list cap: up to max allowed, the rest denied
+  ---
+  duration_ms: 51.755333
+  type: 'test'
+  ...
+# Subtest: 5 compare: rises, new-file rises, drops, identity, allowed-kind rises
+ok 22 - 5 compare: rises, new-file rises, drops, identity, allowed-kind rises
+  ---
+  duration_ms: 0.508292
+  type: 'test'
+  ...
+# Subtest: 6 CLI check: exit 1 with RISE naming the file and class after a new hit
+ok 23 - 6 CLI check: exit 1 with RISE naming the file and class after a new hit
+  ---
+  duration_ms: 175.377458
+  type: 'test'
+  ...
+# Subtest: 7 CLI stale: falling count, terms edited without regeneration, missing baseline
+ok 24 - 7 CLI stale: falling count, terms edited without regeneration, missing baseline
+  ---
+  duration_ms: 361.637041
+  type: 'test'
+  ...
+# Subtest: 8 CLI write-baseline refuses to raise unless --allow-raise
+ok 25 - 8 CLI write-baseline refuses to raise unless --allow-raise
+  ---
+  duration_ms: 188.48475
+  type: 'test'
+  ...
+# Subtest: 9 bad pattern: loadTerms throws an Error naming the file
+ok 26 - 9 bad pattern: loadTerms throws an Error naming the file
+  ---
+  duration_ms: 44.863083
+  type: 'test'
+  ...
+# Subtest: 13 lowercase security, auth and owner tokens are counted; SES and Resend stay case-sensitive
+ok 27 - 13 lowercase security, auth and owner tokens are counted; SES and Resend stay case-sensitive
+  ---
+  duration_ms: 2.140875
+  type: 'test'
+  ...
+# Subtest: 14 pattern flags g and y are rejected by name
+ok 28 - 14 pattern flags g and y are rejected by name
+  ---
+  duration_ms: 33.814709
+  type: 'test'
+  ...
+# Subtest: 15 CLI flag errors exit 2: --root without a value, unknown flag
+ok 29 - 15 CLI flag errors exit 2: --root without a value, unknown flag
+  ---
+  duration_ms: 159.091083
+  type: 'test'
+  ...
+# Subtest: 16 unknown subcommand exits 2 with usage naming git add
+ok 30 - 16 unknown subcommand exits 2 with usage naming git add
+  ---
+  duration_ms: 41.041791
+  type: 'test'
+  ...
+# Subtest: 17 report subcommand prints the class matrix and totals, exit 0
+ok 31 - 17 report subcommand prints the class matrix and totals, exit 0
+  ---
+  duration_ms: 78.775917
+  type: 'test'
+  ...
+# Subtest: 18 bad pattern and bad flags through the CLI exit 2 naming terms.json
+ok 32 - 18 bad pattern and bad flags through the CLI exit 2 naming terms.json
+  ---
+  duration_ms: 112.121042
+  type: 'test'
+  ...
+# Subtest: repo tree
+    # Subtest: 10 repo at baseline: no rises, no drops, inputs hash matches
+    ok 1 - 10 repo at baseline: no rises, no drops, inputs hash matches
+      ---
+      duration_ms: 260.535417
+      type: 'test'
+      ...
+    # Subtest: 11 allow-list hygiene: reason, integer max, known class, file on disk in a scope, no duplicates
+    ok 2 - 11 allow-list hygiene: reason, integer max, known class, file on disk in a scope, no duplicates
+      ---
+      duration_ms: 1.10475
+      type: 'test'
+      ...
+    # Subtest: 7.1 the committed baseline holds denied lines for the telegram class only
+    ok 3 - 7.1 the committed baseline holds denied lines for the telegram class only
+      ---
+      duration_ms: 0.190958
+      type: 'test'
+      ...
+    # Subtest: 7.1 allow-list entries added since 0b9c35a carry a reason and none is an igaming, game, reg, money or abs class
+    ok 4 - 7.1 allow-list entries added since 0b9c35a carry a reason and none is an igaming, game, reg, money or abs class
+      ---
+      duration_ms: 14.513417
+      type: 'test'
+      ...
+    # Subtest: H2 the real repo passes `agnostic-lint check` (exit 0), and the same check fails on a fixture with a denied term
+    ok 5 - H2 the real repo passes `agnostic-lint check` (exit 0), and the same check fails on a fixture with a denied term
+      ---
+      duration_ms: 381.879625
+      type: 'test'
+      ...
+    # Subtest: F1 freeze and lock rules (shared-stack preset rule) name real profile keys; coordinator and execute-phase point at it
+    ok 6 - F1 freeze and lock rules (shared-stack preset rule) name real profile keys; coordinator and execute-phase point at it
+      ---
+      duration_ms: 0.822792
+      type: 'test'
+      ...
+    # Subtest: M1 every tracked *.test.js outside tests/fixtures/ is registered in the package.json test script
+    ok 7 - M1 every tracked *.test.js outside tests/fixtures/ is registered in the package.json test script
+      ---
+      duration_ms: 67.553042
+      type: 'test'
+      ...
+    # Subtest: 7.1 legacy risk keywords: data file outside every lint scope, loader validates its shape, words reach the five use sites
+    ok 8 - 7.1 legacy risk keywords: data file outside every lint scope, loader validates its shape, words reach the five use sites
+      ---
+      duration_ms: 110.030625
+      type: 'test'
+      ...
+    # Subtest: M2 legacy risk keywords: each list pinned by count and SHA-256 (update the hash deliberately), and an empty list fails closed at load
+    ok 9 - M2 legacy risk keywords: each list pinned by count and SHA-256 (update the hash deliberately), and an empty list fails closed at load
+      ---
+      duration_ms: 1.137166
+      type: 'test'
+      ...
+    # Subtest: R3 L-c: the gsd-demo allow reason says the tool names stay because no pack tool-list mechanism exists
+    ok 10 - R3 L-c: the gsd-demo allow reason says the tool names stay because no pack tool-list mechanism exists
+      ---
+      duration_ms: 0.404375
+      type: 'test'
+      ...
+    # Subtest: 12 denylist shape: exactly the 25 spec ids, unique, in order
+    ok 11 - 12 denylist shape: exactly the 25 spec ids, unique, in order
+      ---
+      duration_ms: 0.200791
+      type: 'test'
+      ...
+    1..11
+ok 33 - repo tree
+  ---
+  duration_ms: 838.759708
+  type: 'suite'
+  ...
+# Subtest: presets/ is out of scope (agnostic-C1)
+    # Subtest: L1 no scope matches a preset path, and the repo scope listing has none
+    ok 1 - L1 no scope matches a preset path, and the repo scope listing has none
+      ---
+      duration_ms: 25.236042
+      type: 'test'
+      ...
+    # Subtest: L2 a scan counts a template file and never a preset file, even one with hits
+    ok 2 - L2 a scan counts a template file and never a preset file, even one with hits
+      ---
+      duration_ms: 59.849542
+      type: 'test'
+      ...
+    1..2
+ok 34 - presets/ is out of scope (agnostic-C1)
+  ---
+  duration_ms: 85.177917
+  type: 'suite'
+  ...
+# Subtest: P1 the coordinator is a thin dispatcher
+    # Subtest: detail has no planner, executor or verifier spawn block and stays under 450 lines
+    ok 1 - detail has no planner, executor or verifier spawn block and stays under 450 lines
+      ---
+      duration_ms: 1.579542
+      type: 'test'
+      ...
+    # Subtest: coordinator and detail name both workflow paths and both argument strings
+    ok 2 - coordinator and detail name both workflow paths and both argument strings
+      ---
+      duration_ms: 0.550125
+      type: 'test'
+      ...
+    # Subtest: detail keeps only the context and checkpoint rule, the dispatch table, the discuss step and the return mapping
+    ok 3 - detail keeps only the context and checkpoint rule, the dispatch table, the discuss step and the return mapping
+      ---
+      duration_ms: 0.653292
+      type: 'test'
+      ...
+    # Subtest: the coordinator never calls phase complete and writes the checkpoint only through the tool
+    ok 4 - the coordinator never calls phase complete and writes the checkpoint only through the tool
+      ---
+      duration_ms: 0.425875
+      type: 'test'
+      ...
+    # Subtest: no model literal and no live-window or tiering text in the generic coordinator
+    ok 5 - no model literal and no live-window or tiering text in the generic coordinator
+      ---
+      duration_ms: 0.596666
+      type: 'test'
+      ...
+    # Subtest: harvest_knowledge is off unless knowledge.harvest is set
+    ok 6 - harvest_knowledge is off unless knowledge.harvest is set
+      ---
+      duration_ms: 0.174833
+      type: 'test'
+      ...
+    # Subtest: the coordinator is woken by child handback, never returns while a child runs, and runs no sleep poll loop
+    ok 7 - the coordinator is woken by child handback, never returns while a child runs, and runs no sleep poll loop
+      ---
+      duration_ms: 1.174958
+      type: 'test'
+      ...
+    # Subtest: the interim notice is not a handback, and the stall watchdog is a run_in_background timer of 2700 s
+    ok 8 - the interim notice is not a handback, and the stall watchdog is a run_in_background timer of 2700 s
+      ---
+      duration_ms: 0.263666
+      type: 'test'
+      ...
+    # Subtest: execute-phase wave wait is pinned to the handback wording
+    ok 9 - execute-phase wave wait is pinned to the handback wording
+      ---
+      duration_ms: 0.591625
+      type: 'test'
+      ...
+    1..9
+ok 35 - P1 the coordinator is a thin dispatcher
+  ---
+  duration_ms: 7.806459
+  type: 'suite'
+  ...
+# Subtest: presets carry the wake-on-handback rule
+    # Subtest: neither base nor igaming tells the coordinator to poll a child in the foreground
+    ok 1 - neither base nor igaming tells the coordinator to poll a child in the foreground
+      ---
+      duration_ms: 0.905167
+      type: 'test'
+      ...
+    1..1
+ok 36 - presets carry the wake-on-handback rule
+  ---
+  duration_ms: 0.984042
+  type: 'suite'
+  ...
+# Subtest: P1 execute-roadmap is a loop over roadmap next and roadmap record
+    # Subtest: completion is recorded only by the tool: no phase_complete literal outside a roadmap record line
+    ok 1 - completion is recorded only by the tool: no phase_complete literal outside a roadmap record line
+      ---
+      duration_ms: 0.553667
+      type: 'test'
+      ...
+    # Subtest: every action the dispatcher emits is handled by the workflow
+    ok 2 - every action the dispatcher emits is handled by the workflow
+      ---
+      duration_ms: 0.368375
+      type: 'test'
+      ...
+    # Subtest: the documented commands: roadmap next with --retry-parked, record, record --kind pr, gate pre-pr --mark-passed, roadmap_complete
+    ok 3 - the documented commands: roadmap next with --retry-parked, record, record --kind pr, gate pre-pr --mark-passed, roadmap_complete
+      ---
+      duration_ms: 0.17775
+      type: 'test'
+      ...
+    # Subtest: models come from init: coordinator, ruling (with fallback), utility; no literal; no reviewer pre-verification before the final phase review
+    ok 4 - models come from init: coordinator, ruling (with fallback), utility; no literal; no reviewer pre-verification before the final phase review
+      ---
+      duration_ms: 0.136792
+      type: 'test'
+      ...
+    # Subtest: the dispatch prompt carries auto and legacy, and is a short dispatch rather than plan-shape rules
+    ok 5 - the dispatch prompt carries auto and legacy, and is a short dispatch rather than plan-shape rules
+      ---
+      duration_ms: 0.156
+      type: 'test'
+      ...
+    # Subtest: host assumptions have generic fallbacks: mktemp, base branch from init, df of the working dir, no project paths
+    ok 6 - host assumptions have generic fallbacks: mktemp, base branch from init, df of the working dir, no project paths
+      ---
+      duration_ms: 0.230792
+      type: 'test'
+      ...
+    # Subtest: skew fallbacks: no_manifest is skipped, watchdogs probe
+    ok 7 - skew fallbacks: no_manifest is skipped, watchdogs probe
+      ---
+      duration_ms: 0.549875
+      type: 'test'
+      ...
+    # Subtest: the remaining prompt sites name their auto action (K1/K2/K4/K5)
+    ok 8 - the remaining prompt sites name their auto action (K1/K2/K4/K5)
+      ---
+      duration_ms: 0.234625
+      type: 'test'
+      ...
+    1..8
+ok 37 - P1 execute-roadmap is a loop over roadmap next and roadmap record
+  ---
+  duration_ms: 2.622084
+  type: 'suite'
+  ...
+# Subtest: project content moved to presets
+    # Subtest: shared-stack rule carries the live-window protocol and names real profile keys
+    ok 1 - shared-stack rule carries the live-window protocol and names real profile keys
+      ---
+      duration_ms: 0.616
+      type: 'test'
+      ...
+    # Subtest: igaming ships watchdog entries as stack.watchdogs[] {name, cron, prompt}
+    ok 2 - igaming ships watchdog entries as stack.watchdogs[] {name, cron, prompt}
+      ---
+      duration_ms: 0.715292
+      type: 'test'
+      ...
+    # Subtest: execute-phase no longer carries the live-window text itself
+    ok 3 - execute-phase no longer carries the live-window text itself
+      ---
+      duration_ms: 0.983833
+      type: 'test'
+      ...
+    1..3
+ok 38 - project content moved to presets
+  ---
+  duration_ms: 2.456209
+  type: 'suite'
+  ...
+# Subtest: execute-phase branch guard uses the base branch from init
+    # Subtest: init execute-phase emits base_branch (config, else null) and the workflow guards on it
+    ok 1 - init execute-phase emits base_branch (config, else null) and the workflow guards on it
+      ---
+      duration_ms: 1356.837542
+      type: 'test'
+      ...
+    # Subtest: `gates_pending` is honoured and the workflow names no status synonym
+    ok 2 - `gates_pending` is honoured and the workflow names no status synonym
+      ---
+      duration_ms: 1.265666
+      type: 'test'
+      ...
+    1..2
+ok 39 - execute-phase branch guard uses the base branch from init
+  ---
+  duration_ms: 1358.245417
+  type: 'suite'
+  ...
+# Subtest: milestone-end UI selection (step A)
+    # Subtest: the milestone gate runs the whole UI suite; only an owner decision scope narrows it
+    ok 1 - the milestone gate runs the whole UI suite; only an owner decision scope narrows it
+      ---
+      duration_ms: 0.407875
+      type: 'test'
+      ...
+    1..1
+ok 40 - milestone-end UI selection (step A)
+  ---
+  duration_ms: 0.515416
+  type: 'suite'
+  ...
+# Subtest: F65-04 parallel phase coordinators
+    # Subtest: each parallel coordinator gets a phase worktree, merged --no-ff then removed
+    ok 1 - each parallel coordinator gets a phase worktree, merged --no-ff then removed
+      ---
+      duration_ms: 0.488667
+      type: 'test'
+      ...
+    # Subtest: lane merge recovery: views are committed, a conflict is resolved in the lane, a refused add waits
+    ok 2 - lane merge recovery: views are committed, a conflict is resolved in the lane, a refused add waits
+      ---
+      duration_ms: 0.21475
+      type: 'test'
+      ...
+    # Subtest: F-66-4 the dirty store views and dump are committed before a lane merge and before the milestone checks
+    ok 3 - F-66-4 the dirty store views and dump are committed before a lane merge and before the milestone checks
+      ---
+      duration_ms: 0.172291
+      type: 'test'
+      ...
+    # Subtest: the two-executor plan merge resolves a store-file conflict with state render before any abort
+    ok 4 - the two-executor plan merge resolves a store-file conflict with state render before any abort
+      ---
+      duration_ms: 0.124459
+      type: 'test'
+      ...
+    # Subtest: the roadmap next command block passes --exclude
+    ok 5 - the roadmap next command block passes --exclude
+      ---
+      duration_ms: 0.171542
+      type: 'test'
+      ...
+    # Subtest: the claim contract names roadmap release and claimed, and part C reports state conflicts
+    ok 6 - the claim contract names roadmap release and claimed, and part C reports state conflicts
+      ---
+      duration_ms: 0.227625
+      type: 'test'
+      ...
+    # Subtest: every roadmap next command in execute-roadmap.md uses --start
+    ok 7 - every roadmap next command in execute-roadmap.md uses --start
+      ---
+      duration_ms: 0.382666
+      type: 'test'
+      ...
+    # Subtest: every executor lease carries --plan
+    ok 8 - every executor lease carries --plan
+      ---
+      duration_ms: 0.077125
+      type: 'test'
+      ...
+    1..8
+ok 41 - F65-04 parallel phase coordinators
+  ---
+  duration_ms: 2.0975
+  type: 'suite'
+  ...
+# Subtest: every gsd-tools command path named in agents, workflows and references is dispatched
+ok 42 - every gsd-tools command path named in agents, workflows and references is dispatched
+  ---
+  duration_ms: 349.882708
+  type: 'test'
+  ...
+# Subtest: the sweep fails on a misspelled command and on a misspelled subcommand, and passes a real one
+ok 43 - the sweep fails on a misspelled command and on a misspelled subcommand, and passes a real one
+  ---
+  duration_ms: 152.909792
+  type: 'test'
+  ...
+# Subtest: every field a workflow's "Parse JSON for:" line names exists in the CLI sources; a misspelled one is reported
+ok 44 - every field a workflow's "Parse JSON for:" line names exists in the CLI sources; a misspelled one is reported
+  ---
+  duration_ms: 59.147792
+  type: 'test'
+  ...
+# Subtest: no shipped prose instructs a hand-edit of a state file
+ok 45 - no shipped prose instructs a hand-edit of a state file
+  ---
+  duration_ms: 21.343625
+  type: 'test'
+  ...
+# Subtest: the hand-edit predicate flags an instruction and passes a command and a prohibition
+ok 46 - the hand-edit predicate flags an instruction and passes a command and a prohibition
+  ---
+  duration_ms: 0.22425
+  type: 'test'
+  ...
+1..46
+# tests 138
+# suites 24
+# pass 138
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2866.997666
+exit=0
+agnostic-lint: ok (39 denied, 392 allowed)
+lint_exit=0

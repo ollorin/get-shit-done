@@ -302,6 +302,8 @@ Key accomplishments for this milestone:
 
 If additional details are needed (e.g., user-provided "Delivered" summary, git range, LOC stats), add them manually after the CLI creates the base entry.
 
+MVP mode: when `.planning/milestones/v[X.Y]-DELIVERY.md` exists, append its text to the MILESTONES.md entry; a record headed `NOT DELIVERED` is never described as delivered.
+
 </step>
 
 <step name="evolve_project_full_review">

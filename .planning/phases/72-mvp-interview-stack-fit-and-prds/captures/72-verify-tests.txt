@@ -1,0 +1,538 @@
+TAP version 13
+# Subtest: risk domains per answer combination
+    # Subtest: sign_in=false money_moves=false stores_user_data=false
+    ok 1 - sign_in=false money_moves=false stores_user_data=false
+      ---
+      duration_ms: 3.611291
+      type: 'test'
+      ...
+    # Subtest: sign_in=false money_moves=false stores_user_data=true
+    ok 2 - sign_in=false money_moves=false stores_user_data=true
+      ---
+      duration_ms: 0.410125
+      type: 'test'
+      ...
+    # Subtest: sign_in=false money_moves=true stores_user_data=false
+    ok 3 - sign_in=false money_moves=true stores_user_data=false
+      ---
+      duration_ms: 0.200917
+      type: 'test'
+      ...
+    # Subtest: sign_in=false money_moves=true stores_user_data=true
+    ok 4 - sign_in=false money_moves=true stores_user_data=true
+      ---
+      duration_ms: 0.249166
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=false stores_user_data=false
+    ok 5 - sign_in=true money_moves=false stores_user_data=false
+      ---
+      duration_ms: 0.145208
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=false stores_user_data=true
+    ok 6 - sign_in=true money_moves=false stores_user_data=true
+      ---
+      duration_ms: 0.124334
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=true stores_user_data=false
+    ok 7 - sign_in=true money_moves=true stores_user_data=false
+      ---
+      duration_ms: 0.20175
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=true stores_user_data=true
+    ok 8 - sign_in=true money_moves=true stores_user_data=true
+      ---
+      duration_ms: 0.392333
+      type: 'test'
+      ...
+    1..8
+ok 1 - risk domains per answer combination
+  ---
+  duration_ms: 6.708125
+  type: 'suite'
+  ...
+# Subtest: missing core input
+    # Subtest: no target_group: missing is target_group
+    ok 1 - no target_group: missing is target_group
+      ---
+      duration_ms: 0.490917
+      type: 'test'
+      ...
+    # Subtest: neither text answer: both missing, in question order
+    ok 2 - neither text answer: both missing, in question order
+      ---
+      duration_ms: 0.361875
+      type: 'test'
+      ...
+    # Subtest: whitespace-only core_function is missing
+    ok 3 - whitespace-only core_function is missing
+      ---
+      duration_ms: 0.1625
+      type: 'test'
+      ...
+    # Subtest: full answers are ok
+    ok 4 - full answers are ok
+      ---
+      duration_ms: 0.132916
+      type: 'test'
+      ...
+    1..4
+ok 2 - missing core input
+  ---
+  duration_ms: 1.319292
+  type: 'suite'
+  ...
+# Subtest: answer allow-list
+    # Subtest: platforms outside its options: refused with one error
+    ok 1 - platforms outside its options: refused with one error
+      ---
+      duration_ms: 0.1765
+      type: 'test'
+      ...
+    # Subtest: yes_no given as a string: refused with one error
+    ok 2 - yes_no given as a string: refused with one error
+      ---
+      duration_ms: 0.084625
+      type: 'test'
+      ...
+    # Subtest: unknown key: refused with one error
+    ok 3 - unknown key: refused with one error
+      ---
+      duration_ms: 0.088584
+      type: 'test'
+      ...
+    # Subtest: __proto__ key from JSON: refused with one error
+    ok 4 - __proto__ key from JSON: refused with one error
+      ---
+      duration_ms: 0.083209
+      type: 'test'
+      ...
+    # Subtest: valid answers carry no errors key
+    ok 5 - valid answers carry no errors key
+      ---
+      duration_ms: 0.112333
+      type: 'test'
+      ...
+    1..5
+ok 3 - answer allow-list
+  ---
+  duration_ms: 0.630792
+  type: 'suite'
+  ...
+# Subtest: defaults are reported
+    # Subtest: only the two text answers: defaults applied and listed
+    ok 1 - only the two text answers: defaults applied and listed
+      ---
+      duration_ms: 0.237625
+      type: 'test'
+      ...
+    # Subtest: explicit values: nothing defaulted
+    ok 2 - explicit values: nothing defaulted
+      ---
+      duration_ms: 0.104541
+      type: 'test'
+      ...
+    1..2
+ok 4 - defaults are reported
+  ---
+  duration_ms: 0.389625
+  type: 'suite'
+  ...
+# Subtest: stack fit
+    # Subtest: web without sign-in or payments fits the first web stack
+    ok 1 - web without sign-in or payments fits the first web stack
+      ---
+      duration_ms: 0.441875
+      type: 'test'
+      ...
+    # Subtest: web with sign-in fits the Next.js stack, not the first one
+    ok 2 - web with sign-in fits the Next.js stack, not the first one
+      ---
+      duration_ms: 0.163667
+      type: 'test'
+      ...
+    # Subtest: mobile with sign-in and payments fits the Flutter stack
+    ok 3 - mobile with sign-in and payments fits the Flutter stack
+      ---
+      duration_ms: 0.156917
+      type: 'test'
+      ...
+    # Subtest: both platforms: one entry per platform, web first
+    ok 4 - both platforms: one entry per platform, web first
+      ---
+      duration_ms: 0.164542
+      type: 'test'
+      ...
+    # Subtest: mobile:camera with both is covered on mobile
+    ok 5 - mobile:camera with both is covered on mobile
+      ---
+      duration_ms: 0.2085
+      type: 'test'
+      ...
+    # Subtest: unknown capability on mobile: refused, owner question irreversible with the proposal
+    ok 6 - unknown capability on mobile: refused, owner question irreversible with the proposal
+      ---
+      duration_ms: 0.407167
+      type: 'test'
+      ...
+    # Subtest: web:camera with both: unsupported on web only
+    ok 7 - web:camera with both: unsupported on web only
+      ---
+      duration_ms: 0.188959
+      type: 'test'
+      ...
+    # Subtest: no proposal: default is owner names one technology
+    ok 8 - no proposal: default is owner names one technology
+      ---
+      duration_ms: 0.148625
+      type: 'test'
+      ...
+    1..8
+ok 5 - stack fit
+  ---
+  duration_ms: 2.013084
+  type: 'suite'
+  ...
+# Subtest: inputs are never changed
+    # Subtest: answers, needs and catalogue are deep-equal to their copies after every call
+    ok 1 - answers, needs and catalogue are deep-equal to their copies after every call
+      ---
+      duration_ms: 0.746625
+      type: 'test'
+      ...
+    1..1
+ok 6 - inputs are never changed
+  ---
+  duration_ms: 5.342667
+  type: 'suite'
+  ...
+# Subtest: PRD count and MVP boundary
+    # Subtest: 1 PRD and 5 PRDs: refused by count
+    ok 1 - 1 PRD and 5 PRDs: refused by count
+      ---
+      duration_ms: 0.805375
+      type: 'test'
+      ...
+    # Subtest: 2 and 4 all-core PRDs: ok
+    ok 2 - 2 and 4 all-core PRDs: ok
+      ---
+      duration_ms: 0.554208
+      type: 'test'
+      ...
+    # Subtest: off-core MVP story is reported by slug and story id
+    ok 3 - off-core MVP story is reported by slug and story id
+      ---
+      duration_ms: 0.349041
+      type: 'test'
+      ...
+    # Subtest: an MVP story with no story line is off-core
+    ok 4 - an MVP story with no story line is off-core
+      ---
+      duration_ms: 0.251667
+      type: 'test'
+      ...
+    # Subtest: a PRD without an MVP Boundary line is an error
+    ok 5 - a PRD without an MVP Boundary line is an error
+      ---
+      duration_ms: 0.280292
+      type: 'test'
+      ...
+    # Subtest: all MVP stories marked core: no off-core rows
+    ok 6 - all MVP stories marked core: no off-core rows
+      ---
+      duration_ms: 0.246083
+      type: 'test'
+      ...
+    1..6
+ok 7 - PRD count and MVP boundary
+  ---
+  duration_ms: 2.761167
+  type: 'suite'
+  ...
+# Subtest: shipped catalogue
+    # Subtest: three known stacks with the names of D-v3pmc7, unique ids, web or mobile platforms
+    ok 1 - three known stacks with the names of D-v3pmc7, unique ids, web or mobile platforms
+      ---
+      duration_ms: 0.3775
+      type: 'test'
+      ...
+    # Subtest: five questions and prd_count 2 to 4
+    ok 2 - five questions and prd_count 2 to 4
+      ---
+      duration_ms: 0.25775
+      type: 'test'
+      ...
+    1..2
+ok 8 - shipped catalogue
+  ---
+  duration_ms: 0.752584
+  type: 'suite'
+  ...
+# Subtest: gsd-tools mvp CLI
+    # Subtest: auto stop: missing core input exits 1 and writes nothing
+    ok 1 - auto stop: missing core input exits 1 and writes nothing
+      ---
+      duration_ms: 314.710667
+      type: 'test'
+      ...
+    # Subtest: web-only fit exits 0 with the first web stack
+    ok 2 - web-only fit exits 0 with the first web stack
+      ---
+      duration_ms: 208.277083
+      type: 'test'
+      ...
+    # Subtest: owner question recorded as an irreversible assumption, nothing deployed
+    ok 3 - owner question recorded as an irreversible assumption, nothing deployed
+      ---
+      duration_ms: 711.332167
+      type: 'test'
+      ...
+    # Subtest: PRD check: all-core pair exits 0; an off-core MVP story exits 1 and is named
+    ok 4 - PRD check: all-core pair exits 0; an off-core MVP story exits 1 and is named
+      ---
+      duration_ms: 335.617667
+      type: 'test'
+      ...
+    # Subtest: usage and unreadable inputs exit 2; a valid call exits 0
+    ok 5 - usage and unreadable inputs exit 2; a valid call exits 0
+      ---
+      duration_ms: 611.805916
+      type: 'test'
+      ...
+    1..5
+ok 9 - gsd-tools mvp CLI
+  ---
+  duration_ms: 2182.033709
+  type: 'suite'
+  ...
+# Subtest: shipped workflow text
+    # Subtest: auto check runs before git init in section 1
+    ok 1 - auto check runs before git init in section 1
+      ---
+      duration_ms: 0.723458
+      type: 'test'
+      ...
+    # Subtest: stack wait and the 5.7 section are wired
+    ok 2 - stack wait and the 5.7 section are wired
+      ---
+      duration_ms: 0.55725
+      type: 'test'
+      ...
+    # Subtest: prd-v2 step 6 carries the core mark
+    ok 3 - prd-v2 step 6 carries the core mark
+      ---
+      duration_ms: 0.3465
+      type: 'test'
+      ...
+    1..3
+ok 10 - shipped workflow text
+  ---
+  duration_ms: 1.864834
+  type: 'suite'
+  ...
+# Subtest: 1 countLines counts matching lines, not occurrences
+ok 11 - 1 countLines counts matching lines, not occurrences
+  ---
+  duration_ms: 3.998208
+  type: 'test'
+  ...
+# Subtest: 2 word boundary and case flags
+ok 12 - 2 word boundary and case flags
+  ---
+  duration_ms: 2.69875
+  type: 'test'
+  ...
+# Subtest: 3 scopes: disk-walk fallback applies the scope rules
+ok 13 - 3 scopes: disk-walk fallback applies the scope rules
+  ---
+  duration_ms: 12.467416
+  type: 'test'
+  ...
+# Subtest: 3b scopes cover hooks and config json
+ok 14 - 3b scopes cover hooks and config json
+  ---
+  duration_ms: 5.846375
+  type: 'test'
+  ...
+# Subtest: 3a git enumeration: untracked ignored, tracked-and-deleted skipped, git add counts
+ok 15 - 3a git enumeration: untracked ignored, tracked-and-deleted skipped, git add counts
+  ---
+  duration_ms: 323.062208
+  type: 'test'
+  ...
+# Subtest: 4 allow-list cap: up to max allowed, the rest denied
+ok 16 - 4 allow-list cap: up to max allowed, the rest denied
+  ---
+  duration_ms: 12.238333
+  type: 'test'
+  ...
+# Subtest: 5 compare: rises, new-file rises, drops, identity, allowed-kind rises
+ok 17 - 5 compare: rises, new-file rises, drops, identity, allowed-kind rises
+  ---
+  duration_ms: 0.810917
+  type: 'test'
+  ...
+# Subtest: 6 CLI check: exit 1 with RISE naming the file and class after a new hit
+ok 18 - 6 CLI check: exit 1 with RISE naming the file and class after a new hit
+  ---
+  duration_ms: 247.73425
+  type: 'test'
+  ...
+# Subtest: 7 CLI stale: falling count, terms edited without regeneration, missing baseline
+ok 19 - 7 CLI stale: falling count, terms edited without regeneration, missing baseline
+  ---
+  duration_ms: 330.119459
+  type: 'test'
+  ...
+# Subtest: 8 CLI write-baseline refuses to raise unless --allow-raise
+ok 20 - 8 CLI write-baseline refuses to raise unless --allow-raise
+  ---
+  duration_ms: 166.987084
+  type: 'test'
+  ...
+# Subtest: 9 bad pattern: loadTerms throws an Error naming the file
+ok 21 - 9 bad pattern: loadTerms throws an Error naming the file
+  ---
+  duration_ms: 1.827666
+  type: 'test'
+  ...
+# Subtest: 13 lowercase security, auth and owner tokens are counted; SES and Resend stay case-sensitive
+ok 22 - 13 lowercase security, auth and owner tokens are counted; SES and Resend stay case-sensitive
+  ---
+  duration_ms: 2.145125
+  type: 'test'
+  ...
+# Subtest: 14 pattern flags g and y are rejected by name
+ok 23 - 14 pattern flags g and y are rejected by name
+  ---
+  duration_ms: 3.536708
+  type: 'test'
+  ...
+# Subtest: 15 CLI flag errors exit 2: --root without a value, unknown flag
+ok 24 - 15 CLI flag errors exit 2: --root without a value, unknown flag
+  ---
+  duration_ms: 162.123458
+  type: 'test'
+  ...
+# Subtest: 16 unknown subcommand exits 2 with usage naming git add
+ok 25 - 16 unknown subcommand exits 2 with usage naming git add
+  ---
+  duration_ms: 53.069916
+  type: 'test'
+  ...
+# Subtest: 17 report subcommand prints the class matrix and totals, exit 0
+ok 26 - 17 report subcommand prints the class matrix and totals, exit 0
+  ---
+  duration_ms: 54.899958
+  type: 'test'
+  ...
+# Subtest: 18 bad pattern and bad flags through the CLI exit 2 naming terms.json
+ok 27 - 18 bad pattern and bad flags through the CLI exit 2 naming terms.json
+  ---
+  duration_ms: 114.0055
+  type: 'test'
+  ...
+# Subtest: repo tree
+    # Subtest: 10 repo at baseline: no rises, no drops, inputs hash matches
+    ok 1 - 10 repo at baseline: no rises, no drops, inputs hash matches
+      ---
+      duration_ms: 384.282125
+      type: 'test'
+      ...
+    # Subtest: 11 allow-list hygiene: reason, integer max, known class, file on disk in a scope, no duplicates
+    ok 2 - 11 allow-list hygiene: reason, integer max, known class, file on disk in a scope, no duplicates
+      ---
+      duration_ms: 1.22225
+      type: 'test'
+      ...
+    # Subtest: 7.1 the committed baseline holds denied lines for the telegram class only
+    ok 3 - 7.1 the committed baseline holds denied lines for the telegram class only
+      ---
+      duration_ms: 0.245416
+      type: 'test'
+      ...
+    # Subtest: 7.1 allow-list entries added since 0b9c35a carry a reason and none is an igaming, game, reg, money or abs class
+    ok 4 - 7.1 allow-list entries added since 0b9c35a carry a reason and none is an igaming, game, reg, money or abs class
+      ---
+      duration_ms: 14.903584
+      type: 'test'
+      ...
+    # Subtest: H2 the real repo passes `agnostic-lint check` (exit 0), and the same check fails on a fixture with a denied term
+    ok 5 - H2 the real repo passes `agnostic-lint check` (exit 0), and the same check fails on a fixture with a denied term
+      ---
+      duration_ms: 502.355084
+      type: 'test'
+      ...
+    # Subtest: F1 freeze and lock rules (shared-stack preset rule) name real profile keys; coordinator and execute-phase point at it
+    ok 6 - F1 freeze and lock rules (shared-stack preset rule) name real profile keys; coordinator and execute-phase point at it
+      ---
+      duration_ms: 0.996583
+      type: 'test'
+      ...
+    # Subtest: M1 every tracked *.test.js outside tests/fixtures/ is registered in the package.json test script
+    ok 7 - M1 every tracked *.test.js outside tests/fixtures/ is registered in the package.json test script
+      ---
+      duration_ms: 85.268167
+      type: 'test'
+      ...
+    # Subtest: 7.1 legacy risk keywords: data file outside every lint scope, loader validates its shape, words reach the five use sites
+    ok 8 - 7.1 legacy risk keywords: data file outside every lint scope, loader validates its shape, words reach the five use sites
+      ---
+      duration_ms: 108.5205
+      type: 'test'
+      ...
+    # Subtest: M2 legacy risk keywords: each list pinned by count and SHA-256 (update the hash deliberately), and an empty list fails closed at load
+    ok 9 - M2 legacy risk keywords: each list pinned by count and SHA-256 (update the hash deliberately), and an empty list fails closed at load
+      ---
+      duration_ms: 1.228583
+      type: 'test'
+      ...
+    # Subtest: R3 L-c: the gsd-demo allow reason says the tool names stay because no pack tool-list mechanism exists
+    ok 10 - R3 L-c: the gsd-demo allow reason says the tool names stay because no pack tool-list mechanism exists
+      ---
+      duration_ms: 0.459417
+      type: 'test'
+      ...
+    # Subtest: 12 denylist shape: exactly the 25 spec ids, unique, in order
+    ok 11 - 12 denylist shape: exactly the 25 spec ids, unique, in order
+      ---
+      duration_ms: 0.233375
+      type: 'test'
+      ...
+    1..11
+ok 28 - repo tree
+  ---
+  duration_ms: 1100.195583
+  type: 'suite'
+  ...
+# Subtest: presets/ is out of scope (agnostic-C1)
+    # Subtest: L1 no scope matches a preset path, and the repo scope listing has none
+    ok 1 - L1 no scope matches a preset path, and the repo scope listing has none
+      ---
+      duration_ms: 33.026458
+      type: 'test'
+      ...
+    # Subtest: L2 a scan counts a template file and never a preset file, even one with hits
+    ok 2 - L2 a scan counts a template file and never a preset file, even one with hits
+      ---
+      duration_ms: 5.09
+      type: 'test'
+      ...
+    1..2
+ok 29 - presets/ is out of scope (agnostic-C1)
+  ---
+  duration_ms: 38.223
+  type: 'suite'
+  ...
+1..29
+# tests 74
+# suites 12
+# pass 74
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2785.208208

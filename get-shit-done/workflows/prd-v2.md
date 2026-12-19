@@ -136,7 +136,7 @@ Set the marker to `<!-- stage: pm -->`.
 
 5. **UX Notes:** screens and their states in words. Add `References:` only for mockups that came with the input, with their real paths. No mockups is normal: say that visual design is done at implementation.
 
-6. **MVP Boundary:** decide it. Use the scope marks in the draft and the brief when present; otherwise MVP is the smallest set of stories that delivers the first Goal end to end. Every story appears in exactly one list. Moving something the source marked MVP out of MVP, or the reverse, is recorded as an `A-` (`costly`).
+6. **MVP Boundary:** decide it. Use the scope marks in the draft and the brief when present; otherwise MVP is the smallest set of stories that delivers the first Goal end to end. Every story appears in exactly one list. Moving something the source marked MVP out of MVP, or the reverse, is recorded as an `A-` (`costly`). A concept naming a core function: end each story line it needs with `[core]`; MVP holds only `[core]` stories, every other story goes to Phase 2.
 
 7. **Non-Functional Requirements and Compliance:** what is specific to this PRD on top of the baseline: abuse cases, personal data handled, load expectation, accessibility, SEO for public surfaces, regulatory points per market. Cite the baseline; do not copy it. End with a **Settings** list: the rules, limits, lists of values, texts and switches of this feature that staff change without a deploy, who may change each, and what stays fixed in code and why.
 

@@ -4,9 +4,11 @@
 
 const fs = require('fs');
 const path = require('path');
+const matter = require('gray-matter');
 const { loadProfile, getProfileValue } = require('./project-profile.js');
 
 const ownerGates = require('./owner-gates.js');
+const dispatch = require('./roadmap-dispatch.js');
 
 const LEVELS = ['standard', 'spike'];
 const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
@@ -148,4 +150,62 @@ function phaseRiskDomains(cwd, phase, known) {
   return { domains: parts.filter((n) => /^[a-z0-9_-]+$/.test(n) && set.has(n)), unknown: parts.filter((n) => !set.has(n)), derived: false };
 }
 
-module.exports = { LEVELS, phaseSection, resolveRigour, rigourViolations, phaseReqIds, phaseRiskDomains, gateRequestErrors };
+// Project mode (project.mode): only the exact value `mvp` reduces the pipeline; every other value is standard (D-c9573e).
+const PROJECT_MODES = Object.freeze(['standard', 'mvp']);
+const MVP_PIPELINE = Object.freeze({ discuss: false, research_max: 1, plan_check_rounds: 1, test_steward: false, docs_update: false, demo_script: false, ux_sweep: false, final_review_passes: 1 });
+const MVP_RISK_POLICY = Object.freeze({ threat_model_section: true, integration_test_per_risk_flow: true, security_review: true, mutants: false, second_pass: false });
+
+const readConfig = (cwd) => { try { return JSON.parse(fs.readFileSync(path.join(cwd, '.planning', 'config.json'), 'utf8')) || {}; } catch { return {}; } };
+
+// Fails closed: a plan that cannot be read or parsed counts as a scope exit, so the phase runs standard.
+function scopeExitPlan(phaseDir) {
+  const files = (() => { try { return fs.readdirSync(phaseDir); } catch { return []; } })();
+  const reasonOf = (f) => {
+    const text = read(path.join(phaseDir, f));
+    if (text === null) return 'cannot be read';
+    try { return (matter(text).data || {}).scope_exit === true ? 'sets scope_exit' : null; } catch { return 'has unparseable frontmatter'; }
+  };
+  return files.filter((f) => /-PLAN\.md$/i.test(f)).sort().map((f) => ({ file: f, reason: reasonOf(f) })).find((e) => e.reason) || null;
+}
+
+// The mode a phase_start pinned for the phase (its latest pinned start); undefined when it has none.
+function pinnedMode(events, key) {
+  const pins = events.filter((e) => e.type === 'phase_start' && dispatch.evPhase(e) === dispatch.phaseKey(key) && typeof e.project_mode === 'string');
+  return pins.at(-1)?.project_mode;
+}
+
+// The MVP phases a first standard phase after MVP carries over (init mvp_carryover); null when none.
+// Only the standard phase right after the latest MVP pin carries it: a standard pin in between ends the carryover.
+function mvpCarryover(starts, key, resolvedMode) {
+  if (resolvedMode !== 'standard') return null;
+  const k = dispatch.phaseKey(key);
+  const pins = starts.map((e, i) => ({ i, phase: dispatch.evPhase(e), mode: e.project_mode })).filter((p) => typeof p.mode === 'string');
+  const ownPin = pins.filter((p) => p.phase === k).at(-1);
+  if (ownPin?.mode === 'mvp') return null;
+  const own = ownPin?.i ?? starts.length;
+  const before = pins.filter((p) => p.i < own && p.phase !== k);
+  const lastMvp = before.filter((p) => p.mode === 'mvp').at(-1)?.i ?? -1;
+  if (lastMvp < 0 || before.some((p) => p.mode === 'standard' && p.i > lastMvp)) return null;
+  const latest = new Map(before.map((p) => [p.phase, p.mode]));
+  const keys = [...latest].filter(([, mode]) => mode === 'mvp').map(([phase]) => phase).sort((a, b) => parseFloat(a) - parseFloat(b));
+  return keys.length > 0 ? keys : null;
+}
+
+// pinned: the mode the phase started under (pinnedMode); undefined reads project.mode live.
+function resolveProjectMode(cwd, phaseDir, pinned) {
+  const value = pinned !== undefined ? pinned : (readConfig(cwd).project || {}).mode;
+  if (value === undefined || value === 'standard') return { project_mode: 'standard', project_mode_notice: null };
+  if (value !== 'mvp') return { project_mode: 'standard', project_mode_notice: `project.mode ${JSON.stringify(value)} is not standard or mvp: the phase runs standard` };
+  const exit = phaseDir ? scopeExitPlan(path.resolve(cwd, phaseDir)) : null;
+  if (exit) return { project_mode: 'standard', project_mode_notice: `plan ${exit.file} ${exit.reason}: the phase runs at standard rigour with full add-ons (D-c9573e)` };
+  return { project_mode: 'mvp', project_mode_notice: null };
+}
+
+// Pure: the init fields one resolved mode adds. Standard adds only project_mode.
+function projectModeFields(resolved, riskAddons) {
+  const base = { project_mode: resolved.project_mode, ...(resolved.project_mode_notice ? { project_mode_notice: resolved.project_mode_notice } : {}) };
+  if (resolved.project_mode !== 'mvp') return base;
+  return { ...base, mvp_pipeline: { ...MVP_PIPELINE }, ...(riskAddons ? { risk_policy: { ...MVP_RISK_POLICY } } : {}) };
+}
+
+module.exports = { LEVELS, PROJECT_MODES, phaseSection, resolveRigour, pinnedMode, mvpCarryover, resolveProjectMode, projectModeFields, rigourViolations, phaseReqIds, phaseRiskDomains, gateRequestErrors };
