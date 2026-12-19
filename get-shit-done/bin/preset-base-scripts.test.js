@@ -883,7 +883,7 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     assert.strictEqual(fs.existsSync(marker(root)), false);
   });
 
-  test('G-r18 a check that changes the tree during the run gets no marker and saves no result', () => {
+  test('G-r18 a check that changes the tree during the run saves no result, says so, and the next run reruns everything', () => {
     const { root, run } = ledgerProject();
     const cfgPath = path.join(root, '.planning', 'config.json');
     const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
@@ -891,9 +891,10 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     git(root, 'add', '-A');
     git(root, 'commit', '-q', '-m', 'writer gate');
     const r = run('green');
-    assert.strictEqual(r.rc, 1, r.out);
-    assert.match(r.out, /the tree changed during the run; no marker written/);
-    assert.strictEqual(fs.existsSync(marker(root)), false);
+    assert.strictEqual(r.rc, 0, r.out);
+    assert.match(r.out, /the tree changed during the run \(a check wrote a tracked or untracked non-ignored file\); no result saved/);
+    fs.rmSync(path.join(root, 'written.txt'));
+    assert.deepStrictEqual(run('green').calls, ['typecheck', 'lint', 'test_all'], 'nothing was carried over');
   });
 
   test('G-r12 a Failed files line must be "<group> <existing test file>...": a groupless line, a non-test or missing path and a multibyte over-long Rerun are refused', () => {

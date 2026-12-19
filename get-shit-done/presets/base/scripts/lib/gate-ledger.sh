@@ -25,7 +25,7 @@
 # (an ancestor of HEAD that descends from the fork point with the default branch); otherwise, on an unmapped change
 # (`full`) or any selector error, the whole suite runs.
 # Not covered: ignored files (`.env*`, `node_modules`, generated code) are outside every key; delete the ledger after
-# changing them. A run during which the tree changes saves nothing and writes no marker.
+# changing them. A run during which the tree changes saves nothing, and writes no marker if it reused a result.
 # The ledger lines: pass<TAB>gate<TAB>key, failed<TAB>gate<TAB>key<TAB>file, base<TAB>gate<TAB>cmd-sha<TAB>base<TAB>full,
 # suspect<TAB>fork-point<TAB>file.
 
@@ -261,8 +261,8 @@ run_gate() {
 
 ledger_final() {
   if [ "$GL_FAILED" -gt 0 ]; then return 1; fi
-  if [ "$GL_TAINTED" -eq 1 ] || [ "$(gl_tree_state)" != "$GL_STATE" ]; then
-    echo "gate-ledger: the tree changed during the run; no marker written. Re-run the gate on a still tree." >&2
+  if [ "$GL_CARRIED" -eq 1 ] && { [ "$GL_TAINTED" -eq 1 ] || [ "$(gl_tree_state)" != "$GL_STATE" ]; }; then
+    echo "gate-ledger: the tree changed during a run that reused earlier results; no marker written. Re-run the gate." >&2
     return 1
   fi
   if [ "$GL_PASSED" -ne "$GL_N" ]; then
