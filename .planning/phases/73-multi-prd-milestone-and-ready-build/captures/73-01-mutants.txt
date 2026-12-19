@@ -1,0 +1,8 @@
+M1-approval-dropped rc=1 # fail 1
+M2-every-to-some rc=1 # fail 1
+M3-project-mode-literal rc=1 # fail 8
+lint-flutter-line-in-execute-roadmap rc=1 (copy of scripts and get-shit-done; agnostic-lint check, see first failing line below)
+RISE denied get-shit-done/workflows/execute-roadmap.md frontend baseline=0 current=1
+STALE allowed agents/gsd-codebase-mapper.md cloud baseline=1 current=0 (run: node scripts/agnostic-lint.js write-baseline)
+STALE allowed agents/gsd-codebase-mapper.md docker baseline=1 current=0 (run: node scripts/agnostic-lint.js write-baseline)
+A2-moved-after-C # fail 1

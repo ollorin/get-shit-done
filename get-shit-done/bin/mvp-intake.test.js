@@ -516,3 +516,28 @@ describe('73-01 new-milestone MVP branch (shipped text)', () => {
     assert.ok(sectionOf(text, '**Commit roadmap and PRD lifecycle', '**If PRD_DRIVEN=false:**').includes('PRDs promoted'));
   });
 });
+
+describe('73-01 ready build and delivery record (shipped text)', () => {
+  const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+  const ER = read('workflows/execute-roadmap.md');
+  const A2 = ER.slice(ER.indexOf('**A2. MVP ready build'), ER.indexOf('**B. Pull request**'));
+
+  test('A2 ready build sits between A and B and names the record, the file and the credential', () => {
+    const start = ER.indexOf('**A2. MVP ready build');
+    assert.ok(start > ER.indexOf('**A. Pre-PR'), 'after A');
+    assert.ok(start < ER.indexOf('**B. Pull request**'), 'before B');
+    for (const text of ['mvp record', '-DELIVERY.md', 'credential_env', 'NOT DELIVERED']) {
+      assert.ok(A2.includes(text), text);
+    }
+  });
+  test('the initialize parse list carries project_mode', () => {
+    const init = ER.slice(ER.indexOf('Parse the JSON for:'), ER.indexOf('**If `blocked_by_owner_gate`'));
+    assert.ok(init.includes('`project_mode`'));
+  });
+  test('complete-milestone appends the delivery record and never calls NOT DELIVERED delivered', () => {
+    const cm = read('workflows/complete-milestone.md');
+    const entry = cm.slice(cm.indexOf('<step name="create_milestone_entry">'), cm.indexOf('<step name="evolve_project_full_review">'));
+    assert.ok(entry.includes('-DELIVERY.md'));
+    assert.ok(entry.includes('NOT DELIVERED'));
+  });
+});
