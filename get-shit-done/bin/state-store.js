@@ -338,7 +338,22 @@ function readDump(planning) {
 
 const hashKey = (db) => `dump:${planningOf.get(db)}`
 const hashOf = (files) => sha1(files.map((f) => `${f.file}\0${f.text}\0`).join(''))
-const recordHash = (db, files) => db.prepare('INSERT INTO local_kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(hashKey(db), hashOf(files))
+const putLocal = (db, key, value) => db.prepare('INSERT INTO local_kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value)
+const getLocal = (db, key) => db.prepare('SELECT value FROM local_kv WHERE key = ?').get(key)?.value
+// Size, nanosecond mtime and mode of every dump file: an unchanged signature skips reading and hashing the dump.
+function statSig(planning) {
+  const dir = path.join(planning, 'state')
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return ''
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort().map((f) => {
+    const st = fs.statSync(path.join(dir, f), { bigint: true })
+    return `${f}:${st.size}:${st.mtimeNs}:${st.mode}`
+  }).join('|')
+}
+const statKey = (db) => `dumpstat:${planningOf.get(db)}`
+function recordHash(db, files) {
+  putLocal(db, hashKey(db), hashOf(files))
+  putLocal(db, statKey(db), statSig(planningOf.get(db)))
+}
 
 function writeDump(db) {
   const planning = planningOf.get(db)
@@ -360,9 +375,14 @@ function writeDump(db) {
 // The dump files when they differ from the dump this worktree last wrote or imported, else null.
 function changedDump(db) {
   const planning = planningOf.get(db)
-  const files = planning ? readDump(planning) : []
-  const seen = db.prepare('SELECT value FROM local_kv WHERE key = ?').get(hashKey(db))?.value
-  return files.length > 0 && hashOf(files) !== seen ? files : null
+  if (!planning) return null
+  const sig = statSig(planning)
+  if (sig !== '' && sig === getLocal(db, statKey(db))) return null
+  const files = readDump(planning)
+  if (files.length === 0) return null
+  if (hashOf(files) !== getLocal(db, hashKey(db))) return files
+  putLocal(db, statKey(db), sig)
+  return null
 }
 
 // Literal column defaults ('open', '[]', 5) fill a column a dump line lacks; an expression default fills null.

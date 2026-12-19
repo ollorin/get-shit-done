@@ -328,3 +328,20 @@ describe('head stamps: freshness is git diff <head>..HEAD on the proven paths', 
     assert.match(stale(d, pd)[0], /older than the phase's last source commit/);
   });
 });
+
+test('withGitMemo runs each git call once inside its memo and every time outside it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gitmemo-'));
+  fs.writeFileSync(path.join(dir, 'REVIEW.md'), '---\nhead: abc123\n---\n');
+  const calls = [];
+  const execGit = (cwd, args) => { calls.push(args[0]); return { exitCode: 0, stdout: '' }; };
+  const run = () => rg.staleRecordErrors(execGit, dir, dir, '1', ['REVIEW.md'], [], []);
+  const drifts = () => calls.filter((c) => c === 'diff').length;
+  const memo = new Map();
+  rg.withGitMemo(run, memo);
+  rg.withGitMemo(run, memo);
+  assert.strictEqual(drifts(), 1);
+  run();
+  run();
+  assert.strictEqual(drifts(), 3);
+  fs.rmSync(dir, { recursive: true });
+});

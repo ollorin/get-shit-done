@@ -336,3 +336,20 @@ test('an unchanged dump of 10,000 rows is detected by its hash: fastest of 9 ope
   fs.appendFileSync(kvFile(dir), `${JSON.stringify({ key: 'late', value: '1', rev: 'x', prev: '' })}\n`)
   assert.equal(kvOf(dir).late, '1')
 })
+
+test('an unchanged dump is not read on open; a changed one is read and imported', () => {
+  const dir = makeRepo('stat-fast-path')
+  putKv(dir, 'k', '1')
+  store.openStore(dir).close()
+  const realRead = fs.readFileSync
+  const reads = []
+  fs.readFileSync = (file, ...rest) => { if (String(file).includes(`${path.sep}state${path.sep}`)) reads.push(String(file)); return realRead(file, ...rest) }
+  try {
+    store.openStore(dir).close()
+    assert.deepEqual(reads, [])
+    fs.appendFileSync(kvFile(dir), `${JSON.stringify({ key: 'late', value: '2', rev: 'b'.repeat(24), prev: '' })}\n`)
+    store.openStore(dir).close()
+    assert.ok(reads.length > 0)
+  } finally { fs.readFileSync = realRead }
+  assert.equal(kvOf(dir).late, '2')
+})

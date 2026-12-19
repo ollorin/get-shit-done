@@ -13816,3 +13816,24 @@ describe('verdictToIssues keeps severity and de-duplicates', () => {
     assert.strictEqual(verdictToIssues({}, 'p', { required: true })[0].severity, 'blocker');
   });
 });
+
+describe('withStoreScope', () => {
+  test('reads inside one scope share one store connection; outside it each read opens its own', () => {
+    const dir = createTempProject();
+    const store = require('./state-store.js');
+    const { withStoreScope, readInStore } = require('./gsd-tools.js');
+    const open = store.openStore;
+    let opens = 0;
+    store.openStore = (...a) => { opens += 1; return open(...a); };
+    try {
+      const one = () => readInStore(dir, (db) => db.prepare('SELECT 1 AS v').get().v);
+      assert.deepStrictEqual(withStoreScope(dir, () => [one(), one(), one()]), [1, 1, 1]);
+      assert.strictEqual(opens, 1);
+      one(); one();
+      assert.strictEqual(opens, 3);
+    } finally {
+      store.openStore = open;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
