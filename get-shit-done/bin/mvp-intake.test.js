@@ -187,6 +187,12 @@ describe('PRD count and MVP boundary', () => {
     assert.strictEqual(r.ok, false);
     assert.deepStrictEqual(r.errors, ['no MVP Boundary: p']);
   });
+  test('template layout: MVP list on the next line, Phase 2 stories not counted', () => {
+    const text = ['# PRD', '- **US-1** a [core]', '- **US-2** b', '- **US-3** c', '## MVP Boundary', '',
+      '**MVP (Phase 1):**', 'US-1, US-2', '', '**Phase 2 (deferred):**', '- US-3', '', '---'].join('\n');
+    const r = mvp.checkPrds([{ slug: 'p', text }, corePrd('q')], shipped());
+    assert.deepStrictEqual(r.off_core, [{ slug: 'p', story: 'US-2' }]);
+  });
   test('all MVP stories marked core: no off-core rows', () => {
     const r = mvp.checkPrds(['a', 'b'].map(corePrd), shipped());
     assert.deepStrictEqual(r.off_core, []);

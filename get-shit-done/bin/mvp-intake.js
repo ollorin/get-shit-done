@@ -116,15 +116,15 @@ const fitStack = (brief, extraNeeds, cat, proposal) => {
   return { ok: false, deploy: false, unsupported, owner_question: ownerQuestion(unsupported[0], proposal) };
 };
 
-const MVP_LINE = /\*\*MVP \(Phase 1\):\*\*(.*)/;
+const MVP_SECTION = /\*\*MVP \(Phase 1\):\*\*([\s\S]*?)(?=\*\*Phase 2|\n## |\n---|$)/;
 const STORY_ID = /US-\d+/g;
 
 const checkPrd = (prd) => {
-  const line = MVP_LINE.exec(prd.text);
-  if (!line) return { error: `no MVP Boundary: ${prd.slug}`, off_core: [] };
+  const section = MVP_SECTION.exec(prd.text);
+  if (!section) return { error: `no MVP Boundary: ${prd.slug}`, off_core: [] };
   const lines = prd.text.split('\n');
   const isCore = (id) => lines.some((l) => l.startsWith(`- **${id}**`) && l.includes('[core]'));
-  const ids = line[1].match(STORY_ID) ?? [];
+  const ids = [...new Set(section[1].match(STORY_ID) ?? [])];
   return { off_core: ids.filter((id) => !isCore(id)).map((id) => ({ slug: prd.slug, story: id })) };
 };
 
@@ -181,7 +181,7 @@ const cmdFit = (flags, cat) => {
   const proposal = flags.proposal === undefined
     ? undefined
     : { technology: flags.proposal, reason: flags['proposal-reason'] };
-  const needs = flags.needs ? flags.needs.split(',') : [];
+  const needs = flags.needs ? flags.needs.split(',').filter((n) => n !== '') : [];
   const fit = fitStack(brief.brief, needs, cat, proposal);
   if (fit.ok) return ok(fit);
   return { result: fit, exitCode: 'errors' in fit ? 2 : 1 };
