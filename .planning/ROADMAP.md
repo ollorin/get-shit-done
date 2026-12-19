@@ -208,7 +208,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 
 **Milestone Goal:** One config value, `project.mode` (`standard` | `mvp`), makes GSD build a small product fast: a short interview yields a few MVP PRDs, the stack comes from our known stacks with our rules plus an MVP overlay, phases run a reduced pipeline with a fixed safety policy on auth, payments and personal data, and the run ends at a ready build. Switching to normal development is editing that value. Design: simple, elegant, no over-engineering; the mode selects existing steps, presets, packs and budgets; no new rigour level, no forked workflow, no new command where a config value works. Source PRD: `.planning/prds/pending/mvp-mode.md` (US-1..US-9). Decisions: D-i1467g, D-c9573e, D-h50ay3, D-d35hge, D-v3pmc7, D-a5ju4r, A-w5elep, A-n1v25v.
 
-- [ ] Phase 70: Project mode and reduced MVP pipeline
+- [x] Phase 70: Project mode and reduced MVP pipeline (completed 2026-12-19)
 - [ ] Phase 71: MVP rules per stack and switch to standard
 - [ ] Phase 72: MVP interview, stack fit and PRDs
 - [ ] Phase 73: Multi-PRD milestone and ready build
@@ -223,7 +223,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 2. In MVP mode a phase runs no discuss step, at most one research agent, one plan-check round, no test steward, no docs update, no demo script, no UX sweep and one final review pass (D-h50ay3); plans add tests only for acceptance rows on critical flows; budget defaults are 45 / 75 wall minutes, overridable by `workflow.budget`; the never-skipped list of rigour.md still holds (`phase complete` refuses without a passed VERIFICATION). Workflows branch on the init field only, never re-read config.
 3. An MVP phase with a risk flow (auth, payments, personal data) gets the D-c9573e policy: threat-model section in the plan, one real-stack integration test per risk flow (happy path, no token, other user's resource via the client path, bad-signature and replayed webhook for payments), a top-model final review with a security brief; no mutants, no second pass. A plan leaving the scope rules (custom auth, direct card handling) is flagged by plan-check and runs at standard rigour with full add-ons.
 4. Integration tests cover: config with `mvp`, `standard`, absent and misspelled values and the init field for each; mode taken from an idea document and defaulted when it is silent; `mode: yolo` with `project.mode: mvp` honoured independently; MVP init shows the reduced step list and budget; `phase complete` still refuses without VERIFICATION in MVP mode; standard-mode init output byte-identical except `project_mode`; a risk-flow plan without threat model fails plan-check; a risk flow without its integration test is a final-review finding; custom password hashing is flagged and switched to standard.
-**Plans:** 0 plans
+**Plans:** 2/2 plans complete
 
 #### Phase 71: MVP rules per stack and switch to standard
 **Goal:** An MVP project gets our rules for its stack plus the MVP overlay, and editing `project.mode` to `standard` moves it to the full flow at the next phase start with no other step.
@@ -273,7 +273,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 | 67 | v1.17.0 | 4/4 | (completed 2026-12-18) | - |
 | 68 | v1.17.0 | 2/2 | Complete  (completed 2026-12-18) | - |
 | 69 | v1.17.0 | 2/2 | Complete (2/2 plans) (completed 2026-12-18) | - |
-| 70 | v1.18.0 | 0/0 | Not started | - |
+| 70 | v1.18.0 | 2/2 | Complete  (completed 2026-12-19) | - |
 | 71 | v1.18.0 | 0/0 | Not started | - |
 | 72 | v1.18.0 | 0/0 | Not started | - |
 | 73 | v1.18.0 | 0/0 | Not started | - |
