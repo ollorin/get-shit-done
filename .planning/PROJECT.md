@@ -10,7 +10,11 @@ A fork of the Get Shit Done framework (glittercowboy/get-shit-done) with major e
 
 Every feedback loop the framework produces now closes itself: failures (debugger root-causes + verification gaps) become permanent CI regression evals; eval failures + telemetry drive diagnosed, budget-and-eval-gated prompt-revision diffs (human-approved, never auto-applied); the task-router consults a real outcome ledger and bounded-escalates failing tasks up the tier ladder; token savings are reported from actually-recorded usage instead of theoretical baselines; gsd-test-writer and gsd-integration-tester — designed in earlier milestones but never spawned — are now wired into the golden path (toggleable); high-risk plans get adversarial attacker/defender/judge review; structured handoff briefs and verbatim invariant re-injection keep long runs on-constraint across agent boundaries and resumes; and the pre-PR gate is project-aware, self-hosting on GSD's own repo.
 
-## Current Milestone: v1.18.0 MVP Mode
+## Current Milestone: none (next: `/gsd:new-milestone`)
+
+<details>
+<summary>v1.18.0 MVP Mode (shipped 2026-12-19, PR #13)</summary>
+
 
 **Goal:** A project can be created in MVP mode (`project.mode: mvp`): a short interview yields several PRDs, the stack is picked from the stacks we already run, the matching light rules are deployed, and phases run a reduced pipeline (minimal tests, one review, small budget) up to a ready build.
 
@@ -23,6 +27,10 @@ Every feedback loop the framework produces now closes itself: failures (debugger
 - Ready build: web preview, iOS/Android test builds; store publication stays with the owner
 
 **Design constraints:** Simple and elegant; one config value selects existing knobs, no parallel flow. PRD: `.planning/prds/pending/mvp-mode.md`.
+
+Shipped: phases 70-73, 6 plans, MILE-57..65 all satisfied (audit gap INT-1 fixed). Not verified live: the catalogue build and preview commands (no toolchain or credentials).
+
+</details>
 
 <details>
 <summary>v1.17.0 Multi-User Project State (shipped 2026-12-18, PR #7)</summary>
@@ -137,6 +145,7 @@ Claude learns to make autonomous decisions based on the user's reasoning pattern
 - ✓ High-risk plans reviewed by attacker/defender/judge trio with durable verdict artifact (MILE-39) — v1.15.0
 - ✓ Fixed handoff briefs at agent boundaries; invariants re-injected verbatim after checkpoint resume (MILE-40) — v1.15.0
 - ✓ `gate pre-pr` detects project type from manifests and passes on GSD itself (MILE-41) — v1.15.0
+- ✓ MVP mode: `project.mode` with a reduced pipeline, per-stack rule packs and an MVP overlay, a five-question interview with stack fit and 2-4 PRDs, and a multi-PRD milestone that ends in a ready build and a delivery record (MILE-57..65) — v1.18.0
 
 ### Active
 
@@ -223,4 +232,4 @@ Node.js (CommonJS gsd-tools.js + ESM modules), TypeScript (telegram-mcp), SQLite
 | Pre-PR gate derives checks from the project's own manifest files (package.json scripts etc.) rather than a hardcoded tool list | Must self-host on GSD and degrade gracefully on unknown project types | ✓ Good — self-hosting proof passed against the real repo root, 905/905 |
 
 ---
-*Last updated: 2026-12-18 after v1.18.0 milestone started (MVP Mode) — previously: 2026-12-18 v1.17.0 shipped; 2026-12-17 v1.16.0 started; 2026-07-06 after v1.15.0 milestone (Self-Improving Quality Loop, 8 phases 54-61, 27 plans, 905/905 tests); 2026-07-06 v1.15.0 started; 2026-07-06 v1.14.0 shipped (PR #3); 2026-07-02 deep-dive audit in docs/analysis/*
+*Last updated: 2026-12-19 after v1.18.0 milestone (MVP Mode, phases 70-73, PR #13) — previously: 2026-12-18 v1.18.0 started; 2026-12-18 v1.17.0 shipped; 2026-12-17 v1.16.0 started; 2026-07-06 after v1.15.0 milestone (Self-Improving Quality Loop, 8 phases 54-61, 27 plans, 905/905 tests); 2026-07-06 v1.15.0 started; 2026-07-06 v1.14.0 shipped (PR #3); 2026-07-02 deep-dive audit in docs/analysis/*

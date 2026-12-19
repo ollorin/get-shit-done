@@ -93,3 +93,20 @@
 
 ---
 
+
+## v1.18.0 MVP Mode (Shipped: 2026-12-19)
+
+**Phases completed:** 4 phases (70-73), 6 plans. Merged as PR #13 (05dd20af).
+
+**Key accomplishments:**
+- `project.mode: mvp` and a reduced pipeline (one research and one plan-check round, smaller budgets; risk phases keep the threat model, a real-stack test per risk flow and the security review) (phase 70)
+- Per-stack rule packs and an MVP overlay rule that `project sync` removes after a switch to `standard`, which applies from the next phase start (phase 71)
+- MVP interview (at most five questions), known-stack fit with an owner question when nothing fits, and 2-4 MVP PRDs via `gsd-tools mvp` (phase 72)
+- An MVP milestone composes every approved PRD and ends with a ready build and a delivery record (preview URL or artifacts, or NOT DELIVERED with owner steps) (phase 73)
+
+**Audit:** one gap (INT-1, ready-build result keys) fixed in dcf8524f; all 9 requirements (MILE-57..65) satisfied.
+
+**Known limits:** the catalogue build and preview commands were never run (no toolchain or credentials); an iOS build without Apple signing marks the whole record NOT DELIVERED.
+
+---
+
