@@ -6465,8 +6465,28 @@ const kvPut = (db, key, value) => db.prepare(`INSERT INTO kv (key, value) VALUES
 const waiverKey = (phase) => `waivers:${dispatch.phaseKey(phase)}`;
 const readWaivers = (db, phase) => kvJson(db, waiverKey(phase), '[]');
 
+// Inside withStoreScope(cwd, fn, memo) the reads of one read-only command share one connection, and the event
+// history is read once per memo. Outside it each read opens a short-lived connection.
+let storeScope = null;
+function withStoreScope(cwd, fn, memo = {}) {
+  if (storeScope) return fn();
+  let db;
+  try { db = require('./state-store.js').openStore(cwd); } catch { return fn(); }
+  storeScope = { cwd, db, memo };
+  try { return fn(); } finally { storeScope = null; db.close(); }
+}
+const scopeFor = (cwd) => (storeScope && storeScope.cwd === cwd ? storeScope : null);
+const historyOf = (cwd) => {
+  const s = scopeFor(cwd);
+  if (!s) return getHistory(cwd);
+  if (!s.memo.history) s.memo.history = readEvents(s.db);
+  return s.memo.history;
+};
+
 // One read on a short-lived store connection; a store fault propagates as an error carrying its code.
 function readInStore(cwd, fn) {
+  const s = scopeFor(cwd);
+  if (s) return fn(s.db);
   const db = require('./state-store.js').openStore(cwd);
   try { return fn(db); } finally { db.close(); }
 }
@@ -11767,7 +11787,7 @@ const slugifyMilestone = (name) => String(name || 'milestone').toLowerCase().rep
 // `write` appends the baseline when none exists: only `roadmap next` and `roadmap record` pass it; every other reader computes
 // the same set in memory (a log created by a read would change `init progress` resume state).
 function closedPhaseKeys(cwd, write = false) {
-  const events = getHistory(cwd);
+  const events = historyOf(cwd);
   const base = events.find((e) => e.type === 'gate_baseline');
   let keys;
   if (base) keys = (base.phases || []).map(dispatch.phaseKey);
@@ -11784,8 +11804,9 @@ function closedPhaseKeys(cwd, write = false) {
 function makeTruthFn(cwd) {
   const cache = new Map();
   const gitMemo = new Map();
+  const storeMemo = {};
   return (k) => {
-    if (!cache.has(k)) cache.set(k, reviewGate.withGitMemo(() => phaseTruth(cwd, k).complete, gitMemo));
+    if (!cache.has(k)) cache.set(k, withStoreScope(cwd, () => reviewGate.withGitMemo(() => phaseTruth(cwd, k).complete, gitMemo), storeMemo));
     return cache.get(k);
   };
 }
@@ -15746,6 +15767,8 @@ Was ${model} the right choice for this task? (y/n): `;
 // resolution would hand back an empty/partial exports object mid-main().
 module.exports = {
   adoptState,
+  withStoreScope,
+  readInStore,
   parseDeathSignature,
   parseResetTime,
   stalenessFrom,

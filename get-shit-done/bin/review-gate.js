@@ -126,7 +126,8 @@ const rulingLedgerErrors = (label, ruled, ledger) => {
 // returns { stdout }.
 const trimZeros = (p) => String(p).replace(/^0+(?=\d)/, '');
 const reEsc = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// One full `git log HEAD` per (execGit, cwd) per process; every phase filters the same list.
+// One full `git log HEAD` per (execGit, cwd) per process; every phase filters the same list. --no-renames as in every
+// other history read here: rename detection over the whole history costs seconds on a large repository.
 const fullLogs = new WeakMap();
 const parseFullLog = (out) => out.split('\x01').filter(Boolean).map((chunk) => {
   const [head, ...files] = chunk.split('\n');
@@ -137,7 +138,7 @@ const fullLog = (execGit, cwd) => {
   const byCwd = fullLogs.get(execGit) || new Map();
   fullLogs.set(execGit, byCwd);
   if (!byCwd.has(cwd)) {
-    const out = (execGit(cwd, ['log', 'HEAD', '--reverse', '--name-only', '--format=%x01%H%x00%ct%x00%s']).stdout) || '';
+    const out = (execGit(cwd, ['log', 'HEAD', '--reverse', '--no-renames', '--name-only', '--format=%x01%H%x00%ct%x00%s']).stdout) || '';
     byCwd.set(cwd, parseFullLog(out));
   }
   return byCwd.get(cwd);
