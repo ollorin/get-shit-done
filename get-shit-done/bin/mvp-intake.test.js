@@ -490,3 +490,29 @@ describe('gsd-tools mvp compose and record CLI', () => {
     assert.strictEqual(fs.existsSync(path.join(dir, 'bad.md')), false);
   });
 });
+
+describe('73-01 new-milestone MVP branch (shipped text)', () => {
+  const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+  const NM = 'workflows/new-milestone.md';
+  const sectionOf = (text, heading, nextHeading) => text.slice(text.indexOf(heading), text.indexOf(nextHeading, text.indexOf(heading) + 1));
+  const MARK = 'MVP mode (`project_mode` mvp';
+
+  test('standard K2 rule and the no-guessing sentence stay in the text', () => {
+    const text = read(NM);
+    assert.ok(text.includes('with exactly one PRD that is `stage: complete` and carries an approval line, select it; with none eligible or more than one, fall back'));
+    assert.ok(text.includes('Never pick among several PRDs by guessing'));
+  });
+  test('every paragraph naming the MVP mechanics opens with the MVP marker', () => {
+    const paragraphs = read(NM).split('\n\n');
+    const mechanics = ['mvp compose', 'SELECTED_PRD_SLUGS', 'left out:', 'PRDs promoted'];
+    const hits = paragraphs.filter((p) => mechanics.some((m) => p.includes(m)));
+    assert.ok(hits.length >= 4, `expected four MVP paragraphs, got ${hits.length}`);
+    assert.ok(hits.every((p) => p.startsWith(MARK)), hits.filter((p) => !p.startsWith(MARK)).join('\n---\n'));
+  });
+  test('MVP branch wired: 1.5 runs mvp compose, OG1 names left out, commit names PRDs promoted', () => {
+    const text = read(NM);
+    assert.ok(sectionOf(text, '## 1.5. Check for Pending PRDs', '## 2. Gather').includes('mvp compose'));
+    assert.ok(sectionOf(text, '**Owner gate OG1', '## 10. Create Roadmap').includes('left out:'));
+    assert.ok(sectionOf(text, '**Commit roadmap and PRD lifecycle', '**If PRD_DRIVEN=false:**').includes('PRDs promoted'));
+  });
+});

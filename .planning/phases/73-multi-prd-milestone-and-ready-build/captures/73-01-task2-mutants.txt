@@ -1,0 +1,2 @@
+init-literal-standard rc=1 # fail 8
+gate-word-removed rc=1 # fail 1

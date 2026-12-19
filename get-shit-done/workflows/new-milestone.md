@@ -21,6 +21,8 @@ if [[ "$INIT0" == @file:* ]]; then INIT0=$(cat "${INIT0#@file:}"); fi
 
 `auto_mode` in `INIT0` is the single switch (`@~/.claude/get-shit-done/references/auto-mode.md`). When it is true, no question is asked and nothing waits for a reply; every prompt below carries its `Auto (auto_mode, ...)` line. **Input contract:** an auto run needs one of (a) `--auto @goals.md` (the goals document), (b) `.planning/MILESTONE-CONTEXT.md`, or (c) exactly one pending PRD with `<!-- stage: complete -->` and an `<!-- approval: ... -->` line. With none of them stop before any write and say which input is missing:
 
+MVP mode (`project_mode` mvp in INIT0): (c) is one or more such PRDs, and every one of them is composed into the milestone (step 1.5).
+
 Auto (auto_mode, references/auto-mode.md K3): no goals document, context file or approved complete PRD means stop before writing anything and name the missing input.
 
 **Owner gates (the only two stops in an auto run).** Two gates stay mandatory in full auto mode (`references/auto-mode.md`, Owner gates): OG1 the milestone's composition (which PRDs and requirements) and OG2 the roadmap. At each, request the gate, print the owner summary and END the run in state `waiting_owner_approval`; never ask, never loop. On every auto invocation read `owner-gate status` first and route:
@@ -66,6 +68,8 @@ For each file in PENDING_PRDS, extract:
 - `CONCEPT_SUMMARY` — the line starting with `**Concept:**` in the file (e.g., `Auth system for multi-tenant SaaS`)
 - `STAGE` — the stage marker at the top of the file (`<!-- stage: complete -->`, `<!-- stage: pm -->`, etc.)
 - `STATUS_LABEL` — if STAGE is `<!-- stage: complete -->`: empty string; otherwise: ` (in progress)`
+
+MVP mode (`project_mode` mvp in INIT0): replaces the K2 rule, the selection prompt and the approval step below. Run `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" mvp compose $PENDING_PRDS`. Exit 0: set `PRD_DRIVEN = true` and `SELECTED_PRD_SLUGS` to its `selected` list, print `Using PRDs: <slugs>` and one `Left out: <slug> (<reason>)` line per `left_out` row (reason `incomplete` or `unapproved`), then continue to step 2; a left-out PRD is never approved here. Exit 1: no eligible PRD, so take the standard fallback (the goals document or MILESTONE-CONTEXT.md; in an auto run, neither means K3 stop). Exit 2: stop and show the error.
 
 Auto (auto_mode, references/auto-mode.md K2): with exactly one PRD that is `stage: complete` and carries an approval line, select it; with none eligible or more than one, fall back to the goals document or MILESTONE-CONTEXT.md, and when neither exists stop (K3) before any write. Never pick among several PRDs by guessing.
 
@@ -376,6 +380,8 @@ node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" owner-gate request --kind co
 
 Owner summary (compact): milestone name and version, the PRDs or goals document it is built from, the requirement count per category, what is out of scope, the open `A-` assumptions with their defaults, and the rigour proposal with its one-line reason. The owner approves with `gsd-tools owner-gate approve --kind composition` and re-runs `/gsd:new-milestone --auto`.
 
+MVP mode (`project_mode` mvp in INIT0): the `--summary` starts `PRDs: <slugs>; left out: <slug> (<reason>), ...` (`none` when empty), then the rest of the summary above.
+
 ## 10. Create Roadmap
 
 ```
@@ -414,6 +420,8 @@ Agent(prompt="
 <decomposition_mode>prd-driven</decomposition_mode>
 </prd_source>
 {END IF}
+
+MVP mode (`project_mode` mvp in INIT0): `<prd_slug>` holds the comma list of `SELECTED_PRD_SLUGS`, and `<prd_content>` holds each selected PRD under its own `### PRD: <slug>` heading. Instruction 4 applies to each PRD: map its own MVP Boundary stories.
 
 <instructions>
 {IF PRD_DRIVEN=true:}
@@ -541,6 +549,8 @@ Print after commit:
 Requirements traceability: REQUIREMENTS.md updated with MILE-XX → Phase mapping.
 PRD promoted: .planning/prds/done/{SELECTED_PRD_SLUG}.md
 ```
+
+MVP mode (`project_mode` mvp in INIT0): run the move block above once per slug of `SELECTED_PRD_SLUGS`, then make one commit: `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create milestone v[X.Y] roadmap — PRDs promoted: <slugs>" --files .planning/ROADMAP.md .planning/STATE.md .planning/REQUIREMENTS.md .planning/DECISIONS.md` with every `.planning/prds/pending/<slug>.md` and `.planning/prds/done/<slug>.md` of the selected PRDs.
 
 **If PRD_DRIVEN=false:**
 ```bash

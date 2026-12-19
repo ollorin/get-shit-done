@@ -412,3 +412,23 @@ describe('70-02 mode question at init (shipped text and the value it writes)', (
     assert.strictEqual(json(['init', 'plan-phase', '1', '--legacy']).project_mode, 'standard');
   });
 });
+
+describe('73-01 init new-milestone and execute-roadmap carry project_mode', () => {
+  const initNm = () => json(['init', 'new-milestone', '--legacy']);
+  const initEr = () => json(['init', 'execute-roadmap', '--legacy']);
+
+  test('init new-milestone: standard with no project.mode, mvp with mvp, standard with mvpp', () => {
+    assert.strictEqual(initNm().project_mode, 'standard');
+    setConfig({ project: { mode: 'mvp' } });
+    assert.strictEqual(initNm().project_mode, 'mvp');
+    setConfig({ project: { mode: 'mvpp' } });
+    assert.strictEqual(initNm().project_mode, 'standard');
+  });
+  test('init execute-roadmap: standard with no project.mode, mvp with mvp, standard with mvpp', () => {
+    assert.strictEqual(initEr().project_mode, 'standard');
+    setConfig({ project: { mode: 'mvp' } });
+    assert.strictEqual(initEr().project_mode, 'mvp');
+    setConfig({ project: { mode: 'mvpp' } });
+    assert.strictEqual(initEr().project_mode, 'standard');
+  });
+});

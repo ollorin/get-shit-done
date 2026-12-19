@@ -11336,6 +11336,7 @@ function cmdInitNewMilestone(cwd, raw) {
     ...topModelFields(cwd),
     ...projectContext.contextFields(cwd),
     ...autoModeFields(cwd),
+    project_mode: rigour.resolveProjectMode(cwd, null).project_mode,
     // Models
     researcher_model: resolveModelInternal(cwd, 'gsd-project-researcher'),
     synthesizer_model: resolveModelInternal(cwd, 'gsd-research-synthesizer'),
@@ -11951,6 +11952,7 @@ function cmdInitExecuteRoadmap(cwd, raw) {
     milestone_version: milestone.version,
     milestone_slug: slugifyMilestone(milestone.name),
     base_branch: resolveBaseBranch(cwd),
+    project_mode: rigour.resolveProjectMode(cwd, null).project_mode,
   }, raw);
 }
 
