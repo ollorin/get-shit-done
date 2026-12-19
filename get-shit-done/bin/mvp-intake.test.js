@@ -390,6 +390,13 @@ describe('MVP delivery record', () => {
     assert.deepStrictEqual(steps, steps.map((_, i) => i + 1));
     assert.ok(steps.length > 2);
   });
+  test('a shared owner step of two stacks is listed once', () => {
+    const nextOk = { stack: 'nextjs-supabase-redis', status: 'ok', url: 'https://x.vercel.app' };
+    const r = mvp.deliveryRecord([nextOk, flutterOk], cat());
+    assert.strictEqual(r.record.split('\n').filter((l) => l.includes('Database to production')).length, 1);
+    const steps = numbered(r.record);
+    assert.deepStrictEqual(steps, steps.map((_, i) => i + 1));
+  });
   test('a failed build is NOT DELIVERED with its log path', () => {
     const r = mvp.deliveryRecord([flutterFailed], cat());
     assert.strictEqual(r.ok, true);

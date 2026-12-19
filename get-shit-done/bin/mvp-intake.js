@@ -200,7 +200,7 @@ const deliveryRecord = (results, cat) => {
   });
   const delivered = rows.every((r) => r.isProven);
   const fixes = rows.filter((r) => !r.isProven).map((r) => FIXES[r.entry.status](r.entry, r.delivery));
-  const steps = [...fixes, ...rows.flatMap((r) => r.delivery.owner_steps)];
+  const steps = [...new Set([...fixes, ...rows.flatMap((r) => r.delivery.owner_steps)])];
   const lines = rows.map((r) => `- ${r.stack.platform} (${r.stack.name}): ${LINES[r.entry.status](r.entry, r.delivery)}`);
   const record = [
     `## Delivery: ${delivered ? 'delivered' : 'NOT DELIVERED'}`,
