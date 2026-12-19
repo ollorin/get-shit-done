@@ -1,0 +1,204 @@
+TAP version 13
+# Subtest: 1 countLines counts matching lines, not occurrences
+ok 1 - 1 countLines counts matching lines, not occurrences
+  ---
+  duration_ms: 25.37475
+  type: 'test'
+  ...
+# Subtest: 2 word boundary and case flags
+ok 2 - 2 word boundary and case flags
+  ---
+  duration_ms: 16.736875
+  type: 'test'
+  ...
+# Subtest: 3 scopes: disk-walk fallback applies the scope rules
+ok 3 - 3 scopes: disk-walk fallback applies the scope rules
+  ---
+  duration_ms: 65.975666
+  type: 'test'
+  ...
+# Subtest: 3b scopes cover hooks and config json
+ok 4 - 3b scopes cover hooks and config json
+  ---
+  duration_ms: 102.772625
+  type: 'test'
+  ...
+# Subtest: 3a git enumeration: untracked ignored, tracked-and-deleted skipped, git add counts
+ok 5 - 3a git enumeration: untracked ignored, tracked-and-deleted skipped, git add counts
+  ---
+  duration_ms: 887.363917
+  type: 'test'
+  ...
+# Subtest: 4 allow-list cap: up to max allowed, the rest denied
+ok 6 - 4 allow-list cap: up to max allowed, the rest denied
+  ---
+  duration_ms: 10.773917
+  type: 'test'
+  ...
+# Subtest: 5 compare: rises, new-file rises, drops, identity, allowed-kind rises
+ok 7 - 5 compare: rises, new-file rises, drops, identity, allowed-kind rises
+  ---
+  duration_ms: 1.136042
+  type: 'test'
+  ...
+# Subtest: 6 CLI check: exit 1 with RISE naming the file and class after a new hit
+ok 8 - 6 CLI check: exit 1 with RISE naming the file and class after a new hit
+  ---
+  duration_ms: 375.025167
+  type: 'test'
+  ...
+# Subtest: 7 CLI stale: falling count, terms edited without regeneration, missing baseline
+ok 9 - 7 CLI stale: falling count, terms edited without regeneration, missing baseline
+  ---
+  duration_ms: 965.776167
+  type: 'test'
+  ...
+# Subtest: 8 CLI write-baseline refuses to raise unless --allow-raise
+ok 10 - 8 CLI write-baseline refuses to raise unless --allow-raise
+  ---
+  duration_ms: 352.220291
+  type: 'test'
+  ...
+# Subtest: 9 bad pattern: loadTerms throws an Error naming the file
+ok 11 - 9 bad pattern: loadTerms throws an Error naming the file
+  ---
+  duration_ms: 3.633959
+  type: 'test'
+  ...
+# Subtest: 13 lowercase security, auth and owner tokens are counted; SES and Resend stay case-sensitive
+ok 12 - 13 lowercase security, auth and owner tokens are counted; SES and Resend stay case-sensitive
+  ---
+  duration_ms: 3.744125
+  type: 'test'
+  ...
+# Subtest: 14 pattern flags g and y are rejected by name
+ok 13 - 14 pattern flags g and y are rejected by name
+  ---
+  duration_ms: 4.3265
+  type: 'test'
+  ...
+# Subtest: 15 CLI flag errors exit 2: --root without a value, unknown flag
+ok 14 - 15 CLI flag errors exit 2: --root without a value, unknown flag
+  ---
+  duration_ms: 318.668167
+  type: 'test'
+  ...
+# Subtest: 16 unknown subcommand exits 2 with usage naming git add
+ok 15 - 16 unknown subcommand exits 2 with usage naming git add
+  ---
+  duration_ms: 83.737958
+  type: 'test'
+  ...
+# Subtest: 17 report subcommand prints the class matrix and totals, exit 0
+ok 16 - 17 report subcommand prints the class matrix and totals, exit 0
+  ---
+  duration_ms: 182.87675
+  type: 'test'
+  ...
+# Subtest: 18 bad pattern and bad flags through the CLI exit 2 naming terms.json
+ok 17 - 18 bad pattern and bad flags through the CLI exit 2 naming terms.json
+  ---
+  duration_ms: 204.762542
+  type: 'test'
+  ...
+# Subtest: repo tree
+    # Subtest: 10 repo at baseline: no rises, no drops, inputs hash matches
+    ok 1 - 10 repo at baseline: no rises, no drops, inputs hash matches
+      ---
+      duration_ms: 2469.700375
+      type: 'test'
+      ...
+    # Subtest: 11 allow-list hygiene: reason, integer max, known class, file on disk in a scope, no duplicates
+    ok 2 - 11 allow-list hygiene: reason, integer max, known class, file on disk in a scope, no duplicates
+      ---
+      duration_ms: 39.063458
+      type: 'test'
+      ...
+    # Subtest: 7.1 the committed baseline holds denied lines for the telegram class only
+    ok 3 - 7.1 the committed baseline holds denied lines for the telegram class only
+      ---
+      duration_ms: 18.547917
+      type: 'test'
+      ...
+    # Subtest: 7.1 allow-list entries added since 0b9c35a carry a reason and none is an igaming, game, reg, money or abs class
+    ok 4 - 7.1 allow-list entries added since 0b9c35a carry a reason and none is an igaming, game, reg, money or abs class
+      ---
+      duration_ms: 20.602209
+      type: 'test'
+      ...
+    # Subtest: H2 the real repo passes `agnostic-lint check` (exit 0), and the same check fails on a fixture with a denied term
+    ok 5 - H2 the real repo passes `agnostic-lint check` (exit 0), and the same check fails on a fixture with a denied term
+      ---
+      duration_ms: 2230.624917
+      type: 'test'
+      ...
+    # Subtest: F1 freeze and lock rules (shared-stack preset rule) name real profile keys; coordinator and execute-phase point at it
+    ok 6 - F1 freeze and lock rules (shared-stack preset rule) name real profile keys; coordinator and execute-phase point at it
+      ---
+      duration_ms: 1.190125
+      type: 'test'
+      ...
+    # Subtest: M1 every tracked *.test.js outside tests/fixtures/ is registered in the package.json test script
+    ok 7 - M1 every tracked *.test.js outside tests/fixtures/ is registered in the package.json test script
+      ---
+      duration_ms: 107.525125
+      type: 'test'
+      ...
+    # Subtest: 7.1 legacy risk keywords: data file outside every lint scope, loader validates its shape, words reach the five use sites
+    ok 8 - 7.1 legacy risk keywords: data file outside every lint scope, loader validates its shape, words reach the five use sites
+      ---
+      duration_ms: 399.336834
+      type: 'test'
+      ...
+    # Subtest: M2 legacy risk keywords: each list pinned by count and SHA-256 (update the hash deliberately), and an empty list fails closed at load
+    ok 9 - M2 legacy risk keywords: each list pinned by count and SHA-256 (update the hash deliberately), and an empty list fails closed at load
+      ---
+      duration_ms: 12.703708
+      type: 'test'
+      ...
+    # Subtest: R3 L-c: the gsd-demo allow reason says the tool names stay because no pack tool-list mechanism exists
+    ok 10 - R3 L-c: the gsd-demo allow reason says the tool names stay because no pack tool-list mechanism exists
+      ---
+      duration_ms: 0.741583
+      type: 'test'
+      ...
+    # Subtest: 12 denylist shape: exactly the 25 spec ids, unique, in order
+    ok 11 - 12 denylist shape: exactly the 25 spec ids, unique, in order
+      ---
+      duration_ms: 0.285125
+      type: 'test'
+      ...
+    1..11
+ok 18 - repo tree
+  ---
+  duration_ms: 5302.546
+  type: 'suite'
+  ...
+# Subtest: presets/ is out of scope (agnostic-C1)
+    # Subtest: L1 no scope matches a preset path, and the repo scope listing has none
+    ok 1 - L1 no scope matches a preset path, and the repo scope listing has none
+      ---
+      duration_ms: 64.140417
+      type: 'test'
+      ...
+    # Subtest: L2 a scan counts a template file and never a preset file, even one with hits
+    ok 2 - L2 a scan counts a template file and never a preset file, even one with hits
+      ---
+      duration_ms: 83.092
+      type: 'test'
+      ...
+    1..2
+ok 19 - presets/ is out of scope (agnostic-C1)
+  ---
+  duration_ms: 147.419709
+  type: 'suite'
+  ...
+1..19
+# tests 30
+# suites 2
+# pass 30
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9600.704334

@@ -279,3 +279,34 @@ describe('gsd-tools mvp CLI', () => {
     assert.strictEqual(mvpCli(dir, 'catalogue').status, 0);
   });
 });
+
+describe('shipped workflow text', () => {
+  const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+  const NEW_PROJECT = 'workflows/new-project.md';
+  const sectionOf = (text, heading, nextHeading) => text.slice(text.indexOf(heading), text.indexOf(nextHeading, text.indexOf(heading) + 1));
+
+  test('auto check runs before git init in section 1', () => {
+    const text = read(NEW_PROJECT);
+    const setup = text.slice(text.indexOf('## 1. Setup'), text.indexOf('## 2'));
+    const check = setup.indexOf('mvp brief --answers');
+    assert.ok(check >= 0, 'section 1 runs mvp brief');
+    assert.ok(check < setup.indexOf('git init'), 'the check precedes git init');
+  });
+
+  test('stack wait and the 5.7 section are wired', () => {
+    const text = read(NEW_PROJECT);
+    assert.ok(text.includes('mvp fit'));
+    assert.ok(text.includes('--reversibility irreversible'));
+    assert.ok(text.includes('## 5.7. MVP PRDs'));
+    const s57 = sectionOf(text, '## 5.7. MVP PRDs', '## 6');
+    assert.ok(s57.includes('--coordinated'));
+    assert.ok(s57.includes('mvp prds'));
+    assert.ok(s57.includes('Off-core MVP story'));
+  });
+
+  test('prd-v2 step 6 carries the core mark', () => {
+    const text = read('workflows/prd-v2.md');
+    const step6 = text.slice(text.indexOf('6. **MVP Boundary'), text.indexOf('7. **Non-Functional'));
+    assert.ok(step6.includes('[core]'));
+  });
+});

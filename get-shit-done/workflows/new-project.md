@@ -15,7 +15,7 @@ Check if `--auto` flag is present in $ARGUMENTS.
 - Skip brownfield mapping offer (assume greenfield)
 - Skip deep questioning (extract context from provided document)
 - Config: YOLO mode is implicit (skip that question), but ask granularity/git/agents FIRST (Step 2a)
-- After config: run Steps 6-9 automatically with smart defaults:
+- After config: run Steps 6-9 automatically with smart defaults (MVP: 5.7, then 9):
   - Research: Always yes
   - Requirements: Include all table stakes + features from provided document
   - Requirements approval: Auto-approve
@@ -53,6 +53,8 @@ if [[ "$INIT" == @file:* ]]; then INIT=$(cat "${INIT#@file:}"); fi
 Parse JSON for: `researcher_model`, `synthesizer_model`, `roadmapper_model`, `commit_docs`, `project_exists`, `has_codebase_map`, `planning_exists`, `has_existing_code`, `has_package_file`, `is_brownfield`, `needs_codebase_map`, `has_git`.
 
 **If `project_exists` is true:** Error — project already initialized. Use `/gsd:progress`.
+
+**Auto mode, MVP idea** (`--auto`, and the idea document says MVP): answer each question of `node "$T" mvp catalogue` from the idea document as one JSON object, where `T="$HOME/.claude/get-shit-done/bin/gsd-tools.js"`, then run `node "$T" mvp brief --answers '<json>'`. Exit 1: print `Stopped: the idea document lacks <missing ids>` and end before any write (no git init, no config). Exit 2: stop and show the error.
 
 **If `has_git` is false:** Initialize git:
 ```bash
@@ -192,6 +194,8 @@ node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" config-set workflow._auto_ch
 Proceed to Step 4 (skip Steps 3 and 5).
 
 ## 3. Deep Questioning
+
+**MVP mode (`project.mode` is `mvp`):** if `config get project.mode --default none --raw` prints `none`, ask the project-mode question of 4.5 now. With `mvp`, ask each question of `node "$T" mvp catalogue` once, one at a time: choice and yes/no questions via AskUserQuestion with their options, text questions as free text; no follow-up threads. Set `stores_user_data` true only when the core-function answer keeps data about a person. Run `node "$T" mvp brief --answers '<json>'`; exit 1 asks only the `missing` ids. Auto mode uses the answers of section 1. Then section 4. The text below is the standard path.
 
 **If auto mode:** Skip (already handled in Step 2a). Extract project context from provided document instead and proceed to Step 4.
 
@@ -336,6 +340,8 @@ node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: initialize pro
 ## 4.5. Product Brief
 
 **Project mode (one question, asked whenever `config get project.mode --default none --raw` prints `none`, even when the rest of 4.5 is skipped):** `Normal (Recommended)` = the full flow; `MVP` = the reduced pipeline for a first version (`references/rigour.md`, MVP section). Write the answer with `config-set project.mode standard` or `config-set project.mode mvp`. **Auto mode:** take `mvp` when the idea document says the project is an MVP, else `standard`; never asked, no assumption row. Top-level `mode` stays as 2a sets it.
+
+**MVP mode (`project.mode` is `mvp`):** ask only the owner's title. `risk_domains` and `ruling_topics` are `brief.risk_domains` from section 3 (no assumption row, no other domain unless the owner names one). Identity and Users come from the answers; every other section is `none stated (MVP)`. Record each `defaulted` id as an assumption: `node "$HOME/.claude/get-shit-done/bin/decisions.js" add --kind assumption --source new-project --question "<catalogue text>" --default "<value>" --reversibility costly`.
 
 **Adopt first.** When `context_gate.adoptable.brief` is non-null (a root `PRODUCT-BRIEF.md` exists, `.planning/PRODUCT-BRIEF.md` does not), run `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" project adopt-brief` (copy-if-absent, never overwrites) and record `adopted.from` as the source in your output; the adopted brief is then offered as the proposed answers below.
 
@@ -515,6 +521,10 @@ Use models from init: `researcher_model`, `synthesizer_model`, `roadmapper_model
 
 Ask in this order. Skip any question that detection already answers. Brownfield: propose each answer from `.planning/codebase/STACK.md` and `TESTING.md`, then confirm it.
 
+**MVP mode (`project.mode` is `mvp`), stack fit before question 1:** dispatch one `gsd-project-researcher` (`subagent_type: gsd-project-researcher`, model `researcher_model`) with `.planning/PRODUCT-BRIEF.md` and the output of `node "$T" mvp catalogue`. It reads no web page unless a need is a platform capability check. It returns `needs` (catalogue capability ids; a `web:` or `mobile:` prefix when one platform only), one reason line, and, when a need is in no stack, one proposed technology with its reason. Run `node "$T" mvp fit --answers '<json>' --needs <a,b> [--proposal <technology> --proposal-reason <reason>]`.
+- Exit 0: the stacks answer question 1 (a web stack → `web_ui: {}`, any stack → `backend: {}`); `names` is the chosen stack; step 4 adds the `## Stack Choice` section `<names>: <reason line>`.
+- Exit 1 (`deploy: false`): run `node "$HOME/.claude/get-shit-done/bin/decisions.js" add --kind assumption --source new-project --question "<owner_question.question>" --default "<owner_question.default>" --reversibility irreversible`. Then "Then" steps 3, 5, 6 and 7 wait for the owner's answer; auto mode stops here and names the id.
+
 1. **Preset.** One of `available_presets`, default `base`, written as `stack.preset`. The base deploys everything by default; there is nothing to opt into. Two questions decide the only gated groups:
    - "Does the project have a backend (server-side code that handles requests or stores data)?"
    - "Does it have a web UI?"
@@ -556,6 +566,16 @@ Ask in this order. Skip any question that detection already answers. Brownfield:
 Every `diff` call passes `--preset`: without it and without `stack.preset` the command exits 1 with `no preset`.
 
 **Auto mode:** both gated groups are on unless the idea document plainly rules one out (a command-line tool has no web UI). Record each "off" as an assumption with the decisions CLI, as in 4.5, with `--reversibility costly`. A `typecheck` or `lint` the idea document says does not exist is written as the literal `true`, with no assumption. A missing mandatory answer (`test_file`, `test_all`, `typecheck`, `lint`) becomes an assumption, with defaults taken from the detected package manifest. If nothing can be detected and the project has no code yet, write `none` for that key (an assumption is recorded); if it has code, stop and name the key; never invent a command. No UI QA driver (no `ui_qa` key written) → record an assumption: `node "$HOME/.claude/get-shit-done/bin/decisions.js" add --kind assumption --source new-project --question "UI QA driver: none, so no UI QA runs and ui_qa_ran is false each phase" --default "none" --reversibility costly`. `stack.style.rule_set` comes from the detected language. `stack.deploy.never_touch` not stated in the idea document → `[]`, recorded as an assumption with `--reversibility costly`: no deploy command is denied until the owner lists one. `osv-scanner` not found on PATH and a lockfile present → write `stack.cve.allow_missing_scanner: true` and record an assumption with `--reversibility costly`.
+
+## 5.7. MVP PRDs (MVP mode only)
+
+After 5.6 in MVP mode; sections 6-8 are skipped (the milestone from the PRDs is `/gsd:new-milestone`'s job).
+
+1. **Summary.** Before any PRD, show the owner: the core function, the target group, the platforms, `brief.risk_domains`, and the stack (its `names`, or the open owner question id).
+2. **Concepts (2 to 4, the catalogue `prd_count`).** The core-function journey first, then one concept per supporting area the answers need: accounts when `brief.needs` has `sign_in`, checkout when it has `hosted_checkout`, staff tools when the core function needs them. When only the core journey remains, split it at its first seam.
+3. **Drafting.** One `general-purpose` agent per concept (model `sonnet`; no GSD role runs prd-v2), at most 2 at once. Each follows `workflows/prd-v2.md` with `--coordinated --brief .planning/PRODUCT-BRIEF.md --siblings .planning/prds/pending --slug <slug>`; the concept text ends with `Core function: <x>.`
+4. **Check.** Run `decisions render`, then `node "$T" mvp prds <files>`. Print every `off_core` row as `Off-core MVP story: <slug> <story>` (reported, not kept silently). Stop on a count error.
+5. **Commit** the PRDs and DECISIONS.md in one commit.
 
 ## 6. Research Decision
 
@@ -1092,6 +1112,8 @@ node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create roadmap
 ```
 
 ## 9. Done
+
+**MVP mode:** the next step is `/gsd:new-milestone`, which builds the milestone from the PRDs of 5.7.
 
 Present completion summary:
 

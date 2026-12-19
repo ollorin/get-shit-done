@@ -1,0 +1,40 @@
+TAP version 13
+# Subtest: every gsd-tools command path named in agents, workflows and references is dispatched
+ok 1 - every gsd-tools command path named in agents, workflows and references is dispatched
+  ---
+  duration_ms: 1903.535584
+  type: 'test'
+  ...
+# Subtest: the sweep fails on a misspelled command and on a misspelled subcommand, and passes a real one
+ok 2 - the sweep fails on a misspelled command and on a misspelled subcommand, and passes a real one
+  ---
+  duration_ms: 847.130958
+  type: 'test'
+  ...
+# Subtest: every field a workflow's "Parse JSON for:" line names exists in the CLI sources; a misspelled one is reported
+ok 3 - every field a workflow's "Parse JSON for:" line names exists in the CLI sources; a misspelled one is reported
+  ---
+  duration_ms: 280.368666
+  type: 'test'
+  ...
+# Subtest: no shipped prose instructs a hand-edit of a state file
+ok 4 - no shipped prose instructs a hand-edit of a state file
+  ---
+  duration_ms: 69.688625
+  type: 'test'
+  ...
+# Subtest: the hand-edit predicate flags an instruction and passes a command and a prohibition
+ok 5 - the hand-edit predicate flags an instruction and passes a command and a prohibition
+  ---
+  duration_ms: 0.24775
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3302.782667
