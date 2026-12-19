@@ -1306,6 +1306,9 @@ function cmdConfigSet(cwd, keyPath, value, raw) {
   if ((keyPath === 'models.top' || keyPath === 'models.top_fallback') && !topModel.isAlias(parsedValue)) {
     error(`${keyPath} must be a model alias (e.g. opus), not a model id`);
   }
+  if (keyPath === 'project.mode' && !rigour.PROJECT_MODES.includes(parsedValue)) {
+    error('project.mode must be standard or mvp');
+  }
 
   // Load existing config or start with empty object
   let config = {};
@@ -10728,7 +10731,7 @@ function cmdVerifyStewardReturn(cwd, args) {
 
 // init plan-phase: notice only, never a block. A risk phase whose size passes the sizer limits (estimated or on-disk plans, success criteria),
 // or a configured wall-minute budget above twice the class default, prints one notice each.
-function sizerNotices(cwd, phase, planCount, risk) {
+function sizerNotices(cwd, phase, planCount, risk, mode) {
   const notices = [];
   if (risk.budget_class === 'risk') {
     const est = estimatePhaseSize({ requirements: rigour.phaseReqIds(cwd, phase), success_criteria: successCriteriaNumbers(getPhaseInvariantsText(cwd, phase)) });
@@ -10736,7 +10739,7 @@ function sizerNotices(cwd, phase, planCount, risk) {
     if (plans > PHASE_LIMITS.MAX_ESTIMATED_PLANS) notices.push(`risk phase ${phase} has ${plans} plans (sizer limit ${PHASE_LIMITS.MAX_ESTIMATED_PLANS}): the planner returns a split`);
     if (est.successCriteria > PHASE_LIMITS.MAX_SUCCESS_CRITERIA_PER_PHASE) notices.push(`risk phase ${phase} has ${est.successCriteria} success criteria (sizer limit ${PHASE_LIMITS.MAX_SUCCESS_CRITERIA_PER_PHASE}): the planner returns a split`);
   }
-  const base = phaseBudget.DEFAULTS[risk.budget_class].wall_minutes;
+  const base = phaseBudget.defaultsFor(mode)[risk.budget_class].wall_minutes;
   if (risk.budget_wall_minutes > 2 * base) notices.push(`budget override ${risk.budget_wall_minutes} min is ${Math.round((risk.budget_wall_minutes / base) * 10) / 10}x the ${risk.budget_class} default ${base}: split the phase instead`);
   return notices;
 }
@@ -10744,7 +10747,19 @@ function sizerNotices(cwd, phase, planCount, risk) {
 function initRiskFields(cwd, phase) {
   const level = rigour.resolveRigour(cwd, phase, getMilestoneInfo(cwd).version).rigour;
   const addons = riskAddons(cwd, phase, level);
-  return { risk_addons: addons, ...phaseBudget.budgetFields(cwd, phaseBudget.budgetClass({ rigour: level, riskAddons: addons })) };
+  const mode = projectModeFor(cwd, phase).project_mode;
+  return { risk_addons: addons, ...phaseBudget.budgetFields(cwd, phaseBudget.budgetClass({ rigour: level, riskAddons: addons }), mode) };
+}
+
+// project.mode (rigour.resolveProjectMode) of the phase; its notice goes to stderr once per init call.
+function projectModeFor(cwd, phase) {
+  return rigour.resolveProjectMode(cwd, findPhaseInternal(cwd, phase)?.directory ?? null);
+}
+
+function projectModeInitFields(cwd, phase, riskAddonsValue) {
+  const resolved = projectModeFor(cwd, phase);
+  if (resolved.project_mode_notice) process.stderr.write(`Notice: ${resolved.project_mode_notice}\n`);
+  return rigour.projectModeFields(resolved, riskAddonsValue);
 }
 
 const TOP_ROLES = new Set(['gsd-planner', 'gsd-verifier']);
@@ -10974,6 +10989,7 @@ function cmdInitExecutePhase(cwd, phase, includes, raw, gate) {
   if (stackLock.stack_notice) process.stderr.write(`Notice: ${stackLock.stack_notice}\n`);
 
   const migration = migrateOnInit(cwd);
+  const risk = initRiskFields(cwd, phase);
   const result = {
     ...migration,
     ...projectContext.contextFields(cwd),
@@ -10981,9 +10997,10 @@ function cmdInitExecutePhase(cwd, phase, includes, raw, gate) {
     ...autoModeFields(cwd),
     project_context: { legacy: gate?.legacy === true },
     ...rigour.resolveRigour(cwd, phase, getMilestoneInfo(cwd).version),
+    ...projectModeInitFields(cwd, phase, risk.risk_addons),
     phase_req_ids: rigour.phaseReqIds(cwd, phase),
     ...phaseRiskFields(cwd, phase),
-    ...initRiskFields(cwd, phase),
+    ...risk,
     phase_base: phaseBase(cwd, phaseInfo ? phaseInfo.phase_number : phase),
 
     // Models
@@ -11095,7 +11112,7 @@ function cmdInitPlanPhase(cwd, phase, includes, raw, gate) {
   const phaseInfo = findPhaseInternal(cwd, phase);
   const planned = phaseInfo ? null : roadmapPhaseFallback(cwd, phase);
   const risk = initRiskFields(cwd, phase);
-  const sizerNotice = sizerNotices(cwd, phase, phaseInfo?.plans?.length || 0, risk);
+  const sizerNotice = sizerNotices(cwd, phase, phaseInfo?.plans?.length || 0, risk, projectModeFor(cwd, phase).project_mode);
   for (const n of sizerNotice) process.stderr.write(`Notice: ${n}\n`);
 
   const result = {
@@ -11104,6 +11121,7 @@ function cmdInitPlanPhase(cwd, phase, includes, raw, gate) {
     ...autoModeFields(cwd),
     project_context: { legacy: gate?.legacy === true },
     ...rigour.resolveRigour(cwd, phase, getMilestoneInfo(cwd).version),
+    ...projectModeInitFields(cwd, phase, risk.risk_addons),
     phase_req_ids: rigour.phaseReqIds(cwd, phase),
     ...phaseRiskFields(cwd, phase),
     ...risk,
@@ -11984,7 +12002,7 @@ function cmdWorktree(cwd, args, raw) {
 function phaseBudgetStatus(cwd, phase, events) {
   const level = rigour.resolveRigour(cwd, phase, getMilestoneInfo(cwd).version).rigour;
   const cls = phaseBudget.budgetClass({ rigour: level, riskAddons: riskAddons(cwd, phase, level) });
-  return phaseBudget.status({ cwd, phase, cls, events });
+  return phaseBudget.status({ cwd, phase, cls, events, mode: projectModeFor(cwd, phase).project_mode });
 }
 
 // owner-gate request|status|approve|reject --kind composition|roadmap|pr [--milestone V] [--summary S] [--revise] [--spike-phases N,M --spike-roots p,q] [--by W] [--note N] [--owner-confirmed]

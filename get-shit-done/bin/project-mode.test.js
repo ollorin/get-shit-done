@@ -98,3 +98,96 @@ describe('project.mode is a known project key', () => {
     assert.ok(warnings.includes('unknown key: project.bogus'));
   });
 });
+
+describe('init, budget status and config-set carry the project mode', () => {
+  const RISK = '**Risk domains:** auth';
+  const planInit = () => json(['init', 'plan-phase', '1', '--legacy']);
+  const execInit = () => json(['init', 'execute-phase', '1', '--legacy']);
+  const setRoad = (body) => write('.planning/ROADMAP.md', road(body));
+  const riskProject = (mode) => setConfig({ project: { risk_domains: ['auth'], ...(mode ? { mode } : {}) } });
+
+  test('project_mode per config value; an unknown value adds a notice on stderr', () => {
+    assert.strictEqual(planInit().project_mode, 'standard');
+    setConfig({ project: { mode: 'standard' } });
+    assert.strictEqual(execInit().project_mode, 'standard');
+    setConfig({ project: { mode: 'mvp' } });
+    assert.strictEqual(execInit().project_mode, 'mvp');
+    setConfig({ project: { mode: 'mvpp' } });
+    const out = run(['init', 'execute-phase', '1', '--legacy', '--raw']);
+    const o = JSON.parse(out.stdout);
+    assert.strictEqual(o.project_mode, 'standard');
+    assert.ok(o.project_mode_notice.includes('"mvpp"'));
+    assert.ok(out.stderr.includes('Notice:'));
+  });
+
+  test('mvp init carries the reduced pipeline and the 45 minute budget; standard does not', () => {
+    setConfig({ project: { mode: 'mvp' } });
+    const o = planInit();
+    assert.strictEqual(o.mvp_pipeline.plan_check_rounds, 1);
+    assert.strictEqual(o.mvp_pipeline.test_steward, false);
+    assert.strictEqual(o.risk_policy, undefined);
+    assert.strictEqual(o.budget_wall_minutes, 45);
+    setConfig({});
+    const std = planInit();
+    assert.strictEqual(std.budget_wall_minutes, 90);
+    assert.strictEqual(std.mvp_pipeline, undefined);
+  });
+
+  test('a risk phase in mvp has the 75 minute budget and the risk policy with second_pass false', () => {
+    setRoad(RISK);
+    riskProject('mvp');
+    const o = execInit();
+    assert.strictEqual(o.budget_wall_minutes, 75);
+    assert.strictEqual(o.risk_policy.second_pass, false);
+    setConfig({ project: { risk_domains: ['auth'] } });
+    const std = execInit();
+    assert.strictEqual(std.budget_wall_minutes, 150);
+    assert.strictEqual(std.risk_policy, undefined);
+  });
+
+  test('standard output differs from mvp only by mvp_pipeline and risk_policy keys', () => {
+    setConfig({ project: { mode: 'mvp' } });
+    const mvpKeys = Object.keys(execInit()).filter((k) => k !== 'mvp_pipeline');
+    setConfig({});
+    const stdKeys = Object.keys(execInit());
+    assert.deepStrictEqual(stdKeys, mvpKeys);
+  });
+
+  test('auto mode is independent of the project mode', () => {
+    setConfig({ mode: 'yolo', project: { mode: 'mvp' } });
+    const yolo = execInit();
+    assert.strictEqual(yolo.auto_mode, true);
+    assert.strictEqual(yolo.project_mode, 'mvp');
+    setConfig({ mode: 'interactive', project: { mode: 'mvp' } });
+    const interactive = execInit();
+    assert.strictEqual(interactive.auto_mode, false);
+    assert.strictEqual(interactive.project_mode, 'mvp');
+  });
+
+  test('a budget override is kept in mvp; the sizer notice compares to the mvp default', () => {
+    setConfig({ project: { mode: 'mvp' }, workflow: { budget: { standard: { wall_minutes: 100 } } } });
+    const o = planInit();
+    assert.strictEqual(o.budget_wall_minutes, 100);
+    assert.ok(o.sizer_notice.some((n) => n.includes('2.2x the standard default 45')));
+    setConfig({ project: { mode: 'standard' }, workflow: { budget: { standard: { wall_minutes: 100 } } } });
+    assert.deepStrictEqual(planInit().sizer_notice, []);
+  });
+
+  test('budget status uses the mode default', () => {
+    setConfig({ project: { mode: 'mvp' } });
+    assert.strictEqual(json(['budget', 'status', '--phase', '1']).budget_wall_minutes, 45);
+    setConfig({});
+    assert.strictEqual(json(['budget', 'status', '--phase', '1']).budget_wall_minutes, 90);
+  });
+
+  test('config-set project.mode accepts only standard or mvp', () => {
+    setConfig({ project: { slug: 'demo' } });
+    const before = fs.readFileSync(path.join(dir, '.planning', 'config.json'), 'utf8');
+    const bad = run(['config-set', 'project.mode', 'mvpp']);
+    assert.strictEqual(bad.status, 1);
+    assert.ok(bad.stderr.includes('project.mode must be standard or mvp'));
+    assert.strictEqual(fs.readFileSync(path.join(dir, '.planning', 'config.json'), 'utf8'), before);
+    assert.strictEqual(run(['config-set', 'project.mode', 'mvp']).status, 0);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, '.planning', 'config.json'), 'utf8')).project.mode, 'mvp');
+  });
+});
