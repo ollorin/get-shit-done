@@ -7,7 +7,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const rigour = require('./rigour.js');
 const { makeProject, gsd, writeEvidence, completePhaseLikeWorkflow, phaseDir } = require('../../tests/helpers/roadmap-fixture.js');
-const { getHistory } = require('./execution-log.js');
+const { getHistory, appendEvent } = require('./execution-log.js');
 
 const TOOL = path.join(__dirname, 'gsd-tools.js');
 const setConfig = (dir, cfg) => fs.writeFileSync(path.join(dir, '.planning', 'config.json'), JSON.stringify(cfg));
@@ -65,6 +65,16 @@ describe('phase start pins the mode', () => {
     assert.strictEqual(pinned.length, 1);
     assert.strictEqual(pinned[0].project_mode, 'mvp');
     assert.strictEqual(gsd(dir, ['init', 'plan-phase', '1']).json.project_mode, 'mvp');
+  });
+
+  test('a parked phase restarted without a checkpoint re-pins the current mode', () => {
+    const dir = makeProject(PHASES, { project: { mode: 'mvp' } });
+    gsd(dir, ['roadmap', 'next', '--start']);
+    appendEvent(dir, { type: 'phase_parked', phase: '1', reason: 'test' });
+    setConfig(dir, { project: { mode: 'standard' } });
+    gsd(dir, ['roadmap', 'next', '--start', '--retry-parked']);
+    const pins = starts(dir, '1').filter((e) => e.project_mode !== undefined).map((e) => e.project_mode);
+    assert.deepStrictEqual(pins, ['mvp', 'standard']);
   });
 
   test('a project with no roadmap start reads config live and creates no store', () => {

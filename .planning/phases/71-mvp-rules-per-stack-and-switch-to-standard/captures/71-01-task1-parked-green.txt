@@ -1,0 +1,159 @@
+TAP version 13
+# Subtest: phase start pins the mode
+    # Subtest: a switch takes effect at the next phase start, and each phase keeps its own pin
+    ok 1 - a switch takes effect at the next phase start, and each phase keeps its own pin
+      ---
+      duration_ms: 4563.279166
+      type: 'test'
+      ...
+    # Subtest: a config edit made after a phase started does not change that phase
+    ok 2 - a config edit made after a phase started does not change that phase
+      ---
+      duration_ms: 1190.332959
+      type: 'test'
+      ...
+    # Subtest: scope_exit still forces standard on a pinned mvp phase, with the notice
+    ok 3 - scope_exit still forces standard on a pinned mvp phase, with the notice
+      ---
+      duration_ms: 1508.054459
+      type: 'test'
+      ...
+    # Subtest: a config edit made before a phase starts gives that phase standard
+    ok 4 - a config edit made before a phase starts gives that phase standard
+      ---
+      duration_ms: 1128.055334
+      type: 'test'
+      ...
+    # Subtest: a resumed start is not pinned again and keeps the original pin
+    ok 5 - a resumed start is not pinned again and keeps the original pin
+      ---
+      duration_ms: 2693.076708
+      type: 'test'
+      ...
+    # Subtest: a parked phase restarted without a checkpoint re-pins the current mode
+    ok 6 - a parked phase restarted without a checkpoint re-pins the current mode
+      ---
+      duration_ms: 1406.451333
+      type: 'test'
+      ...
+    # Subtest: a project with no roadmap start reads config live and creates no store
+    ok 7 - a project with no roadmap start reads config live and creates no store
+      ---
+      duration_ms: 609.512167
+      type: 'test'
+      ...
+    1..7
+ok 1 - phase start pins the mode
+  ---
+  duration_ms: 13099.922042
+  type: 'suite'
+  ...
+# Subtest: pinnedMode
+    # Subtest: reads the pin of the phase; undefined when the phase has none
+    ok 1 - reads the pin of the phase; undefined when the phase has none
+      ---
+      duration_ms: 0.942583
+      type: 'test'
+      ...
+    # Subtest: the latest pinned start wins
+    ok 2 - the latest pinned start wins
+      ---
+      duration_ms: 0.310333
+      type: 'test'
+      ...
+    1..2
+ok 2 - pinnedMode
+  ---
+  duration_ms: 2.0745
+  type: 'suite'
+  ...
+# Subtest: mvp_carryover
+    # Subtest: only the first standard phase after an MVP phase carries the MVP keys
+    ok 1 - only the first standard phase after an MVP phase carries the MVP keys
+      ---
+      duration_ms: 7188.89975
+      type: 'test'
+      ...
+    # Subtest: a project that never ran MVP has no mvp_carryover key on any init
+    ok 2 - a project that never ran MVP has no mvp_carryover key on any init
+      ---
+      duration_ms: 3698.954167
+      type: 'test'
+      ...
+    # Subtest: form check fails a carryover phase whose plans lack the section, and passes with it
+    ok 3 - form check fails a carryover phase whose plans lack the section, and passes with it
+      ---
+      duration_ms: 4049.862125
+      type: 'test'
+      ...
+    # Subtest: a phase that is not a carryover needs no section
+    ok 4 - a phase that is not a carryover needs no section
+      ---
+      duration_ms: 1088.396583
+      type: 'test'
+      ...
+    1..4
+ok 3 - mvp_carryover
+  ---
+  duration_ms: 16026.538084
+  type: 'suite'
+  ...
+# Subtest: mvpCarryover
+    # Subtest: lists the MVP phases before the first standard phase after them
+    ok 1 - lists the MVP phases before the first standard phase after them
+      ---
+      duration_ms: 0.638792
+      type: 'test'
+      ...
+    # Subtest: null for an mvp-resolved phase, a scope-exit phase (own pin mvp) and an empty set
+    ok 2 - null for an mvp-resolved phase, a scope-exit phase (own pin mvp) and an empty set
+      ---
+      duration_ms: 0.151708
+      type: 'test'
+      ...
+    1..2
+ok 4 - mvpCarryover
+  ---
+  duration_ms: 0.9275
+  type: 'suite'
+  ...
+# Subtest: shipped prose
+    # Subtest: the MVP section of rigour.md documents the switch and the carryover
+    ok 1 - the MVP section of rigour.md documents the switch and the carryover
+      ---
+      duration_ms: 0.905334
+      type: 'test'
+      ...
+    # Subtest: the planner and checker prompts carry mvp_carryover; the shared parse line does not
+    ok 2 - the planner and checker prompts carry mvp_carryover; the shared parse line does not
+      ---
+      duration_ms: 1.856292
+      type: 'test'
+      ...
+    # Subtest: the plan checker names the carryover dimension
+    ok 3 - the plan checker names the carryover dimension
+      ---
+      duration_ms: 1.072458
+      type: 'test'
+      ...
+    # Subtest: the agnostic lint passes on the edited prose
+    ok 4 - the agnostic lint passes on the edited prose
+      ---
+      duration_ms: 584.669417
+      type: 'test'
+      ...
+    1..4
+ok 5 - shipped prose
+  ---
+  duration_ms: 588.721375
+  type: 'suite'
+  ...
+1..5
+# tests 19
+# suites 5
+# pass 19
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 29973.611541
