@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "prd_count": { "min": 2, "max": 4 },
+  "questions": [
+    { "id": "core_function", "type": "text", "required": true, "text": "What is the one job the product does for its user?" },
+    { "id": "target_group", "type": "text", "required": true, "text": "Who is it for?" },
+    { "id": "platforms", "type": "choice", "options": { "web": ["web"], "mobile": ["mobile"], "both": ["web", "mobile"] }, "default": "web", "text": "Web, mobile or both?" },
+    { "id": "sign_in", "type": "yes_no", "default": true, "text": "Do users sign in?", "needs": ["sign_in"] },
+    { "id": "money_moves", "type": "yes_no", "default": true, "text": "Does money move (users pay or get paid)?", "needs": ["hosted_checkout"] }
+  ],
+  "inferred": [{ "id": "stores_user_data", "default": false }],
+  "risk_domains": [
+    { "id": "auth", "when_any": ["sign_in"] },
+    { "id": "payments", "when_any": ["money_moves"] },
+    { "id": "personal_data", "when_any": ["sign_in", "stores_user_data"] }
+  ],
+  "stacks": [
+    { "id": "cloudflare", "name": "Cloudflare Workers/Pages", "platform": "web", "capabilities": ["server_api", "sql_database", "file_storage", "cache", "background_jobs", "hosted_checkout"] },
+    { "id": "nextjs-supabase-redis", "name": "Next.js + Supabase + Redis", "platform": "web", "capabilities": ["server_api", "sql_database", "file_storage", "cache", "background_jobs", "hosted_checkout", "sign_in", "realtime"] },
+    { "id": "flutter-supabase", "name": "Flutter with Supabase", "platform": "mobile", "capabilities": ["server_api", "sql_database", "file_storage", "hosted_checkout", "sign_in", "realtime", "push_notifications", "camera", "location", "offline_storage"] }
+  ]
+}
