@@ -195,6 +195,7 @@ GSD stores project settings in `.planning/config.json`. Configure during `/gsd:n
 | Setting | Options | Default | What it controls |
 |---------|---------|---------|------------------|
 | `mode` | `yolo`, `interactive` | `interactive` | Auto-approve vs confirm at each step |
+| `project.mode` | `standard`, `mvp` | `standard` | Pipeline size. `mvp` skips discuss, test steward, docs update, demo script and UX sweep, runs one research and one plan-check round, and budgets 45 min (75 for risk phases). Any other value, and a phase whose plan sets `scope_exit: true`, runs `standard`. |
 | `granularity` | `coarse`, `standard`, `fine` | `standard` | Phase granularity — how finely scope is sliced (phases × plans) |
 | `parallelization.enabled` | `true` | Run independent plans in parallel |
 | `git.branching_strategy` | `none` | `phase` or `milestone` to create branches |
