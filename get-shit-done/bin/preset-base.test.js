@@ -90,6 +90,7 @@ describe('base preset: CLAUDE.md methodology (agnostic-M-03 3.1)', () => {
       ['docs/gsd/session-supervisor.md', 'whole', false],
       ['scripts/pre-pr-gate.sh', 'whole', false],
       ['scripts/lib/failed-files.mjs', 'whole', false],
+      ['scripts/lib/gate-ledger.sh', 'whole', false],
       ['scripts/validation/canary-gate.mjs', 'whole', false],
       ['scripts/validation/guard-registry.mjs', 'whole', false],
       ['scripts/validation/guards/sample-guard.mjs', 'whole', false],
@@ -427,6 +428,7 @@ describe('base preset: regression guard for the base deployment (agnostic-M-03 3
     'scripts/stack-lock.mjs',
     'scripts/pre-pr-gate.sh',
     'scripts/lib/failed-files.mjs',
+    'scripts/lib/gate-ledger.sh',
     'scripts/style-gate.mjs',
     'scripts/style-gate/scan.mjs',
     'scripts/style-gate/input-mutation.mjs',
@@ -500,6 +502,7 @@ describe('base preset: regression guard for the base deployment (agnostic-M-03 3
     'scripts/mutate/process.mjs',
     'scripts/pre-pr-gate.sh',
     'scripts/lib/failed-files.mjs',
+    'scripts/lib/gate-ledger.sh',
     'scripts/session-supervisor.sh',
     'scripts/stack-lock.mjs',
     'scripts/stack-lock.sh',
@@ -715,7 +718,7 @@ describe('base preset: regression guard for the base deployment (agnostic-M-03 3
   test('3.7 each base copy under .planning/.gsd-preset-base is byte-equal to its deployed file', () => {
     const root = initWith({});
     const mirrors = listTree(root).filter((f) => f.startsWith('.planning/.gsd-preset-base/'));
-    assert.strictEqual(mirrors.length, 114, 'one base copy per preset file (not the settings, gitignore or manifest)');
+    assert.strictEqual(mirrors.length, 115, 'one base copy per preset file (not the settings, gitignore or manifest)');
     for (const m of mirrors) {
       const dest = m.slice('.planning/.gsd-preset-base/'.length);
       assert.ok(fs.readFileSync(path.join(root, m)).equals(fs.readFileSync(path.join(root, dest))), dest);
@@ -761,7 +764,7 @@ describe('base preset: regression guard for the base deployment (agnostic-M-03 3
   test('3.7 guarded flags: every entry under .claude/hooks (lib included) and the five scripts is guarded; canaries.jsonl is not', () => {
     const { preset } = R.loadPreset(BASE);
     const mine = preset.files.filter((f) => f.dest.startsWith('.claude/hooks/') || GUARDED_SCRIPTS.includes(f.dest));
-    assert.strictEqual(mine.length, 39, '16 hook files and the 23 scripts');
+    assert.strictEqual(mine.length, 40, '16 hook files and the 24 scripts');
     for (const f of mine) assert.strictEqual(f.guarded, true, f.dest);
     for (const s of GUARDED_SCRIPTS) assert.ok(preset.files.some((f) => f.dest === s), `entry for ${s}`);
     assert.strictEqual(preset.files.find((f) => f.dest === 'scripts/validation/hook-canaries/canaries.jsonl').guarded, false);
@@ -994,7 +997,7 @@ describe('base preset: pilot, three throwaway projects (agnostic-M-07 7.2)', () 
     'scripts/lib/findings-register/telemetry.mjs', 'scripts/lib/reap-stale-test-processes.sh',
     'scripts/memory-guard.sh', 'scripts/mutate/classify.mjs', 'scripts/mutate/guards.mjs', 'scripts/mutate/mutate.mjs',
     'scripts/mutate/options.mjs', 'scripts/mutate/process.mjs', 'scripts/mutate/restore.mjs', 'scripts/mutate/selftest.mjs', 'scripts/mutate/window.mjs', 'scripts/mutate/worktree.mjs',
-    'scripts/pre-pr-gate.sh', 'scripts/lib/failed-files.mjs', 'scripts/reap-stale.sh', 'scripts/session-supervisor.sh', 'scripts/stack-lock.mjs', 'scripts/stack-lock.sh',
+    'scripts/pre-pr-gate.sh', 'scripts/lib/failed-files.mjs', 'scripts/lib/gate-ledger.sh', 'scripts/reap-stale.sh', 'scripts/session-supervisor.sh', 'scripts/stack-lock.mjs', 'scripts/stack-lock.sh',
     'scripts/style-gate.mjs', 'scripts/style-gate/dup.mjs', 'scripts/style-gate/input-mutation.mjs',
     'scripts/style-gate/rule-sets/generic.json', 'scripts/style-gate/rule-sets/js-ts.json', 'scripts/style-gate/rule-sets/python.json',
     'scripts/style-gate/scan.mjs', 'scripts/validation/adr-reconcile.mjs', 'scripts/validation/canaries/sample-guard.canaries.mjs',

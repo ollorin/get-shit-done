@@ -6,6 +6,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Pre-PR gate keeps a per-check ledger** (`scripts/lib/gate-ledger.sh`, sourced by `scripts/pre-pr-gate.sh` and usable by a project's own gate through `ledger_open`, `run_gate`, `ledger_final`, `ledger_save`). A rerun runs only the checks that are red or whose inputs changed; a `stack.gates` entry may declare `inputs`; `test_all` reruns only failed and affected files after a whole-suite run on the branch; a file red then green on the same inputs is a FLAKE-SUSPECT and a second one fails the gate. The marker needs every check green for the final tree, however the greens were reached. The ledger `.pre-pr-ledger` replaces `.pre-pr-passed.progress`.
+
 ### Fixed
 - **Base preset security rules from an adversarial campaign.** `handler-correctness.md`: cache key covers every input the cached value reads; step-up grant bound to the session epoch; webhook dedup on provider id plus event id; unknown body key is a 400; canonical identifiers replace the key-sanitisation paragraph; CORS paragraph shortened and adds the wildcard-never-credentialed and navigation-sink rules. `data-integrity.md`: no TRUNCATE for application roles. `testing.md`: a class control enumerates the inventory. Each project backs them with its own guard or test.
 - **igaming preset carries the project's `test:related` fix-loop sentence** in `rules/pre-pr-quality-gates.md` (overrides.sha256 updated), so the sync no longer conflicts with the project's edit of the same line.
