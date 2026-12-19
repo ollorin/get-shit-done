@@ -14597,6 +14597,13 @@ async function main() {
       break;
     }
 
+    case 'mvp': {
+      const r = require('./mvp-intake.js').runCli(args.slice(1), cwd);
+      writeStdoutSync(JSON.stringify(r.result, null, 2) + '\n');
+      process.exit(r.exitCode);
+      break;
+    }
+
     case 'eval-candidate': {
       const subcommand = args[1];
       if (subcommand === 'from-debug') {

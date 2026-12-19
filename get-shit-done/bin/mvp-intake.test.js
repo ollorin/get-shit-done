@@ -210,3 +210,72 @@ describe('shipped catalogue', () => {
     assert.deepStrictEqual(cat.prd_count, { min: 2, max: 4 });
   });
 });
+
+describe('gsd-tools mvp CLI', () => {
+  const { spawnSync, execFileSync } = require('child_process');
+  const os = require('os');
+  const GSD_TOOLS = path.join(__dirname, 'gsd-tools.js');
+  const DECISIONS = path.join(__dirname, 'decisions.js');
+  const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-mvp-'));
+  const mvpCli = (cwd, ...args) => spawnSync(process.execPath, [GSD_TOOLS, 'mvp', ...args], { encoding: 'utf8', cwd });
+  const fullAnswers = JSON.stringify(answersFor({}));
+  const prdFile = (dir, name, text) => {
+    fs.writeFileSync(path.join(dir, `${name}.md`), text);
+    return `${name}.md`;
+  };
+
+  test('auto stop: missing core input exits 1 and writes nothing', () => {
+    const dir = tmp();
+    const before = fs.readdirSync(dir);
+    const r = mvpCli(dir, 'brief', '--answers', '{"core_function":"x"}');
+    assert.strictEqual(r.status, 1, r.stderr);
+    assert.deepStrictEqual(JSON.parse(r.stdout).missing, ['target_group']);
+    assert.deepStrictEqual(fs.readdirSync(dir), before);
+    const full = mvpCli(dir, 'brief', '--answers', fullAnswers);
+    assert.strictEqual(full.status, 0, full.stderr);
+    assert.ok(JSON.parse(full.stdout).brief.risk_domains.includes('auth'));
+  });
+
+  test('web-only fit exits 0 with the first web stack', () => {
+    const r = mvpCli(tmp(), 'fit', '--answers', JSON.stringify(answersFor({ platforms: 'web', sign_in: false, money_moves: false })));
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(JSON.parse(r.stdout).stacks.map((s) => s.id), ['cloudflare']);
+  });
+
+  test('owner question recorded as an irreversible assumption, nothing deployed', () => {
+    const dir = tmp();
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('node', [GSD_TOOLS, 'state', 'migrate'], { cwd: dir });
+    const r = mvpCli(dir, 'fit', '--answers', JSON.stringify(answersFor({ platforms: 'mobile' })), '--needs', 'bluetooth_le', '--proposal', 'T', '--proposal-reason', 'R');
+    assert.strictEqual(r.status, 1, r.stderr);
+    const out = JSON.parse(r.stdout);
+    assert.strictEqual(out.deploy, false);
+    const q = out.owner_question;
+    const add = spawnSync(process.execPath, [DECISIONS, 'add', '--kind', q.kind, '--source', 'new-project', '--question', q.question, '--default', q.default, '--reversibility', q.reversibility, '--global', '--cwd', dir], { encoding: 'utf8' });
+    assert.strictEqual(add.status, 0, add.stderr + add.stdout);
+    const list = spawnSync(process.execPath, [DECISIONS, 'list', '--cwd', dir], { encoding: 'utf8' });
+    assert.ok(list.stdout.includes(q.question), list.stdout);
+    assert.ok(list.stdout.includes('(assumed, irreversible)'), list.stdout);
+  });
+
+  test('PRD check: all-core pair exits 0; an off-core MVP story exits 1 and is named', () => {
+    const dir = tmp();
+    const ok1 = prdFile(dir, 'a', prdText(['US-1'], [storyLine('US-1', true)]));
+    const ok2 = prdFile(dir, 'b', prdText(['US-1'], [storyLine('US-1', true)]));
+    const good = mvpCli(dir, 'prds', ok1, ok2);
+    assert.strictEqual(good.status, 0, good.stderr);
+    assert.strictEqual(JSON.parse(good.stdout).count, 2);
+    const off = prdFile(dir, 'c', prdText(['US-2'], [storyLine('US-2', false)]));
+    const bad = mvpCli(dir, 'prds', ok1, off);
+    assert.strictEqual(bad.status, 1, bad.stderr);
+    assert.deepStrictEqual(JSON.parse(bad.stdout).off_core, [{ slug: 'c', story: 'US-2' }]);
+  });
+
+  test('usage and unreadable inputs exit 2; a valid call exits 0', () => {
+    const dir = tmp();
+    assert.strictEqual(mvpCli(dir, 'bogus').status, 2);
+    assert.strictEqual(mvpCli(dir, 'brief', '--answers', '{').status, 2);
+    assert.strictEqual(mvpCli(dir, 'prds', 'missing.md').status, 2);
+    assert.strictEqual(mvpCli(dir, 'catalogue').status, 0);
+  });
+});
