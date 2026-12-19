@@ -11291,7 +11291,7 @@ function cmdInitNewProject(cwd, raw) {
     ...topModelFields(cwd),
     ...projectContext.contextFields(cwd),
     ...autoModeFields(cwd),
-    available_presets: projectContext.availablePresets(path.join(__dirname, '..', 'presets')),
+    available_presets: projectContext.availablePresets(path.join(__dirname, '..', 'presets'), rigour.resolveProjectMode(cwd, null).project_mode),
     context_gate: projectContext.contextGate(cwd, { legacy: false }),
 
     // Models

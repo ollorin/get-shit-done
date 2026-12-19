@@ -11,6 +11,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { MVP_PRESETS } = require('./project-deploy-render.js');
 const { loadProfile, getProfileValue, validateProfile, KNOWN_CAPABILITY_KEYS, ACKNOWLEDGEABLE_COMMANDS, isNotConfigured } = require('./project-profile.js');
 
 const BRIEF_REL = '.planning/PRODUCT-BRIEF.md';
@@ -115,7 +116,7 @@ function contextFields(cwd) {
   };
 }
 
-function availablePresets(presetsRoot) {
+function availablePresets(presetsRoot, mode = 'standard') {
   let entries;
   try {
     entries = fs.readdirSync(presetsRoot, { withFileTypes: true });
@@ -124,6 +125,7 @@ function availablePresets(presetsRoot) {
   }
   return entries
     .filter((e) => e.isDirectory() && e.name !== NOT_A_PRESET && fs.existsSync(path.join(presetsRoot, e.name, 'preset.json')))
+    .filter((e) => mode !== 'mvp' || MVP_PRESETS.includes(e.name))
     .map((e) => e.name)
     .sort();
 }
@@ -229,4 +231,4 @@ const requireStackLock = (cwd, env) => (stackLockFields(cwd).stack_lock_enforced
   ? { ok: false, error: 'stack lock not held: run this under `scripts/stack-lock.sh --label <name> -- <command>` (workflow.stack_lock.enforce is on)' }
   : { ok: true });
 
-module.exports = { stackLockFields, requireStackLock, contextFields, effectiveRiskDomains, riskDomainsFor, availablePresets, adoptBrief, contextGate, gateFailure, gateStderr, uiQaMode, testCommandConfigured };
+module.exports = { stackLockFields, requireStackLock, contextFields, effectiveRiskDomains, riskDomainsFor, availablePresets, MVP_PRESETS, adoptBrief, contextGate, gateFailure, gateStderr, uiQaMode, testCommandConfigured };

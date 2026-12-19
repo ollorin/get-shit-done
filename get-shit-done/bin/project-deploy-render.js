@@ -5,7 +5,7 @@ const path = require('path');
 
 const PLACEHOLDER_RE = /\{\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)\}\}/g;
 const PRESET_KEYS = new Set(['name', 'version', 'description', 'files', 'settings_fragment']);
-const FILE_KEYS = new Set(['src', 'dest', 'kind', 'render', 'capability', 'guarded']);
+const FILE_KEYS = new Set(['src', 'dest', 'kind', 'render', 'capability', 'guarded', 'mode']);
 const FRAGMENT_KEYS = new Set(['permissions', 'hooks']);
 const PERMISSION_KEYS = new Set(['allow', 'deny', 'ask']);
 const NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
@@ -108,7 +108,7 @@ function checkSource(presetDir, realRoot, rel) {
 
 function normalizeFile(entry, presetDir, realRoot) {
   if (!isPlainObject(entry)) return { entry: null, errors: ['file entry must be an object'] };
-  const { src, dest, kind = 'whole', render = true, capability = null, guarded = false } = entry;
+  const { src, dest, kind = 'whole', render = true, capability = null, guarded = false, mode = null } = entry;
   const errors = [
     ...Object.keys(entry).filter((k) => !FILE_KEYS.has(k)).map((k) => `unknown file key: ${k}`),
     ...[checkSource(presetDir, realRoot, src)].filter(Boolean),
@@ -117,8 +117,9 @@ function normalizeFile(entry, presetDir, realRoot) {
     ...(typeof render === 'boolean' ? [] : [`render must be a boolean: ${String(src)}`]),
     ...(capability === null || isNonEmptyString(capability) ? [] : [`invalid capability: ${String(capability)}`]),
     ...(typeof guarded === 'boolean' ? [] : [`guarded must be a boolean: ${String(src)}`]),
+    ...(mode === null || mode === 'mvp' ? [] : [`invalid mode: ${String(mode)}`]),
   ];
-  return { entry: errors.length === 0 ? { src, dest, kind, render, capability, guarded } : null, errors };
+  return { entry: errors.length === 0 ? { src, dest, kind, render, capability, guarded, mode } : null, errors };
 }
 
 function duplicateDestErrors(dests) {
@@ -238,6 +239,12 @@ function renderFragment(presetDir, rel, config) {
   };
 }
 
+// Only the exact value `mvp` selects the MVP overlay; any other value is standard (fail closed).
+// Presets an MVP project may deploy (A-n1v25v): the one owner of this list. Kept in this leaf module so
+// project-context.js and project-deploy.js both import it without a require cycle.
+const MVP_PRESETS = Object.freeze(['base']);
+const projectModeOf = (config) => (ownValue(ownValue(config, 'project'), 'mode') === 'mvp' ? 'mvp' : 'standard');
+
 function renderPreset(presetDir, config) {
   const loaded = loadPreset(presetDir);
   if (!loaded.ok) {
@@ -251,12 +258,15 @@ function renderPreset(presetDir, config) {
     };
   }
   const { preset } = loaded;
+  const mode = projectModeOf(config);
+  const cfg = { ...config, project: { ...ownValue(config, 'project'), mode } };
   const stackCaps = ownValue(ownValue(config, 'stack'), 'capabilities');
-  const included = preset.files.filter((f) => f.capability === null || isPlainObject(ownValue(stackCaps, f.capability)));
-  const fileResults = included.map((f) => renderFile(presetDir, f, config));
+  const included = preset.files.filter((f) => (f.capability === null || isPlainObject(ownValue(stackCaps, f.capability)))
+    && (f.mode === null || f.mode === mode));
+  const fileResults = included.map((f) => renderFile(presetDir, f, cfg));
   const fragment = preset.settings_fragment === null
     ? { settings: null, errors: [] }
-    : renderFragment(presetDir, preset.settings_fragment, config);
+    : renderFragment(presetDir, preset.settings_fragment, cfg);
   const errors = [...fileResults.flatMap((r) => r.errors), ...fragment.errors];
   return {
     ok: errors.length === 0,
@@ -268,4 +278,4 @@ function renderPreset(presetDir, config) {
   };
 }
 
-module.exports = { PLACEHOLDER_RE, renderText, destKey, validateDest, loadPreset, renderPreset };
+module.exports = { PLACEHOLDER_RE, renderText, destKey, validateDest, loadPreset, renderPreset, projectModeOf, MVP_PRESETS };
