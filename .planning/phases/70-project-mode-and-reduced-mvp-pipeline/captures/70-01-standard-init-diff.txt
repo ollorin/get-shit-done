@@ -1,0 +1,18 @@
+# 70-01 Task 4: standard init output, base 6a17e4aa vs HEAD; a fresh fixture per run (no project.mode); macOS has no timeout binary, run without it
+$ init plan-phase base rc=0
+$ init plan-phase head rc=0
+$ diff init plan-phase base head
+44a45
+>   "project_mode": "standard",
+rc=1
+$ init execute-phase base rc=0
+$ init execute-phase head rc=0
+$ diff init execute-phase base head
+46a47
+>   "project_mode": "standard",
+52c53
+<   "phase_base": "6d5103a835f96cde92ff49408bc4f543306bbd40",
+---
+>   "phase_base": "c23c3723fa899ad2d811f56ca52b9660bba91b6f",
+rc=1
+# note: the phase_base line differs only because each run makes its own fixture commit (its SHA is the fixture's); the rest of the output is identical. Result: the only added line per init is project_mode.
