@@ -527,14 +527,14 @@ describe('73-01 new-milestone MVP branch (shipped text)', () => {
 describe('73-01 ready build and delivery record (shipped text)', () => {
   const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
   const ER = read('workflows/execute-roadmap.md');
-  const A2 = ER.slice(ER.indexOf('**A2. MVP ready build'), ER.indexOf('**B. Pull request**'));
+  const A0 = ER.slice(ER.indexOf('**A0. MVP ready build'), ER.indexOf('**A. Pre-PR quality gates**'));
 
-  test('A2 ready build sits between A and B and names the record, the file and the credential', () => {
-    const start = ER.indexOf('**A2. MVP ready build');
-    assert.ok(start > ER.indexOf('**A. Pre-PR'), 'after A');
-    assert.ok(start < ER.indexOf('**B. Pull request**'), 'before B');
+  test('A0 ready build sits after the completion heading and before the pre-PR gate, and names the record, the file and the credential', () => {
+    const start = ER.indexOf('**A0. MVP ready build');
+    assert.ok(start > ER.indexOf('<step name="completion">'), 'inside completion');
+    assert.ok(start < ER.indexOf('**A. Pre-PR quality gates**'), 'before the gate, so the push marker is not spent on the build');
     for (const text of ['mvp record', '-DELIVERY.md', 'credential_env', 'NOT DELIVERED']) {
-      assert.ok(A2.includes(text), text);
+      assert.ok(A0.includes(text), text);
     }
   });
   test('the initialize parse list carries project_mode', () => {
