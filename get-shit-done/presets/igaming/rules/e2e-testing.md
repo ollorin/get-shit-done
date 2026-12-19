@@ -101,8 +101,9 @@ Tier 2 account; no reuse of a mutated account between mutating scenarios.**
 
 | Scenario asserts | Account requirement |
 |---|---|
-| Balance is numeric / not `NaN` / ≥ N rows (value-insensitive) | May share a wallet-written account |
+| Balance is numeric / not `NaN` / ≥ N rows (value-insensitive) | May share a wallet-written account that is NOT a `STATIC_KNOWN_ACCOUNTS` seed account |
 | A balance VALUE, a DELTA, or a specific balance-change push | Own `provisionAccount()` account, declared in `mutatesAccountState` |
+| Any wallet write (wallet helper or spin/bet/cashout/deposit/withdraw click) on a seed account | Own `provisionAccount()` account; G9 `seed-wallet-write` fails otherwise |
 
 On a shared account a sibling's credit makes "balance changed" true even when the bet was never
 debited — the suite goes green over the money bug it exists to catch. Do not migrate format-only

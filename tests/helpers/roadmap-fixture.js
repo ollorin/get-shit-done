@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { migrateBeforeWriter } = require('./store-fixture.js');
+const { listHeadInSummaries } = require('./summary-listing.js');
 
 const TOOLS = path.join(__dirname, '..', '..', 'get-shit-done', 'bin', 'gsd-tools.js');
 const SUMMARY_OK = '# Summary\n\n## Self-Check: PASSED\n';
@@ -62,6 +63,7 @@ function writeEvidence(dir, n, { verification = 'passed', summary = true, outcom
   if (verification) fs.writeFileSync(path.join(pd, `${padded}-VERIFICATION.md`), `---\nstatus: ${verification}\n---\n# Verification\n`);
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '--allow-empty', '-m', `feat(${padded}-01): work`);
+  listHeadInSummaries(dir);
   const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: dir, encoding: 'utf-8' }).trim();
   if (summary && outcome) gsd(dir, ['plan', 'complete', `${padded}-01`, '--self-check', 'passed', '--commit', sha]);
   if (verification) gsd(dir, ['phase', 'verdict', String(n), '--status', verification, '--commit', sha]);

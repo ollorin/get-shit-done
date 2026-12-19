@@ -8,7 +8,7 @@ metadata:
   modified: 2026-11-04T12:34:14.901Z
 ---
 
-Inside a plan and fix loops run only affected test files plus the single bucket containing them, once. One full `scripts/preflight.sh` per phase on the final phase tree (before Sonnet pre-verification). The "twice green" all-bucket pass runs once at phase end / before the PR; `--skip-twice` OK for intermediate checks. Cheap gates (test:ci coverage for touched libs, deno check, lint, fmt, fp-gate) run on their own and early.
+Inside a plan and fix loops run only affected test files plus the single bucket containing them, once. One full `scripts/preflight.sh` per phase on the final phase tree (before Sonnet pre-verification). The "twice green" all-bucket pass runs once at phase end / before the PR; a rerun runs only red gates; green gates carry over (gate ledger). Cheap gates (test:ci coverage for touched libs, deno check, lint, fmt, fp-gate) run on their own and early.
 
 **Why:** 401-13 ran preflight 5 times (r1-r5, 25+ min each) holding the shared stack lock and starved 402-11 for ~60 min; the libs/application coverage gate failure would have been caught in seconds by running test:ci alone.
 

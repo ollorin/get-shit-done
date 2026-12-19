@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { makeProject, gsd, git, phaseDir, events, append } = require('./helpers/roadmap-fixture.js');
+const { listHeadInSummaries } = require('./helpers/summary-listing.js');
 const spikeCheck = require('../get-shit-done/bin/spike-check.js');
 const reviewGate = require('../get-shit-done/bin/review-gate.js');
 const box = require('../get-shit-done/bin/roadmap-box.js');
@@ -28,6 +29,7 @@ describe('R3-1: "closed earlier" is the phase_complete event, never the ROADMAP 
     write(dir, 'src/a.js', 'x');
     git(dir, 'add', '-A');
     git(dir, 'commit', '-q', '-m', 'feat(01-01): work');
+    listHeadInSummaries(dir);
     return { dir, pd };
   };
   const gate = (dir) => gsd(dir, ['verify', 'phase-gate', '1']).json;

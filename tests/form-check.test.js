@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { makeProject, gsd, writeEvidence, git } = require('./helpers/roadmap-fixture.js');
+const { listHeadInSummaries } = require('./helpers/summary-listing.js');
 
 const dirs = [];
 const project = () => { const d = makeProject([{ n: '1', name: 'one' }], {}); dirs.push(d); return d; };
@@ -62,12 +63,15 @@ describe('verify form', () => {
     const dir = project();
     const pd = setPlan(dir, plan('01'));
     fs.writeFileSync(path.join(pd, '01-01-SUMMARY.md'), '# S\n\nSee D-34 and src/a.ts:12.\n\n## Self-Check: PASSED\n');
+    listHeadInSummaries(dir);
     assert.deepStrictEqual(gateForm(dir), []);
     fs.writeFileSync(path.join(pd, '01-01-SUMMARY.md'), '# S\n\nper DECISIONS.md:248\n\n## Self-Check: PASSED\n');
+    listHeadInSummaries(dir);
     const errs = gateForm(dir);
     assert.deepStrictEqual(errs.map((e) => e.check), ['line_cite']);
     assert.match(errs[0].message, /DECISIONS\.md:248/);
     fs.writeFileSync(path.join(pd, '01-01-SUMMARY.md'), '# S\n\n## Self-Check: PASSED\n');
+    listHeadInSummaries(dir);
     fs.writeFileSync(path.join(pd, '01-VERIFICATION.md'), '---\nstatus: passed\n---\nfinding: DECISIONS.md:12\n');
     fs.writeFileSync(path.join(pd, '01-REVIEW.md'), 'ROADMAP.md:9\n');
     fs.writeFileSync(path.join(dir, '.planning', 'DECISIONS.jsonl'), JSON.stringify({ id: 'D-01', kind: 'decision', phases: ['1'], answer: 'see ROADMAP.md:12' }) + '\n');

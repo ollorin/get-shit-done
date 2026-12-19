@@ -9,6 +9,7 @@ const path = require('path');
 const { execSync, execFileSync } = require('child_process');
 
 const { migrateBeforeWriter, migrateFixture } = require('../../tests/helpers/store-fixture.js');
+const { listHeadInSummaries } = require('../../tests/helpers/summary-listing.js');
 
 const TOOLS_PATH = path.join(__dirname, 'gsd-tools.js');
 
@@ -75,6 +76,7 @@ function gitCommitAll(dir, message) {
   }
   execSync('git add -A', { cwd: dir, stdio: 'pipe' });
   execSync(`git commit -q --allow-empty -m "${message}"`, { cwd: dir, stdio: 'pipe' });
+  listHeadInSummaries(dir);
 }
 
 const SELF_CHECK_PASSED_SUMMARY = '# Summary\n\n## Self-Check: PASSED\n';
@@ -4585,8 +4587,7 @@ describe('verify phase-gate command (Phase 45-01)', () => {
   // this is exactly the convention collectPhaseTouchedFiles's `git log --grep`
   // walk depends on.
   function commitAll(message) {
-    execSync('git add -A', { cwd: tmpDir, stdio: 'pipe' });
-    execSync(`git commit -q --allow-empty -m "${message}"`, { cwd: tmpDir, stdio: 'pipe' });
+    gitCommitAll(tmpDir, message);
   }
 
   // Like runGsdTools but also surfaces the real process exit code (needed here
@@ -4900,8 +4901,7 @@ describe('diff-based HAS_UI detection matrix (Phase 45-02)', () => {
   }
 
   function commitAll(message) {
-    execSync('git add -A', { cwd: tmpDir, stdio: 'pipe' });
-    execSync(`git commit -q --allow-empty -m "${message}"`, { cwd: tmpDir, stdio: 'pipe' });
+    gitCommitAll(tmpDir, message);
   }
 
   function runPhaseGate(phaseArg, cwd) {
@@ -5501,6 +5501,7 @@ describe('phase-gate full matrix + HAS_UI integration (Phase 45-05 Task 1)', () 
     }
     if (summary !== null) {
       fs.writeFileSync(path.join(phaseDir, `45-${planNum}-SUMMARY.md`), summary);
+      listHeadInSummaries(tmpDir);
     }
     if (deferred !== undefined) {
       seedWaivers(tmpDir, '45', deferred);
@@ -5679,6 +5680,7 @@ describe('phase-gate full matrix + HAS_UI integration (Phase 45-05 Task 1)', () 
     );
     execSync('git add -A', { cwd: tmpDir, stdio: 'pipe' });
     execSync('git commit -q --allow-empty -m "feat(45-01): overwrite plan with malformed frontmatter"', { cwd: tmpDir, stdio: 'pipe' });
+    listHeadInSummaries(tmpDir);
 
     const result = runPhaseGate('45', tmpDir);
     assert.strictEqual(result.success, false, 'should not throw/crash the process');
@@ -5930,6 +5932,7 @@ describe('deferred add/list <-> phase-gate composition integration (Phase 45-05 
     execSync('git add -A', { cwd: tmpDir, stdio: 'pipe' });
     execSync('git commit -q --allow-empty -m "feat(45-01): fixture missing verification"', { cwd: tmpDir, stdio: 'pipe' });
     fs.writeFileSync(path.join(phaseDir, '45-01-SUMMARY.md'), SELF_CHECK_PASSED_SUMMARY);
+    listHeadInSummaries(tmpDir);
     return phaseDir;
   }
 
@@ -6028,8 +6031,7 @@ describe('verify e2e-gaps + gap-aware e2e_plan check (Phase 46-01)', () => {
   }
 
   function commitAll(message) {
-    execSync('git add -A', { cwd: tmpDir, stdio: 'pipe' });
-    execSync(`git commit -q --allow-empty -m "${message}"`, { cwd: tmpDir, stdio: 'pipe' });
+    gitCommitAll(tmpDir, message);
   }
 
   // Surfaces the real process exit code -- `verify e2e-gaps` uses distinct
@@ -6358,8 +6360,7 @@ describe('verify test-content classification matrix (Phase 46-03 Task 2)', () =>
   }
 
   function commitAll(message) {
-    execSync('git add -A', { cwd: tmpDir, stdio: 'pipe' });
-    execSync(`git commit -q --allow-empty -m "${message}"`, { cwd: tmpDir, stdio: 'pipe' });
+    gitCommitAll(tmpDir, message);
   }
 
   test('requirement declared only by a non-tdd plan -> not_applicable, excluded from passed (passed: true)', () => {
@@ -7348,8 +7349,7 @@ describe('Phase 46 cross-cutting integration (Phase 46-04 Task 2)', () => {
   }
 
   function commitAll(message) {
-    execSync('git add -A', { cwd: tmpDir, stdio: 'pipe' });
-    execSync(`git commit -q --allow-empty -m "${message}"`, { cwd: tmpDir, stdio: 'pipe' });
+    gitCommitAll(tmpDir, message);
   }
 
   function writePlan(phaseDir, planNum, { tdd = false, requirements = [] } = {}) {

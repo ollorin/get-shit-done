@@ -11,11 +11,13 @@ paths:
 
 **WARNING:** NO DIRECT DB CHANGES - Use migrations only
 
-- Every forward migration ships a `ROLLBACK_<ts>_<name>.sql` pair in the same directory, and both have been applied once before review.
+- Every forward migration ships a `ROLLBACK_<ts>_<name>.sql` pair in the same directory. A wallet, payments, auth or RNG migration also proves the round trip live before review: apply it by a real `supabase db reset`, run its ROLLBACK_ file, reset again; other migrations are waived from the round trip (CEO-ANSWERS item 8).
 - Never edit a migration that has been applied anywhere — add a new one. Take the next free timestamp above HEAD's max at commit time; two files never share a version prefix.
 - **A migration-defined function counts as working only after it has EXECUTED.** Apply it via a real `supabase db reset` and call each branch once against seeded rows before review or any PASSED claim. A regex/text test over SQL, including a migration self-assertion's own TS test, is never evidence — PL/pgSQL compiles bodies lazily, so a function can create cleanly and raise on every call. A migration self-assertion
   matches comment-stripped text, scoped to its own block, and has been seen to fire.
+- Apply migrations only via the standard mechanism (`supabase db push --local` / `db reset`), never psql; a psql-applied migration has no `schema_migrations` row and is not clean-room proof.
 - Migrations live in `apps/api/migrations/`. `apps/api/supabase/migrations` is a symlink to it (git mode 120000); never replace it with a real directory.
+- Baseline files `20260101000NNN_baseline_*.sql` hold the schema up to `FREEZE_VERSION` (`scripts/lib/migration-freeze.ts:7`); they are never edited and have no `ROLLBACK_` pair (A-510). Retired migrations live in `apps/api/retired-migrations/` and are never applied.
 - Apply to the shared local stack incrementally with `supabase db push --local` under `.tmp/local-stack.lock`. Every write here hot-reloads the edge runtime, and ad-hoc `psql` probes need lock/statement timeouts — see `testing.md` → "Shared Local Stack".
 - **A replacement function starts from the live body:** copy the base of a `CREATE OR REPLACE FUNCTION`, and of its `ROLLBACK_*`, from `pg_get_functiondef` after a fresh `db reset`, never from the last `CREATE` in source (a later migration or an apply-time `DO` block may have rewritten it).
 
@@ -59,7 +61,7 @@ CREATE POLICY "service_role full access" ON my_schema.my_table
 to any role and a `BEFORE UPDATE OR DELETE` trigger that raises. Enforce it on the base table,
 never on one view over it.
 
-Ledger and balance tables get no INSERT/UPDATE/DELETE/TRUNCATE grant to any application role and no default privilege (writers are postgres-owned SECURITY DEFINER RPCs); a status column has an allow-listed transition trigger.
+Ledger and balance tables get no INSERT/UPDATE/DELETE/TRUNCATE grant to any application role and no default privilege (writers are postgres-owned SECURITY DEFINER RPCs); a status column has an allow-listed transition trigger. No new migration grants TRUNCATE (or `ALL` on tables, default privileges included) to an application role (`findTruncateGrants`, `scripts/migration-security-gate.ts:613`; live ATK-L8-28, `attack/l8-db-plane/r2-privilege.ts`).
 
 ## PostgreSQL Role Grant Policy (SECURITY CRITICAL)
 
@@ -152,10 +154,11 @@ with PGRST202.
 
 ## Seed Config Values
 
-**WARNING:** `seed/001_configurations.sql` (staged) must use real local values for
+**WARNING:** `seed/001_configurations.sql` (not applied by `db reset`: `apps/api/supabase/config.toml:70` `sql_paths` lists only 007 and `seed.sql`; applied separately per `docs/migrations/local-workflow.md`) must use real local values for
 `cache_invalidation_function_url`. No seed inserts a `service_role_key` configuration row since 404-09; the
 demo key exists only as the vault secret `SUPABASE_SERVICE_ROLE_KEY` in the local-only
-`seed/007_local_vault_secrets.sql`. The cache triggers swallow a missing config row (`20260325000100`).
+`seed/007_local_vault_secrets.sql`. The games_catalog cache-invalidation triggers no longer exist
+(dropped by `20261201040000_412_games_catalog_guc_trust_and_cache_trigger_drop.sql:104-107`).
 
 ## Deleting a `configurations` row requires `set_rollback_mode()`
 
@@ -201,7 +204,7 @@ first and include them in the INSERT (e.g. `kyc.player_substatus_log.overall_sta
 `kyc_evaluate_rules`).
 
 **Lock before check (TOCTOU):** read-then-write on shared state takes `SELECT ... FOR UPDATE`
-before the check; an idempotent-replay lookup happens under that lock, not before it.
+before the check; an idempotent-replay lookup happens under that lock, not before it. A PostgREST `.update()`/`.delete()` that follows a status check on the same row filters on the checked status and returns rows, so a concurrent change refuses.
 
 **Compare-and-set counts rows:** a conditional `UPDATE ... WHERE <expected state>` that gates money
 or a state transition checks the affected-row count; zero rows is a refusal, never success. A

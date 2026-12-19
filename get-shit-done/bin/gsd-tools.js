@@ -227,6 +227,7 @@ const formCheck = require('./form-check.js');
 const testWorklist = require('./test-worklist.js');
 const contextUsageLib = require('./context-usage.js');
 const reviewGate = require('./review-gate.js');
+const summaryCommits = require('./summary-commits.js');
 const spikeCheck = require('./spike-check.js');
 const roadmapBox = require('./roadmap-box.js');
 const planStamp = require('./plan-stamp.js');
@@ -6699,6 +6700,18 @@ function collectPhaseEvidenceErrors(cwd, phaseNumber, phaseDir, dirFiles, opts =
       errors.push(`Plan ${phaseNumber}-${w.plan} has no commits reachable from HEAD with the subject tag "(${phaseNumber}-${w.plan})"`);
     } else if (w.warning === 'untagged_commits' && !closedEarlier) {
       errors.push(`Plan ${phaseNumber}-${w.plan} has commits not tagged in the subject: the required form is "type(${phaseNumber}-${w.plan}): ..." (found: ${w.subjects.join(' | ')})`);
+    }
+  }
+  // A SUMMARY's commit list must reconcile with the plan's tagged commits (A-507: form, not work); closed phases keep their rules.
+  if (!closedEarlier) {
+    for (const planFile of planFiles) {
+      const summaryFile = planFile.replace(/-PLAN\.md$/i, '-SUMMARY.md');
+      if (!dirFiles.includes(summaryFile)) continue;
+      const planNum = planOverlap.planNumOf(planFile);
+      const tagged = reviewGate.phaseCommits(execGit, cwd, phaseNumber, planNum).map((c) => c.sha);
+      const resolves = (t) => tagged.some((sha) => sha.startsWith(t)) || execGit(cwd, ['cat-file', '-t', t]).stdout.trim() === 'commit';
+      const summaryText = safeReadFile(path.join(phaseDir, summaryFile)) || '';
+      for (const e of summaryCommits.summaryCommitsErrors({ summaryText, tagged, resolves })) pushForm(summaryFile, e.code, `Plan ${phaseNumber}-${planNum}: ${e.detail}`);
     }
   }
   // A spike has no separate review file: its {N}-VERIFICATION.md (the merged final review) is the record, checked below.
