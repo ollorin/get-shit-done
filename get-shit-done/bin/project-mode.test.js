@@ -61,6 +61,16 @@ describe('resolveProjectMode', () => {
     write(`${phaseDir}/70-02-PLAN.md`, '---\nscope_exit: false\n---\n# Plan\n');
     assert.deepStrictEqual(rigour.resolveProjectMode(dir, phaseDir), { project_mode: 'mvp', project_mode_notice: null });
   });
+
+  test('a plan whose frontmatter cannot be parsed fails closed to standard with a notice naming it', () => {
+    setConfig({ project: { mode: 'mvp' } });
+    const phaseDir = '.planning/phases/70-x';
+    write(`${phaseDir}/70-01-PLAN.md`, '---\nscope_exit: false\n---\n# Plan\n');
+    write(`${phaseDir}/70-02-PLAN.md`, '---\nscope_exit: [true\n---\n# Plan\n');
+    const r = rigour.resolveProjectMode(dir, phaseDir);
+    assert.strictEqual(r.project_mode, 'standard');
+    assert.ok(r.project_mode_notice.includes('70-02-PLAN.md has unparseable frontmatter'));
+  });
 });
 
 describe('projectModeFields', () => {
@@ -349,6 +359,12 @@ describe('70-02 MVP wiring: execute side and verifier (shipped text)', () => {
   test('the final review is one pass in MVP, and the risk add-on pass 2 is not in MVP', () => {
     const passes = lineWith(read('get-shit-done/workflows/execute-phase.md'), '**Passes.**');
     assert.match(passes, /not in MVP/);
+  });
+
+  test('the verifier prompt carries the init risk_policy field, keyed as the init emits it', () => {
+    const text = read('get-shit-done/workflows/execute-phase.md');
+    assert.match(stepBody(text, 'verify_phase_goal'), /risk_policy: \{risk_policy\}/);
+    assert.doesNotMatch(text, /mvp_pipeline\.risk_policy/);
   });
 
   test('the verifier flags a missing real-stack integration test as a HIGH finding on the MVP line', () => {

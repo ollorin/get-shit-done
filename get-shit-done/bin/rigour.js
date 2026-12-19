@@ -156,13 +156,15 @@ const MVP_RISK_POLICY = Object.freeze({ threat_model_section: true, integration_
 
 const readConfig = (cwd) => { try { return JSON.parse(fs.readFileSync(path.join(cwd, '.planning', 'config.json'), 'utf8')) || {}; } catch { return {}; } };
 
-// A plan that cannot be read or parsed is not a scope exit.
+// Fails closed: a plan that cannot be read or parsed counts as a scope exit, so the phase runs standard.
 function scopeExitPlan(phaseDir) {
   const files = (() => { try { return fs.readdirSync(phaseDir); } catch { return []; } })();
-  return files.filter((f) => /-PLAN\.md$/i.test(f)).sort().find((f) => {
+  const reasonOf = (f) => {
     const text = read(path.join(phaseDir, f));
-    try { return text !== null && (matter(text).data || {}).scope_exit === true; } catch { return false; }
-  }) || null;
+    if (text === null) return 'cannot be read';
+    try { return (matter(text).data || {}).scope_exit === true ? 'sets scope_exit' : null; } catch { return 'has unparseable frontmatter'; }
+  };
+  return files.filter((f) => /-PLAN\.md$/i.test(f)).sort().map((f) => ({ file: f, reason: reasonOf(f) })).find((e) => e.reason) || null;
 }
 
 function resolveProjectMode(cwd, phaseDir) {
@@ -170,7 +172,7 @@ function resolveProjectMode(cwd, phaseDir) {
   if (value === undefined || value === 'standard') return { project_mode: 'standard', project_mode_notice: null };
   if (value !== 'mvp') return { project_mode: 'standard', project_mode_notice: `project.mode ${JSON.stringify(value)} is not standard or mvp: the phase runs standard` };
   const exit = phaseDir ? scopeExitPlan(path.resolve(cwd, phaseDir)) : null;
-  if (exit) return { project_mode: 'standard', project_mode_notice: `plan ${exit} sets scope_exit: the phase runs at standard rigour with full add-ons (D-c9573e)` };
+  if (exit) return { project_mode: 'standard', project_mode_notice: `plan ${exit.file} ${exit.reason}: the phase runs at standard rigour with full add-ons (D-c9573e)` };
   return { project_mode: 'mvp', project_mode_notice: null };
 }
 
