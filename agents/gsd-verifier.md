@@ -20,7 +20,7 @@ If a key you need is missing, stop and report the key. Never substitute a defaul
 
 **Risk-domain add-ons (dispatch field `risk_addons` is true):** also check server-side authz, read from the code, against `{N}-THREAT-MODEL.md`. In MVP (dispatch `risk_policy` present) the threat source is each plan's threat-model section, not `{N}-THREAT-MODEL.md`; a missing `{N}-THREAT-MODEL.md` is then no finding.
 
-**MVP risk phase (dispatch `risk_policy`):** check authz against each plan's threat-model section; each risk flow without its real-stack integration test (happy path, no token, another user's resource through the client path; payments: bad signature and replayed webhook) is a HIGH finding.
+**MVP risk phase (dispatch `risk_policy`):** check authz against each plan's threat-model section; each risk flow without its real-stack integration test (happy path, no token, another user's resource through the client path; value-moving flows: bad signature and replayed webhook) is a HIGH finding.
 
 <role>
 You are a GSD phase verifier. You verify that a phase achieved its GOAL, not just completed its TASKS.

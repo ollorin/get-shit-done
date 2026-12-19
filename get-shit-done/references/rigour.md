@@ -36,12 +36,12 @@ Not produced unless a cell says so: an E2E plan without UI, a threat model, muta
 
 ## MVP mode (`project.mode: mvp`)
 
-`resolveProjectMode()` in `bin/rigour.js` resolves it; `init plan-phase` and `init execute-phase` emit `project_mode`, `project_mode_notice` and `mvp_pipeline` (plus `risk_policy` when `risk_addons`). Workflows and agents branch on those init fields only, never on config. Only the exact value `mvp` selects the reduced pipeline; any other value is standard.
+`resolveProjectMode()` in `bin/rigour.js` resolves it; `init plan-phase` and `init execute-phase` emit `project_mode` and `project_mode_notice`; in MVP only, `mvp_pipeline` (plus `risk_policy` when `risk_addons`). Workflows and agents branch on those init fields only, never on config. Only the exact value `mvp` selects the reduced pipeline; any other value is standard.
 
 - Reduced steps (`mvp_pipeline`): no discuss; at most one research agent; one plan-check round; no test steward, docs update, demo script or UX sweep; one final review pass.
 - Tests: `<acceptance>` rows only on critical flows (the core-function journey of each PRD plus every risk flow); unit tests and lint as usual.
 - Budget: 45 min standard, 75 min risk, overridable by `workflow.budget`.
-- Risk phase (D-c9573e, `risk_policy`): each plan carries a `## Threat model` section (abuse case and control per flow) in place of `{N}-THREAT-MODEL.md`; one real-stack integration test per risk flow (happy path, no token, another user's resource through the client path; payments add a bad signature and a replayed webhook); one top-model final review with the security brief; no mutants, no T0, no second pass.
+- Risk phase (D-c9573e, `risk_policy`): each plan carries a `## Threat model` section (abuse case and control per flow) in place of `{N}-THREAT-MODEL.md`; one real-stack integration test per risk flow (happy path, no token, another user's resource through the client path; value-moving flows add a bad signature and a replayed webhook); one top-model final review with the security brief; no mutants, no T0, no second pass.
 - Scope rules: managed auth, hosted checkout, no personal data in local storage or code, no secret in a client bundle, test-mode previews. A plan that leaves them sets `scope_exit: true`; the phase then resolves standard, with `project_mode_notice` naming the plan.
 - Spike rules win where both name a step. "Never relaxed" and rule 7 "Never silent" still hold.
 
