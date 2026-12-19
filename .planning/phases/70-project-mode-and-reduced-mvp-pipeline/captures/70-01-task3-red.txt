@@ -1,0 +1,258 @@
+TAP version 13
+# Subtest: resolveProjectMode
+    # Subtest: mvp is selected only by the exact value mvp
+    ok 1 - mvp is selected only by the exact value mvp
+      ---
+      duration_ms: 78.14375
+      type: 'test'
+      ...
+    # Subtest: absent, standard and unreadable config read standard without a notice
+    ok 2 - absent, standard and unreadable config read standard without a notice
+      ---
+      duration_ms: 53.158416
+      type: 'test'
+      ...
+    # Subtest: an unknown value reads standard and its notice names the value
+    ok 3 - an unknown value reads standard and its notice names the value
+      ---
+      duration_ms: 97.911416
+      type: 'test'
+      ...
+    # Subtest: a plan with scope_exit: true turns an mvp phase to standard with a notice; scope_exit false stays mvp
+    ok 4 - a plan with scope_exit: true turns an mvp phase to standard with a notice; scope_exit false stays mvp
+      ---
+      duration_ms: 56.320708
+      type: 'test'
+      ...
+    1..4
+ok 1 - resolveProjectMode
+  ---
+  duration_ms: 287.65075
+  type: 'suite'
+  ...
+# Subtest: projectModeFields
+    # Subtest: mvp adds the reduced pipeline, and the risk policy only with risk add-ons
+    ok 1 - mvp adds the reduced pipeline, and the risk policy only with risk add-ons
+      ---
+      duration_ms: 40.392292
+      type: 'test'
+      ...
+    # Subtest: standard carries only project_mode
+    ok 2 - standard carries only project_mode
+      ---
+      duration_ms: 42.184083
+      type: 'test'
+      ...
+    1..2
+ok 2 - projectModeFields
+  ---
+  duration_ms: 82.892666
+  type: 'suite'
+  ...
+# Subtest: MVP budget defaults
+    # Subtest: mvp limits are 45 standard and 75 risk; workflow.budget still overrides; standard is unchanged
+    ok 1 - mvp limits are 45 standard and 75 risk; workflow.budget still overrides; standard is unchanged
+      ---
+      duration_ms: 38.861458
+      type: 'test'
+      ...
+    1..1
+ok 3 - MVP budget defaults
+  ---
+  duration_ms: 39.126334
+  type: 'suite'
+  ...
+# Subtest: project.mode is a known project key
+    # Subtest: profile check does not warn about project.mode and still warns about project.bogus
+    ok 1 - profile check does not warn about project.mode and still warns about project.bogus
+      ---
+      duration_ms: 241.793667
+      type: 'test'
+      ...
+    1..1
+ok 4 - project.mode is a known project key
+  ---
+  duration_ms: 241.915083
+  type: 'suite'
+  ...
+# Subtest: init, budget status and config-set carry the project mode
+    # Subtest: project_mode per config value; an unknown value adds a notice on stderr
+    ok 1 - project_mode per config value; an unknown value adds a notice on stderr
+      ---
+      duration_ms: 1304.419458
+      type: 'test'
+      ...
+    # Subtest: mvp init carries the reduced pipeline and the 45 minute budget; standard does not
+    ok 2 - mvp init carries the reduced pipeline and the 45 minute budget; standard does not
+      ---
+      duration_ms: 798.2335
+      type: 'test'
+      ...
+    # Subtest: a risk phase in mvp has the 75 minute budget and the risk policy with second_pass false
+    ok 3 - a risk phase in mvp has the 75 minute budget and the risk policy with second_pass false
+      ---
+      duration_ms: 598.548833
+      type: 'test'
+      ...
+    # Subtest: standard output differs from mvp only by mvp_pipeline and risk_policy keys
+    ok 4 - standard output differs from mvp only by mvp_pipeline and risk_policy keys
+      ---
+      duration_ms: 748.5495
+      type: 'test'
+      ...
+    # Subtest: auto mode is independent of the project mode
+    ok 5 - auto mode is independent of the project mode
+      ---
+      duration_ms: 612.103875
+      type: 'test'
+      ...
+    # Subtest: a budget override is kept in mvp; the sizer notice compares to the mvp default
+    ok 6 - a budget override is kept in mvp; the sizer notice compares to the mvp default
+      ---
+      duration_ms: 437.462375
+      type: 'test'
+      ...
+    # Subtest: budget status uses the mode default
+    ok 7 - budget status uses the mode default
+      ---
+      duration_ms: 532.241333
+      type: 'test'
+      ...
+    # Subtest: config-set project.mode accepts only standard or mvp
+    ok 8 - config-set project.mode accepts only standard or mvp
+      ---
+      duration_ms: 439.231333
+      type: 'test'
+      ...
+    1..8
+ok 5 - init, budget status and config-set carry the project mode
+  ---
+  duration_ms: 5471.440917
+  type: 'suite'
+  ...
+# Subtest: verify form: MVP plan checks (D-c9573e)
+    # Subtest: a risk phase in mvp needs a Threat model section; standard does not
+    not ok 1 - a risk phase in mvp needs a Threat model section; standard does not
+      ---
+      duration_ms: 27.988208
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:204:3'
+      failureType: 'testCodeFailure'
+      error: 'riskProject is not defined'
+      code: 'ERR_TEST_FAILURE'
+      name: 'ReferenceError'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:206:5)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: a plan naming a password hash or card primitive needs scope_exit: true in mvp
+    not ok 2 - a plan naming a password hash or card primitive needs scope_exit: true in mvp
+      ---
+      duration_ms: 230.685333
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:216:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        The expression evaluated to a falsy value:
+        
+          assert.ok(formCodes().includes('scope_exit_unflagged'))
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:220:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: the term scan reads task actions only, and a word that only contains a term does not match
+    not ok 3 - the term scan reads task actions only, and a word that only contains a term does not match
+      ---
+      duration_ms: 479.375375
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:229:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        The expression evaluated to a falsy value:
+        
+          assert.ok(formCodes().includes('scope_exit_unflagged'))
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:235:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    1..3
+not ok 6 - verify form: MVP plan checks (D-c9573e)
+  ---
+  duration_ms: 738.368375
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:203:1'
+  failureType: 'subtestsFailed'
+  error: '3 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: the review gate and phase complete in MVP
+    # Subtest: mvp risk phase: one pass passes the gate; standard and an unknown value still need pass 2
+    not ok 1 - mvp risk phase: one pass passes the gate; standard and an unknown value still need pass 2
+      ---
+      duration_ms: 2153.476542
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:252:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+        
+        0 !== 1
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 1
+      actual: 0
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:258:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1442:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+      ...
+    # Subtest: phase complete still refuses without a passed VERIFICATION in mvp
+    ok 2 - phase complete still refuses without a passed VERIFICATION in mvp
+      ---
+      duration_ms: 2808.38075
+      type: 'test'
+      ...
+    1..2
+not ok 7 - the review gate and phase complete in MVP
+  ---
+  duration_ms: 4962.01075
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/get-shit-done/bin/project-mode.test.js:241:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..7
+# tests 21
+# suites 7
+# pass 17
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 12073.565334

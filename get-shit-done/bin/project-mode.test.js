@@ -15,6 +15,7 @@ const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), {
 const setConfig = (cfg) => write('.planning/config.json', typeof cfg === 'string' ? cfg : JSON.stringify(cfg));
 const run = (args) => spawnSync('node', [TOOL, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, GSD_LEGACY: '1', GSD_AUTONOMOUS: '' } });
 const json = (args) => JSON.parse(run([...args, '--raw']).stdout);
+const riskProject = (mode) => setConfig({ project: { risk_domains: ['auth'], ...(mode ? { mode } : {}) } });
 const road = (body) => `# Roadmap\n\n### Phase 1: One\n**Goal**: g\n${body}\n`;
 const MVP_PIPELINE = { discuss: false, research_max: 1, plan_check_rounds: 1, test_steward: false, docs_update: false, demo_script: false, ux_sweep: false, final_review_passes: 1 };
 
@@ -104,7 +105,6 @@ describe('init, budget status and config-set carry the project mode', () => {
   const planInit = () => json(['init', 'plan-phase', '1', '--legacy']);
   const execInit = () => json(['init', 'execute-phase', '1', '--legacy']);
   const setRoad = (body) => write('.planning/ROADMAP.md', road(body));
-  const riskProject = (mode) => setConfig({ project: { risk_domains: ['auth'], ...(mode ? { mode } : {}) } });
 
   test('project_mode per config value; an unknown value adds a notice on stderr', () => {
     assert.strictEqual(planInit().project_mode, 'standard');
@@ -189,5 +189,86 @@ describe('init, budget status and config-set carry the project mode', () => {
     assert.strictEqual(fs.readFileSync(path.join(dir, '.planning', 'config.json'), 'utf8'), before);
     assert.strictEqual(run(['config-set', 'project.mode', 'mvp']).status, 0);
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, '.planning', 'config.json'), 'utf8')).project.mode, 'mvp');
+  });
+});
+
+const formRun = (phase = '1') => json(['verify', 'form', phase]);
+const formCodes = (phase) => formRun(phase).errors.map((e) => e.check);
+const PLAN_FM = 'phase: 01\nplan: 01\nplan_stamp: abc123\nfiles_modified:\n  - src/a.js\n';
+const planText = ({ fm = '', objective = 'Objective.', action = 'Build the thing.', tail = '' } = {}) =>
+  `---\n${PLAN_FM}${fm}---\n# Plan\n\n<objective>\n${objective}\n</objective>\n\n<tasks>\n<task tier="haiku">\n<name>t</name>\n<action>${action}</action>\n</task>\n</tasks>\n${tail}`;
+const writePlan = (text) => write('.planning/phases/01-one/01-01-PLAN.md', text);
+const setRisk = (line) => write('.planning/ROADMAP.md', road(line));
+
+describe('verify form: MVP plan checks (D-c9573e)', () => {
+  test('a risk phase in mvp needs a Threat model section; standard does not', () => {
+    setRisk('**Risk domains:** auth');
+    riskProject('mvp');
+    writePlan(planText());
+    assert.ok(formCodes().includes('threat_model_section_missing'));
+    writePlan(planText({ tail: '\n## Threat model\nAbuse case and control per flow.\n' }));
+    assert.ok(!formCodes().includes('threat_model_section_missing'));
+    riskProject(null);
+    writePlan(planText());
+    assert.ok(!formCodes().includes('threat_model_section_missing'));
+  });
+
+  test('a plan naming a password hash or card primitive needs scope_exit: true in mvp', () => {
+    setRisk('**Risk domains:** none');
+    setConfig({ project: { mode: 'mvp' } });
+    writePlan(planText({ action: 'Hash passwords with bcrypt.' }));
+    assert.ok(formCodes().includes('scope_exit_unflagged'));
+    writePlan(planText({ fm: 'scope_exit: true\n', action: 'Hash passwords with bcrypt.' }));
+    assert.ok(!formCodes().includes('scope_exit_unflagged'));
+    assert.strictEqual(json(['init', 'plan-phase', '1', '--legacy']).project_mode, 'standard');
+    assert.ok(run(['init', 'plan-phase', '1', '--legacy', '--raw']).stderr.includes('01-01-PLAN.md'));
+    writePlan(planText({ action: 'Hash passwords with a salted sha256 digest.' }));
+    assert.ok(!formCodes().includes('scope_exit_unflagged'));
+  });
+
+  test('the term scan reads task actions only, and a word that only contains a term does not match', () => {
+    setRisk('**Risk domains:** none');
+    setConfig({ project: { mode: 'mvp' } });
+    writePlan(planText({ objective: 'No card number touches our server.', action: 'Render the page.' }));
+    assert.ok(!formCodes().includes('scope_exit_unflagged'));
+    writePlan(planText({ action: 'No card number touches our server.' }));
+    assert.ok(formCodes().includes('scope_exit_unflagged'));
+    writePlan(planText({ action: 'Use the scryptic helper.' }));
+    assert.ok(!formCodes().includes('scope_exit_unflagged'));
+  });
+});
+
+describe('the review gate and phase complete in MVP', () => {
+  const { makeProject, gsd, writeEvidence, phaseDir: fixturePhaseDir } = require('../../tests/helpers/roadmap-fixture.js');
+  const fs2 = require('fs');
+  const mvpProject = (mode) => {
+    const d = makeProject([{ n: '1', name: 'one' }], { project: { mode, risk_domains: ['auth'] } });
+    fs2.writeFileSync(path.join(d, '.planning', 'ROADMAP.md'), road('**Risk domains:** auth').replace('**Goal**: g', '**Goal:** g'));
+    return d;
+  };
+  const review = (d, passes) => fs2.writeFileSync(path.join(fixturePhaseDir(d, 1), '01-REVIEW.md'), `---\nopen_critical_high: 0\npasses: ${passes}\n---\n| id | sev | state | owner |\n`);
+  // The final review gate runs only when code outside .planning/ changed: the code commit is tagged with the phase.
+  const withCode = (d, n, opts) => { fs2.mkdirSync(path.join(d, 'src'), { recursive: true }); fs2.writeFileSync(path.join(d, 'src', 'a.js'), 'x\n'); return writeEvidence(d, n, opts); };
+  const needsPass2 = (out) => out.split('needs pass 2').length - 1;
+
+  test('mvp risk phase: one pass passes the gate; standard and an unknown value still need pass 2', () => {
+    const d = mvpProject('mvp');
+    withCode(d, 1, { verification: 'passed' });
+    review(d, 1);
+    assert.strictEqual(needsPass2(gsd(d, ['verify', 'phase-gate', '1']).out), 0);
+    fs2.writeFileSync(path.join(d, '.planning', 'config.json'), JSON.stringify({ project: { mode: 'mvpp', risk_domains: ['auth'] } }));
+    assert.strictEqual(needsPass2(gsd(d, ['verify', 'phase-gate', '1']).out), 1);
+  });
+
+  test('phase complete still refuses without a passed VERIFICATION in mvp', () => {
+    const d = mvpProject('mvp');
+    withCode(d, 1, { verification: null });
+    const refused = gsd(d, ['phase', 'complete', '1']);
+    assert.strictEqual(refused.rc, 1);
+    assert.ok(refused.out.includes('VERIFICATION.md not found'));
+    const d2 = mvpProject('mvp');
+    withCode(d2, 1, { verification: 'passed' });
+    review(d2, 1);
+    assert.ok(!gsd(d2, ['phase', 'complete', '1']).out.includes('VERIFICATION.md not found'));
   });
 });

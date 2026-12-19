@@ -6697,7 +6697,7 @@ function collectPhaseEvidenceErrors(cwd, phaseNumber, phaseDir, dirFiles, opts =
   const spike = rigour.resolveRigour(cwd, phaseNumber, getMilestoneInfo(cwd).version).rigour === 'spike';
   const ledger = new Map(ledgerRecords(cwd).map((r) => [r.id, r.kind]));
   const verification = readPhaseVerification(cwd, phaseDir, phaseNumber);
-  if (!spike && !closedEarlier && !opts.preVerifier) errors.push(...reviewGate.reviewErrors(phaseDir, dirFiles, touched, { risk: riskAddons(cwd, phaseNumber, 'standard'), phaseNumber, ledger, phaseSection: (p) => getPhaseInvariantsText(cwd, p), verificationOpen: verification.exists ? Number(verification.data.open_critical_high) : undefined }));
+  if (!spike && !closedEarlier && !opts.preVerifier) errors.push(...reviewGate.reviewErrors(phaseDir, dirFiles, touched, { risk: riskAddons(cwd, phaseNumber, 'standard') && projectModeFor(cwd, phaseNumber).project_mode !== 'mvp', phaseNumber, ledger, phaseSection: (p) => getPhaseInvariantsText(cwd, p), verificationOpen: verification.exists ? Number(verification.data.open_critical_high) : undefined }));
   // The verifier writes the answer table, so the pre-verifier gate cannot demand it; the final gate does.
   if (spike && !closedEarlier) errors.push(...spikeCheck.answerTableErrors(cwd, phaseDir, dirFiles, { requireTable: !opts.preVerifier }));
   if (!opts.preVerifier) errors.push(...reviewGate.verificationReviewErrors(verification, spike, closedEarlier, ledger));
@@ -6738,7 +6738,8 @@ function cmdVerifyForm(cwd, args, raw) {
   if (!info) error(`Phase ${phase} not found`);
   const phaseDir = path.join(cwd, info.directory);
   const dirFiles = fs.readdirSync(phaseDir);
-  const errors = formCheck.checkPlans(phaseDir, dirFiles, rigour.resolveRigour(cwd, info.phase_number, getMilestoneInfo(cwd).version).rigour);
+  const level = rigour.resolveRigour(cwd, info.phase_number, getMilestoneInfo(cwd).version).rigour;
+  const errors = formCheck.checkPlans(phaseDir, dirFiles, level, { mvp: projectModeFor(cwd, phase).project_mode === 'mvp', risk: riskAddons(cwd, phase, level) });
   output({ phase: info.phase_number, passed: errors.length === 0, errors }, raw, undefined, errors.length === 0 ? 0 : 1);
 }
 
