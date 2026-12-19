@@ -10,7 +10,7 @@ See: .planning/PROJECT.md (updated 2026-12-17)
 
 ## Current Position
 
-Phase: 71 of 70 (MVP rules per stack and switch to standard)
+Phase: 72 of 70 (MVP interview, stack fit and PRDs)
 Plan: Not started
 Status: Ready to plan
 Last activity: 2026-12-19

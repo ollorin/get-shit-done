@@ -209,7 +209,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 **Milestone Goal:** One config value, `project.mode` (`standard` | `mvp`), makes GSD build a small product fast: a short interview yields a few MVP PRDs, the stack comes from our known stacks with our rules plus an MVP overlay, phases run a reduced pipeline with a fixed safety policy on auth, payments and personal data, and the run ends at a ready build. Switching to normal development is editing that value. Design: simple, elegant, no over-engineering; the mode selects existing steps, presets, packs and budgets; no new rigour level, no forked workflow, no new command where a config value works. Source PRD: `.planning/prds/pending/mvp-mode.md` (US-1..US-9). Decisions: D-i1467g, D-c9573e, D-h50ay3, D-d35hge, D-v3pmc7, D-a5ju4r, A-w5elep, A-n1v25v.
 
 - [x] Phase 70: Project mode and reduced MVP pipeline (completed 2026-12-19)
-- [ ] Phase 71: MVP rules per stack and switch to standard
+- [x] Phase 71: MVP rules per stack and switch to standard (completed 2026-12-19)
 - [ ] Phase 72: MVP interview, stack fit and PRDs
 - [ ] Phase 73: Multi-PRD milestone and ready build
 
@@ -235,7 +235,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 2. One MVP overlay rule is deployed when `project.mode` is `mvp` and removed by the next sync when it is not; it allows hard-coding and local storage of non-critical data (D-d35hge), states the D-c9573e scope rules and minimal tests, and never overrides a security rule; the project CLAUDE.md block names the mode in one line.
 3. Editing `project.mode` to `standard` takes effect at the next phase start; a running phase finishes in the mode it started in; completed MVP phases are not reopened; the first standard phase's plan lists the critical flows that have only MVP-level tests. No switch command exists (D-i1467g).
 4. Integration tests cover: deploy for each known stack lists the expected files; sync after a switch to `standard` removes the overlay and nothing else; the igaming preset is never offered for an MVP; switch between two phases; switch during a running phase.
-**Plans:** 0 plans
+**Plans:** 2/2 plans complete
 
 #### Phase 72: MVP interview, stack fit and PRDs
 **Goal:** In MVP mode, project creation turns at most five answers into a product brief, a known-stack choice and 2-4 MVP PRDs without the owner writing a PRD.
@@ -274,7 +274,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 | 68 | v1.17.0 | 2/2 | Complete  (completed 2026-12-18) | - |
 | 69 | v1.17.0 | 2/2 | Complete (2/2 plans) (completed 2026-12-18) | - |
 | 70 | v1.18.0 | 2/2 | Complete  (completed 2026-12-19) | - |
-| 71 | v1.18.0 | 0/0 | Not started | - |
+| 71 | v1.18.0 | 2/2 | Complete  (completed 2026-12-19) | - |
 | 72 | v1.18.0 | 0/0 | Not started | - |
 | 73 | v1.18.0 | 0/0 | Not started | - |
 
