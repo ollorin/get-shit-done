@@ -1,0 +1,222 @@
+TAP version 13
+# Subtest: phase start pins the mode
+    # Subtest: a switch takes effect at the next phase start, and each phase keeps its own pin
+    ok 1 - a switch takes effect at the next phase start, and each phase keeps its own pin
+      ---
+      duration_ms: 7311.231542
+      type: 'test'
+      ...
+    # Subtest: a config edit made after a phase started does not change that phase
+    ok 2 - a config edit made after a phase started does not change that phase
+      ---
+      duration_ms: 1827.522292
+      type: 'test'
+      ...
+    # Subtest: scope_exit still forces standard on a pinned mvp phase, with the notice
+    ok 3 - scope_exit still forces standard on a pinned mvp phase, with the notice
+      ---
+      duration_ms: 1311.3975
+      type: 'test'
+      ...
+    # Subtest: a config edit made before a phase starts gives that phase standard
+    ok 4 - a config edit made before a phase starts gives that phase standard
+      ---
+      duration_ms: 1320.871667
+      type: 'test'
+      ...
+    # Subtest: a resumed start is not pinned again and keeps the original pin
+    ok 5 - a resumed start is not pinned again and keeps the original pin
+      ---
+      duration_ms: 3248.753542
+      type: 'test'
+      ...
+    # Subtest: a parked phase restarted without a checkpoint re-pins the current mode
+    ok 6 - a parked phase restarted without a checkpoint re-pins the current mode
+      ---
+      duration_ms: 2253.536875
+      type: 'test'
+      ...
+    # Subtest: a project with no roadmap start reads config live and creates no store
+    ok 7 - a project with no roadmap start reads config live and creates no store
+      ---
+      duration_ms: 1069.832292
+      type: 'test'
+      ...
+    1..7
+ok 1 - phase start pins the mode
+  ---
+  duration_ms: 18344.551
+  type: 'suite'
+  ...
+# Subtest: pinnedMode
+    # Subtest: reads the pin of the phase; undefined when the phase has none
+    ok 1 - reads the pin of the phase; undefined when the phase has none
+      ---
+      duration_ms: 0.405167
+      type: 'test'
+      ...
+    # Subtest: the latest pinned start wins
+    ok 2 - the latest pinned start wins
+      ---
+      duration_ms: 0.276208
+      type: 'test'
+      ...
+    1..2
+ok 2 - pinnedMode
+  ---
+  duration_ms: 1.229333
+  type: 'suite'
+  ...
+# Subtest: mvp_carryover
+    # Subtest: only the first standard phase after an MVP phase carries the MVP keys
+    not ok 1 - only the first standard phase after an MVP phase carries the MVP keys
+      ---
+      duration_ms: 7471.540458
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-71-01/get-shit-done/bin/project-mode-switch.test.js:118:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+        + actual - expected
+        
+        + [
+        +   '1'
+        + ]
+        - undefined
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      actual:
+        0: '1'
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-71-01/get-shit-done/bin/project-mode-switch.test.js:129:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:483:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:451:29)
+        node:internal/per_context/primordials:483:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: a project that never ran MVP has no mvp_carryover key on any init
+    ok 2 - a project that never ran MVP has no mvp_carryover key on any init
+      ---
+      duration_ms: 10827.041917
+      type: 'test'
+      ...
+    # Subtest: form check fails a carryover phase whose plans lack the section, and passes with it
+    ok 3 - form check fails a carryover phase whose plans lack the section, and passes with it
+      ---
+      duration_ms: 9515.976458
+      type: 'test'
+      ...
+    # Subtest: a phase that is not a carryover needs no section
+    ok 4 - a phase that is not a carryover needs no section
+      ---
+      duration_ms: 1237.013125
+      type: 'test'
+      ...
+    1..4
+not ok 3 - mvp_carryover
+  ---
+  duration_ms: 29051.827
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-71-01/get-shit-done/bin/project-mode-switch.test.js:117:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: mvpCarryover
+    # Subtest: lists the MVP phases before the first standard phase after them
+    not ok 1 - lists the MVP phases before the first standard phase after them
+      ---
+      duration_ms: 0.705792
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-71-01/get-shit-done/bin/project-mode-switch.test.js:172:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly equal:
+        + actual - expected
+        
+        + [
+        +   '1'
+        + ]
+        - null
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: ~
+      actual:
+        0: '1'
+      operator: 'strictEqual'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-71-01/get-shit-done/bin/project-mode-switch.test.js:174:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:483:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:451:29)
+        node:internal/per_context/primordials:483:9
+        Array.map (<anonymous>)
+      ...
+    # Subtest: null for an mvp-resolved phase, a scope-exit phase (own pin mvp) and an empty set
+    ok 2 - null for an mvp-resolved phase, a scope-exit phase (own pin mvp) and an empty set
+      ---
+      duration_ms: 0.085333
+      type: 'test'
+      ...
+    1..2
+not ok 4 - mvpCarryover
+  ---
+  duration_ms: 0.869125
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/wt-71-01/get-shit-done/bin/project-mode-switch.test.js:169:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: shipped prose
+    # Subtest: the MVP section of rigour.md documents the switch and the carryover
+    ok 1 - the MVP section of rigour.md documents the switch and the carryover
+      ---
+      duration_ms: 0.56625
+      type: 'test'
+      ...
+    # Subtest: the planner and checker prompts carry mvp_carryover; the shared parse line does not
+    ok 2 - the planner and checker prompts carry mvp_carryover; the shared parse line does not
+      ---
+      duration_ms: 1.757209
+      type: 'test'
+      ...
+    # Subtest: the plan checker names the carryover dimension
+    ok 3 - the plan checker names the carryover dimension
+      ---
+      duration_ms: 1.068583
+      type: 'test'
+      ...
+    # Subtest: the agnostic lint passes on the edited prose
+    ok 4 - the agnostic lint passes on the edited prose
+      ---
+      duration_ms: 871.628292
+      type: 'test'
+      ...
+    1..4
+ok 5 - shipped prose
+  ---
+  duration_ms: 875.221542
+  type: 'suite'
+  ...
+1..5
+# tests 19
+# suites 5
+# pass 17
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 48651.928
