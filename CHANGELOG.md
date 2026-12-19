@@ -6,6 +6,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **MVP milestone from all PRDs and a ready build.** In MVP mode `new-milestone` composes every complete, approved pending PRD (`gsd-tools mvp compose`) and OG1 names the ones left out; `execute-roadmap` builds each chosen stack before the PR and writes `.planning/milestones/<version>-DELIVERY.md` (`gsd-tools mvp record`) with the preview URL or release artifacts and the numbered owner steps; a failed build or missing preview credentials leaves it NOT DELIVERED with the log path. Standard mode is unchanged.
+
 ### Fixed
 - **Base preset security rules from an adversarial campaign.** `handler-correctness.md`: cache key covers every input the cached value reads; step-up grant bound to the session epoch; webhook dedup on provider id plus event id; unknown body key is a 400; canonical identifiers replace the key-sanitisation paragraph; CORS paragraph shortened and adds the wildcard-never-credentialed and navigation-sink rules. `data-integrity.md`: no TRUNCATE for application roles. `testing.md`: a class control enumerates the inventory. Each project backs them with its own guard or test.
 - **igaming preset carries the project's `test:related` fix-loop sentence** in `rules/pre-pr-quality-gates.md` (overrides.sha256 updated), so the sync no longer conflicts with the project's edit of the same line.
