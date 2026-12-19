@@ -10755,11 +10755,16 @@ function initRiskFields(cwd, phase) {
 }
 
 // The phase_start events of the run log; no store file yet reads as none (a read never creates the store).
+let runLogNoticeSent = false;
 function phaseStarts(cwd) {
   try {
     if (!fs.existsSync(require('./state-store.js').resolveStorePath(cwd))) return [];
     return readInStore(cwd, readEvents).filter((e) => e.type === 'phase_start');
-  } catch { return []; }
+  } catch (e) {
+    if (!runLogNoticeSent) process.stderr.write(`Notice: run log unreadable (${e.code || 'read error'}); the phase mode falls back to live project.mode\n`);
+    runLogNoticeSent = true;
+    return [];
+  }
 }
 
 // project.mode of the phase: its pinned start mode, else config (rigour.resolveProjectMode); the notice goes to stderr once per init call.

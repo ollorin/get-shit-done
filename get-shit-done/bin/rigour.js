@@ -187,7 +187,7 @@ function mvpCarryover(starts, key, resolvedMode) {
   const lastMvp = before.filter((p) => p.mode === 'mvp').at(-1)?.i ?? -1;
   if (lastMvp < 0 || before.some((p) => p.mode === 'standard' && p.i > lastMvp)) return null;
   const latest = new Map(before.map((p) => [p.phase, p.mode]));
-  const keys = [...latest].filter(([, mode]) => mode === 'mvp').map(([phase]) => phase).sort();
+  const keys = [...latest].filter(([, mode]) => mode === 'mvp').map(([phase]) => phase).sort((a, b) => parseFloat(a) - parseFloat(b));
   return keys.length > 0 ? keys : null;
 }
 

@@ -6,7 +6,7 @@
 
 - The simplest working solution first.
 - Hard-coding and local storage are allowed for non-critical data.
-- Switching to `standard` is an edit of `project.mode`; it takes effect at the next phase start.
+- Switching to `standard` is an edit of `project.mode`; it takes effect at the next phase start of an execute-roadmap run; a phase run directly reads it live.
 
 ## Scope rules
 

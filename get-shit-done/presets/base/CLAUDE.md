@@ -82,7 +82,7 @@ executed-mutation evidence; trim restatement, hedging and throat-clearing.
 
 ## Development Policies
 
-- **Project mode:** {{project.mode}} (mvp: `.claude/rules/mvp-overlay.md` applies; switching is editing `project.mode` in `.planning/config.json`, effective at the next phase start).
+- **Project mode:** {{project.mode}} (mvp: `.claude/rules/mvp-overlay.md` applies; switching is editing `project.mode` in `.planning/config.json`, effective at the next phase start of an execute-roadmap run).
 
 ### Before Creating a PR (MANDATORY — no exceptions)
 

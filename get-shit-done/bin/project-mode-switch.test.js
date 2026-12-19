@@ -91,6 +91,16 @@ describe('phase start pins the mode', () => {
     assert.strictEqual(gsd(dir, ['init', 'plan-phase', '1']).json.project_mode, 'mvp');
   });
 
+  test('an unreadable store falls back to live config with one stderr notice', () => {
+    const dir = makeProject(PHASES, { project: { mode: 'mvp' } });
+    gsd(dir, ['roadmap', 'next', '--start']);
+    fs.writeFileSync(path.join(dir, '.git', 'gsd-state.db'), 'not a database');
+    setConfig(dir, { project: { mode: 'standard' } });
+    const out = plain(dir, ['init', 'plan-phase', '1']);
+    assert.strictEqual(JSON.parse(out.stdout).project_mode, 'standard');
+    assert.strictEqual((out.stderr.match(/Notice: run log unreadable/g) || []).length, 1);
+  });
+
   test('a project with no roadmap start reads config live and creates no store', () => {
     const dir = makeProject(PHASES, { project: { mode: 'mvp' } });
     assert.strictEqual(JSON.parse(plain(dir, ['init', 'plan-phase', '1']).stdout).project_mode, 'mvp');
@@ -172,6 +182,20 @@ describe('mvp_carryover', () => {
     assert.strictEqual(present.json.errors.some((e) => e.check === 'carryover_section_missing'), false);
   });
 
+  test('a gap-closure plan passes when an already executed plan carries the section', () => {
+    const dir = makeProject(PHASES, { project: { mode: 'mvp' } });
+    gsd(dir, ['roadmap', 'next', '--start']);
+    writeEvidence(dir, 1);
+    completePhaseLikeWorkflow(dir, 1);
+    setConfig(dir, { project: { mode: 'standard' } });
+    gsd(dir, ['roadmap', 'next', '--start']);
+    planFile(dir, 2, HEADING);
+    fs.writeFileSync(path.join(phaseDir(dir, 2), '02-01-SUMMARY.md'), '# done\n');
+    fs.writeFileSync(path.join(phaseDir(dir, 2), '02-02-PLAN.md'), fs.readFileSync(path.join(phaseDir(dir, 2), '02-01-PLAN.md'), 'utf8').replace(HEADING, ''));
+    const res = gsd(dir, ['verify', 'form', '2']);
+    assert.strictEqual(res.json.errors.some((e) => e.check === 'carryover_section_missing'), false);
+  });
+
   test('a phase that is not a carryover needs no section', () => {
     const dir = makeProject(PHASES, { project: { mode: 'mvp' } });
     gsd(dir, ['roadmap', 'next', '--start']);
@@ -186,6 +210,11 @@ describe('mvpCarryover', () => {
   test('lists the MVP phases before the first standard phase after them', () => {
     assert.deepStrictEqual(rigour.mvpCarryover(starts, '2', 'standard'), ['1']);
     assert.strictEqual(rigour.mvpCarryover(starts, '3', 'standard'), null);
+  });
+
+  test('keys sort numerically, not lexically', () => {
+    const many = [{ type: 'phase_start', phase: '10', project_mode: 'mvp' }, { type: 'phase_start', phase: '2', project_mode: 'mvp' }, { type: 'phase_start', phase: '11', project_mode: 'standard' }];
+    assert.deepStrictEqual(rigour.mvpCarryover(many, '11', 'standard'), ['2', '10']);
   });
 
   test('null for an mvp-resolved phase, a scope-exit phase (own pin mvp) and an empty set', () => {
@@ -206,6 +235,7 @@ describe('shipped prose', () => {
     assert.match(rigourMd, /mvp_carryover/);
     assert.match(rigourMd, /Carried-over MVP coverage/);
     assert.match(rigourMd, /next phase start/);
+    assert.match(rigourMd, /execute-roadmap run/);
   });
 
   test('the planner and checker prompts carry mvp_carryover; the shared parse line does not', () => {

@@ -62,8 +62,8 @@ function checkPlans(phaseDir, dirFiles, level, opts = {}) {
     if (fm.plan_stamp === undefined || fm.plan_stamp === null || fm.plan_stamp === '') errors.push({ file: f, check: 'plan_stamp_missing', message: 'no plan_stamp in frontmatter (copy plan_stamp from the init plan-phase output)' });
     if (opts.mvp) errors.push(...mvpPlanErrors(f, text, fm, opts));
   }
-  if (opts.carryover && plans.length > 0 && !plans.some((f) => CARRYOVER_HEADING.test(read(path.join(phaseDir, f)) || ''))) {
-    errors.push({ file: path.basename(phaseDir), check: 'carryover_section_missing', message: 'first standard phase after MVP: one plan needs a "## Carried-over MVP coverage" section listing the critical flows with only MVP-level tests' });
+  if (opts.carryover && plans.length > 0 && !dirFiles.filter((f) => planNumOf(f) !== null).some((f) => CARRYOVER_HEADING.test(read(path.join(phaseDir, f)) || ''))) {
+    errors.push({ file: path.basename(phaseDir), check: 'carryover_section_missing', message: 'first standard phase after MVP: one plan of the phase (executed ones count) needs a "## Carried-over MVP coverage" section listing the critical flows with only MVP-level tests' });
   }
   return errors;
 }
