@@ -1,0 +1,60 @@
+TAP version 13
+# Subtest: PRD count and MVP boundary
+    # Subtest: template layout: MVP list on the next line, Phase 2 stories not counted
+    not ok 1 - template layout: MVP list on the next line, Phase 2 stories not counted
+      ---
+      duration_ms: 2.166292
+      type: 'test'
+      location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/72red/mvp-intake.test.js:190:3'
+      failureType: 'testCodeFailure'
+      error: |-
+        Expected values to be strictly deep-equal:
+        + actual - expected
+        
+        + []
+        - [
+        -   {
+        -     slug: 'p',
+        -     story: 'US-2'
+        -   }
+        - ]
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected:
+        0:
+          slug: 'p'
+          story: 'US-2'
+      actual:
+      operator: 'deepStrictEqual'
+      stack: |-
+        TestContext.<anonymous> (/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/72red/mvp-intake.test.js:194:12)
+        Test.runInAsyncScope (node:async_hooks:214:14)
+        Test.run (node:internal/test_runner/test:1047:25)
+        Test.start (node:internal/test_runner/test:944:17)
+        node:internal/test_runner/test:1440:71
+        node:internal/per_context/primordials:483:82
+        new Promise (<anonymous>)
+        new SafePromise (node:internal/per_context/primordials:451:29)
+        node:internal/per_context/primordials:483:9
+        Array.map (<anonymous>)
+      ...
+    1..1
+not ok 1 - PRD count and MVP boundary
+  ---
+  duration_ms: 2.817958
+  type: 'suite'
+  location: '/Users/ollorin/casino-mall/.claude/worktrees/bridge-cse_0171tnkqhooyPoJBtjnJiNJ8/.tmp/gsd-sqlite/.tmp/72red/mvp-intake.test.js:159:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..1
+# tests 1
+# suites 1
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 61.625084
