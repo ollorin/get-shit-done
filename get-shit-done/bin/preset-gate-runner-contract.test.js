@@ -39,7 +39,7 @@ const fixture = (log, failing, extra = () => {}) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
     fs.writeFileSync(path.join(root, rel), text);
   };
-  for (const f of ['pre-pr-gate.sh', 'lib/failed-files.mjs']) put(`scripts/${f}`, fs.readFileSync(path.join(SCRIPTS, f), 'utf8'));
+  for (const f of ['pre-pr-gate.sh', 'lib/failed-files.mjs', 'lib/gate-ledger.sh']) put(`scripts/${f}`, fs.readFileSync(path.join(SCRIPTS, f), 'utf8'));
   const commands = { typecheck: 'true', lint: 'true', test_all: 'sh run.sh', test_file: 'sh run.sh {file}' };
   put('.planning/config.json', JSON.stringify({ stack: { commands, gates: [] } }));
   put('run.sh', RUN_SH);

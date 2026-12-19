@@ -271,6 +271,13 @@
       "guarded": true
     },
     {
+      "src": "scripts/lib/gate-ledger.sh",
+      "dest": "scripts/lib/gate-ledger.sh",
+      "kind": "whole",
+      "render": false,
+      "guarded": true
+    },
+    {
       "src": "scripts/validation/canary-gate.mjs",
       "dest": "scripts/validation/canary-gate.mjs",
       "kind": "whole",

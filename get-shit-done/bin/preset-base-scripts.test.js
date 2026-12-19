@@ -672,14 +672,14 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     };
     return { root, run };
   };
-  const progress = (root) => path.join(gitDirOf(root), '.pre-pr-passed.progress');
+  const ledger = (root) => path.join(gitDirOf(root), '.pre-pr-ledger');
 
   test('G-r1 after a red test_all it prints the failed file with its test_file command; a rerun on the same tree runs only that file and skips earlier passes', () => {
     const { root, run } = resumeProject();
     const red = run('red');
     assert.strictEqual(red.rc, 1, red.out);
     assert.deepStrictEqual(red.calls, ['typecheck', 'lint', 'test_all']);
-    assert.match(red.out, /failed files \(a gate rerun on this tree runs only these/);
+    assert.match(red.out, /failed files \(a rerun runs only these until they pass/);
     assert.match(red.out, /    tests\/b\.test\.js: sh stub\.sh tests\/b\.test\.js\n/);
     const still = run('red');
     assert.strictEqual(still.rc, 1, 'a recorded red rerun that fails again stays red');
@@ -689,7 +689,7 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     assert.strictEqual(green.rc, 0, green.out);
     assert.deepStrictEqual(green.calls, ['test_all tests/b.test.js', 'gate', 'ui']);
     assert.match(green.out, /PASS {2}typecheck \(stack\.commands\.typecheck\) \(carried over/);
-    assert.match(green.out, /green on rerun:\n {2}- tests\/b\.test\.js/);
+    assert.match(green.out, /FLAKE-SUSPECT \(red, then green on the same inputs\):\n {4}- tests\/b\.test\.js/);
     assert.ok(fs.existsSync(marker(root)));
   });
 
@@ -714,16 +714,16 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     assert.deepStrictEqual(run('green').calls, ['test_all', 'gate', 'ui']);
   });
 
-  test('G-r4 a malformed record for this tree fails the gate, runs nothing, writes no marker and is removed', () => {
+  test('G-r4 a malformed ledger fails the gate, runs nothing, writes no marker and is removed', () => {
     const { root, run } = resumeProject();
     run('red');
-    const rec = progress(root);
-    const lines = fs.readFileSync(rec, 'utf8').trim().split('\n');
-    for (const bad of ['pass\t1-typecheck\textra', "failed\t3-test_all\ttests/x'; touch pwned; '.test.js", 'failed\t3-test_all\t../b.test.js', 'pass 1-typecheck', '']) {
-      fs.writeFileSync(rec, [lines[0], bad, ''].join('\n'));
+    const rec = ledger(root);
+    assert.ok(fs.existsSync(rec));
+    for (const bad of ['pass\t1-typecheck\textra', "failed\t3-test_all\tab12\ttests/x'; touch pwned; '.test.js", 'failed\t3-test_all\tab12\t../b.test.js', 'base\t3-test_all\tab12\tab12', 'suspect\t../x.test.js', 'pass 1-typecheck', '']) {
+      fs.writeFileSync(rec, [bad, ''].join('\n'));
       const r = run('green');
       assert.strictEqual(r.rc, 1, JSON.stringify(bad) + r.out);
-      assert.match(r.out, /malformed resume record line 2/);
+      assert.match(r.out, /malformed ledger line 1/);
       assert.deepStrictEqual(r.calls, [''], 'nothing ran');
       assert.strictEqual(fs.existsSync(rec), false);
       assert.strictEqual(fs.existsSync(marker(root)), false);
@@ -795,6 +795,76 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
       assert.match(red.out, /ignoring Rerun line/, mode + red.out);
       assert.deepStrictEqual(run('green').calls, ['test_all tests/b.test.js', 'gate', 'ui'], mode);
     }
+  });
+
+  // Ledger fixture: resumeProject plus an affected-tests map (src/<x>.js -> tests/<x>.test.js, notes/ and docs/ ignored) and optional gate inputs.
+  const AFFECTED = { file_pattern: '^tests/.*\\.test\\.js$', always_run: [], fallback: [], ignore: ['^notes/', '^docs/'], map: [{ match: '^src/(.*)\\.js$', files: ['tests/$1.test.js'], buckets: [] }] };
+  const ledgerProject = ({ branch = 'feat', gateInputs } = {}) => {
+    const { root, run } = resumeProject();
+    const cfgPath = path.join(root, '.planning', 'config.json');
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const gates = gateInputs ? [{ id: 'docs', run: 'echo docs >> calls.txt', inputs: gateInputs }] : cfg.stack.gates;
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg, stack: { ...cfg.stack, gates, affected: { tests: AFFECTED } } }, null, 2));
+    for (const rel of ['src/a.js', 'notes/n.md', 'docs/d.md']) {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), '1');
+    }
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'ledger fixture');
+    if (branch !== 'main') git(root, 'checkout', '-q', '-b', branch);
+    const change = (rel) => {
+      fs.writeFileSync(path.join(root, rel), String(Date.now()) + Math.random());
+      git(root, 'add', '-A');
+      git(root, 'commit', '-q', '-m', `change ${rel}`);
+    };
+    return { root, run, change };
+  };
+
+  test('G-r13 across commits a suite reruns only the files failed or affected since its last green; nothing affected carries it over', () => {
+    const { root, run, change } = ledgerProject();
+    assert.deepStrictEqual(run('red').calls, ['typecheck', 'lint', 'test_all']);
+    change('src/a.js');
+    const fixed = run('green');
+    assert.strictEqual(fixed.rc, 0, fixed.out);
+    assert.deepStrictEqual(fixed.calls, ['typecheck', 'lint', 'test_all tests/a.test.js tests/b.test.js', 'gate', 'ui']);
+    change('notes/n.md');
+    const quiet = run('green');
+    assert.strictEqual(quiet.rc, 0, quiet.out);
+    assert.deepStrictEqual(quiet.calls, ['typecheck', 'lint', 'gate', 'ui']);
+    assert.match(quiet.out, /PASS {2}test_all \(stack\.commands\.test_all\) \(carried over: no test failed or affected since/);
+    assert.ok(fs.existsSync(marker(root)));
+  });
+
+  test('G-r14 backstop: without a whole-suite run on this branch (on the default branch itself) every changed tree runs the whole suite', () => {
+    const { run, change } = ledgerProject({ branch: 'main' });
+    run('green');
+    change('notes/n.md');
+    assert.deepStrictEqual(run('green').calls, ['typecheck', 'lint', 'test_all', 'gate', 'ui']);
+  });
+
+  test('G-r15 a gate with inputs keeps its green across a commit that changes none of them and reruns when one changes', () => {
+    const { root, run, change } = ledgerProject({ gateInputs: ['docs/'] });
+    assert.deepStrictEqual(run('green').calls, ['typecheck', 'lint', 'test_all', 'docs']);
+    change('src/a.js');
+    assert.deepStrictEqual(run('green').calls, ['typecheck', 'lint', 'test_all tests/a.test.js']);
+    change('docs/d.md');
+    const r = run('green');
+    assert.deepStrictEqual(r.calls, ['typecheck', 'lint', 'docs']);
+    assert.ok(fs.existsSync(marker(root)), r.out);
+  });
+
+  test('G-r16 a file red then green on the same inputs is a FLAKE-SUSPECT; a second time on the branch fails the gate with no marker', () => {
+    const { root, run, change } = ledgerProject();
+    run('red');
+    const once = run('green');
+    assert.strictEqual(once.rc, 0, once.out);
+    assert.match(once.out, /FLAKE-SUSPECT \(red, then green on the same inputs\):\n {4}- tests\/b\.test\.js/);
+    change('src/a.js');
+    assert.deepStrictEqual(run('red').calls, ['typecheck', 'lint', 'test_all tests/a.test.js']);
+    const twice = run('green');
+    assert.strictEqual(twice.rc, 1, twice.out);
+    assert.match(twice.out, /FLAKE-SUSPECT a second time: tests\/b\.test\.js; fix the test or quarantine it/);
+    assert.strictEqual(fs.existsSync(marker(root)), false);
   });
 
   test('G-r12 a Failed files line must be "<group> <existing test file>...": a groupless line, a non-test or missing path and a multibyte over-long Rerun are refused', () => {
