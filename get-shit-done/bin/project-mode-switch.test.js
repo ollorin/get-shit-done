@@ -77,6 +77,20 @@ describe('phase start pins the mode', () => {
     assert.deepStrictEqual(pins, ['mvp', 'standard']);
   });
 
+  test('a parked phase resumed from its checkpoint keeps its original pin', () => {
+    const dir = makeProject(PHASES, { project: { mode: 'mvp' } });
+    gsd(dir, ['roadmap', 'next', '--start']);
+    appendEvent(dir, { type: 'phase_parked', phase: '1', reason: 'test' });
+    phaseDir(dir, 1);
+    gsd(dir, ['phase', 'checkpoint', '1', '--step', 'verify', '--status', 'passed']);
+    setConfig(dir, { project: { mode: 'standard' } });
+    gsd(dir, ['roadmap', 'next', '--start', '--retry-parked']);
+    const resumed = starts(dir, '1').filter((e) => e.resumed === true);
+    assert.strictEqual(resumed.length, 1);
+    assert.strictEqual(resumed[0].project_mode, undefined);
+    assert.strictEqual(gsd(dir, ['init', 'plan-phase', '1']).json.project_mode, 'mvp');
+  });
+
   test('a project with no roadmap start reads config live and creates no store', () => {
     const dir = makeProject(PHASES, { project: { mode: 'mvp' } });
     assert.strictEqual(JSON.parse(plain(dir, ['init', 'plan-phase', '1']).stdout).project_mode, 'mvp');
