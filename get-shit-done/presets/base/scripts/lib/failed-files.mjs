@@ -7,15 +7,17 @@
 // lines are read, one such line each, no control character, at most 4096 bytes; anything else is warned about on stderr and ignored.
 // The Rerun line is never executed. A Failed files line is a hint checked against the parser: used only when it names every file the parser
 // reads as failed (it may add files); where no parser reads the log it is advisory and the whole check reruns.
-// Two report shapes are read: a file summary (" FAIL  <file> > test" lines, one "Test Files  N failed | M passed (T)"
-// line) and a list report ("Running N tests using W workers", a "  N failed" count followed by its entries). Exactly one
-// shape must read the log as certain; a log neither reads, or both, is uncertain.
+// Three report shapes are read: a file summary (" FAIL  <file> > test" lines, one "Test Files  N failed | M passed (T)"
+// line), a list report ("Running N tests using W workers", a "  N failed" count followed by its entries) and a failures-block report
+// (one " FAILURES " block, one "FAILED | N passed | M failed" line; the runner prints paths relative to its working directory,
+// so they name files of this tree only when it runs from the repository root). Exactly one shape must read the log as
+// certain; a log none reads, or more than one, is uncertain.
 // style-gate:edge process entry point: reads the log and sets the exit code
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const SAFE_PATH = /^[A-Za-z0-9._][A-Za-z0-9._/-]*\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const SAFE_PATH = /^[A-Za-z0-9._][A-Za-z0-9._/-]*[._](?:test|spec)\.[cm]?[jt]sx?$/;
 const refuse = (reason) => ({ ok: false, reason });
 
 // certainFiles(named, failedCount, isFile): the distinct named files, when each is a test file of this tree and their
@@ -91,12 +93,33 @@ export const listReportFiles = (log, isFile) => {
   return certainFiles(named, new Set(named).size, isFile);
 };
 
-// failedFiles(log, isFile): the one shape that reads the log as certain, else a refusal naming both reasons.
+const ANSI = /\x1b\[[0-9;]*m/g;
+const BLOCK_SUMMARY = /^FAILED \| \d+ passed(?: \([^)]*\))? \| (\d+) failed\b/;
+const BLOCK_ENTRY = [/^.* => (?:\.\/)?(\S+?):\d+:\d+$/, /^(?:\.\/)?(\S+) \(uncaught error\)$/];
+
+// blockReportFiles(log, isFile) -> { ok: true, files } | { ok: false, reason }. The FAILURES block lists one entry per
+// failed test (a failed step under its test; a file that failed to load as "(uncaught error)").
+export const blockReportFiles = (log, isFile) => {
+  const lines = log.replace(ANSI, "").split(/\r?\n/);
+  const summary = lines.map((l) => BLOCK_SUMMARY.exec(l)).filter(Boolean);
+  if (summary.length !== 1) return refuse("expected one FAILED summary line, found " + summary.length);
+  const heads = lines.flatMap((l, i) => (l === " FAILURES " ? [i] : []));
+  if (heads.length !== 1) return refuse("expected one FAILURES block, found " + heads.length);
+  const after = lines.slice(heads[0] + 1);
+  const body = after[0] === "" ? after.slice(1) : after;
+  const end = body.indexOf("");
+  const named = (end === -1 ? body : body.slice(0, end)).map((l) => BLOCK_ENTRY.map((re) => re.exec(l)).find(Boolean)?.[1]);
+  if (named.some((f) => f === undefined)) return refuse("a FAILURES entry names no file");
+  if (named.length !== Number(summary[0][1])) return refuse("FAILURES lists " + named.length + " tests, summary says " + summary[0][1]);
+  return certainFiles(named, new Set(named).size, isFile);
+};
+
+// failedFiles(log, isFile): the one shape that reads the log as certain, else a refusal naming every reason.
 export const failedFiles = (log, isFile) => {
-  const results = [fileSummaryFiles(log, isFile), listReportFiles(log, isFile)];
+  const results = [fileSummaryFiles(log, isFile), listReportFiles(log, isFile), blockReportFiles(log, isFile)];
   const ok = results.filter((r) => r.ok);
   if (ok.length === 1) return ok[0];
-  return refuse(ok.length > 1 ? "the log reads as both report shapes" : results.map((r) => r.reason).join("; "));
+  return refuse(ok.length > 1 ? "the log reads as more than one report shape" : results.map((r) => r.reason).join("; "));
 };
 
 const TAIL_LINES = 20;
