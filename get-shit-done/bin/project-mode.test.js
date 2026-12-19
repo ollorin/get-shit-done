@@ -328,3 +328,46 @@ describe('70-02 MVP wiring: plan side (shipped text)', () => {
     assert.match(read('agents/gsd-phase-coordinator.md'), /MVP \(`project_mode` mvp\) phases: no discuss step/);
   });
 });
+
+describe('70-02 MVP wiring: execute side and verifier (shipped text)', () => {
+  const root = path.join(__dirname, '..', '..');
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const stepBody = (text, name) => {
+    const start = text.indexOf(`<step name="${name}">`);
+    return text.slice(start, text.indexOf('</step>', start));
+  };
+  const lineWith = (text, needle) => text.split('\n').find((l) => l.includes(needle)) || '';
+
+  test('each skipped execute step names project_mode; mechanical_gates still runs in MVP', () => {
+    const text = read('get-shit-done/workflows/execute-phase.md');
+    for (const name of ['post_phase_ux_sweep', 'docs_update', 'test_steward', 'demo_script']) {
+      assert.match(stepBody(text, name), /project_mode/, name);
+    }
+    assert.doesNotMatch(stepBody(text, 'mechanical_gates'), /project_mode/);
+  });
+
+  test('the final review is one pass in MVP, and the risk add-on pass 2 is not in MVP', () => {
+    const passes = lineWith(read('get-shit-done/workflows/execute-phase.md'), '**Passes.**');
+    assert.match(passes, /not in MVP/);
+  });
+
+  test('the verifier flags a missing real-stack integration test as a HIGH finding on the MVP line', () => {
+    const text = read('agents/gsd-verifier.md');
+    const mvp = lineWith(text, 'MVP risk phase');
+    assert.match(mvp, /integration test/);
+    assert.match(mvp, /HIGH finding/);
+  });
+
+  test('the verifier threat source is the plan threat-model section in MVP and the file otherwise', () => {
+    const text = read('agents/gsd-verifier.md');
+    const addons = lineWith(text, 'Risk-domain add-ons (dispatch field');
+    assert.match(addons, /threat-model section/);
+    assert.match(addons, /\{N\}-THREAT-MODEL\.md/);
+  });
+
+  test('the verifier preamble stays within its prompt budget', () => {
+    const { measurePreamble } = require('./prompt-budget.js');
+    const budget = JSON.parse(read('get-shit-done/config/prompt-budgets.json'))['agents/gsd-verifier.md'];
+    assert.ok(measurePreamble(path.join(root, 'agents', 'gsd-verifier.md')).estimatedTokens <= budget);
+  });
+});
