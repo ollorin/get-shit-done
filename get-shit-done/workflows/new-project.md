@@ -335,7 +335,7 @@ node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: initialize pro
 
 ## 4.5. Product Brief
 
-**Project mode (one question, asked whenever `config get project.mode --default none` prints `none`, even when the rest of 4.5 is skipped):** `Normal (Recommended)` = the full flow; `MVP` = the reduced pipeline for a first version (`references/rigour.md`, MVP section). Write the answer with `config-set project.mode standard` or `config-set project.mode mvp`. **Auto mode:** take `mvp` when the idea document says the project is an MVP, else `standard`; never asked, no assumption row. Top-level `mode` stays as 2a sets it.
+**Project mode (one question, asked whenever `config get project.mode --default none --raw` prints `none`, even when the rest of 4.5 is skipped):** `Normal (Recommended)` = the full flow; `MVP` = the reduced pipeline for a first version (`references/rigour.md`, MVP section). Write the answer with `config-set project.mode standard` or `config-set project.mode mvp`. **Auto mode:** take `mvp` when the idea document says the project is an MVP, else `standard`; never asked, no assumption row. Top-level `mode` stays as 2a sets it.
 
 **Adopt first.** When `context_gate.adoptable.brief` is non-null (a root `PRODUCT-BRIEF.md` exists, `.planning/PRODUCT-BRIEF.md` does not), run `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" project adopt-brief` (copy-if-absent, never overwrites) and record `adopted.from` as the source in your output; the adopted brief is then offered as the proposed answers below.
 
