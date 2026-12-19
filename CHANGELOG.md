@@ -7,6 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `gsd-tools plan complete <plan> --self-check blocked-owner --decision <D-/A- id> --commit <sha>` closes a plan only the owner can finish: plan status `blocked`, requirements left unchecked, and the phase gate accepts it while that decision is in the ledger (an unknown decision is refused).
 - **MVP milestone from all PRDs and a ready build.** In MVP mode `new-milestone` composes every complete, approved pending PRD (`gsd-tools mvp compose`) and OG1 names the ones left out; `execute-roadmap` builds each chosen stack before the PR and writes `.planning/milestones/<version>-DELIVERY.md` (`gsd-tools mvp record`) with the preview URL or release artifacts and the numbered owner steps; a failed build or missing preview credentials leaves it NOT DELIVERED with the log path. Standard mode is unchanged.
 - `scripts/lib/failed-files.mjs` reads a deno test report (one FAILURES block and one `FAILED | N passed | M failed` line; colour, failed steps and `(uncaught error)` load failures included) and accepts `_test` file names, so a deno suite can resume from its failed files. The igaming preset ships it as a byte-equal copy of the base file. Deno prints paths relative to its working directory: they resolve only when deno runs from the repository root, otherwise the whole suite reruns.
 - The igaming preset ships `scripts/lib/gate-ledger.sh`, a byte-equal copy of the base file pinned by a parity test, so the igaming preflight can use the pre-PR gate ledger.

@@ -190,3 +190,21 @@ test('finding next: one call is 7-R01; two concurrent calls are 7-R01 and 7-R02;
   assert.equal(run(seeded, 'finding', 'next', 'x').status, 1)
   assert.equal(getHistory(seeded).filter((e) => e.type === 'finding_id').length, 1)
 })
+
+test('blocked-owner: needs a ledger decision, sets the plan blocked, and the gate accepts it', () => {
+  const dir = makeProject('blocked')
+  const DECISIONS = path.resolve(__dirname, '../../get-shit-done/bin/decisions.js')
+  const added = spawnSync(process.execPath, [DECISIONS, 'add', '--kind', 'decision', '--source', 's', '--question', 'owner only', '--answer', 'block', '--phases', '7', '--cwd', dir], { encoding: 'utf-8' })
+  const id = (added.stdout.match(/\b[DA]-[0-9a-z]+\b/) ?? [])[0]
+  assert.ok(id, added.stdout + added.stderr)
+  assert.equal(run(dir, 'plan', 'complete', '07-02', '--self-check', 'blocked-owner', '--commit', SHA).status, 1)
+  assert.equal(run(dir, 'plan', 'complete', '07-02', '--self-check', 'passed', '--decision', id, '--commit', SHA).status, 1)
+  assert.equal(run(dir, 'plan', 'complete', '07-02', '--self-check', 'blocked-owner', '--decision', 'D-nope00', '--commit', SHA).status, 1)
+  assert.match(gateErrors(dir).join('\n'), /07-02-SUMMARY\.md plan outcome not recorded/)
+  run(dir, 'plan', 'complete', '07-01', '--self-check', 'passed', '--commit', SHA)
+  const blocked = run(dir, 'plan', 'complete', '07-02', '--self-check', 'blocked-owner', '--decision', id, '--commit', SHA)
+  assert.equal(blocked.status, 0, blocked.stderr)
+  assert.equal(blocked.json.decision, id)
+  run(dir, 'phase', 'verdict', '7', '--status', 'passed', '--commit', SHA)
+  assert.doesNotMatch(gateErrors(dir).join('\n'), /07-02-SUMMARY|plan outcome not recorded/)
+})
