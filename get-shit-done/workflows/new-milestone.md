@@ -421,7 +421,7 @@ Agent(prompt="
 </prd_source>
 {END IF}
 
-MVP mode (`project_mode` mvp in INIT0): `<prd_slug>` holds the comma list of `SELECTED_PRD_SLUGS`, and `<prd_content>` holds each selected PRD under its own `### PRD: <slug>` heading. Instruction 4 applies to each PRD: map its own MVP Boundary stories.
+MVP mode (`project_mode` mvp in INIT0): `<prd_slug>` holds the comma list of `SELECTED_PRD_SLUGS`, and `<prd_content>` holds the text of each `.planning/prds/pending/<slug>.md` of `SELECTED_PRD_SLUGS` (in place of `SELECTED_PRD_PATH`) under its own `### PRD: <slug>` heading. Instruction 4 applies to each PRD: map its own MVP Boundary stories.
 
 <instructions>
 {IF PRD_DRIVEN=true:}
