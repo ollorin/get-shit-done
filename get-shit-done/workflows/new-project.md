@@ -82,7 +82,7 @@ Exit command.
 
 ## 2a. Auto Mode Config (auto mode only)
 
-**If auto mode:** Collect config settings upfront before processing the idea document.
+**If auto mode:** Collect config settings upfront before processing the idea document. The project mode (Normal or MVP) is not asked here; section 4.5 asks it.
 
 YOLO mode is implicit (auto = YOLO). Ask remaining config questions. If they cannot be asked (no interactive channel), apply exactly these defaults, the options labelled "(Recommended)": `granularity: "coarse"`, `parallelization.enabled: true`, `planning.commit_docs: true`, `workflow.research`, `workflow.plan_check` and `workflow.verifier` all `true`. Never pick the cheaper option implicitly.
 
@@ -334,6 +334,8 @@ node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: initialize pro
 ```
 
 ## 4.5. Product Brief
+
+**Project mode (one question, asked whenever `config get project.mode --default none` prints `none`, even when the rest of 4.5 is skipped):** `Normal (Recommended)` = the full flow; `MVP` = the reduced pipeline for a first version (`references/rigour.md`, MVP section). Write the answer with `config-set project.mode standard` or `config-set project.mode mvp`. **Auto mode:** take `mvp` when the idea document says the project is an MVP, else `standard`; never asked, no assumption row. Top-level `mode` stays as 2a sets it.
 
 **Adopt first.** When `context_gate.adoptable.brief` is non-null (a root `PRODUCT-BRIEF.md` exists, `.planning/PRODUCT-BRIEF.md` does not), run `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" project adopt-brief` (copy-if-absent, never overwrites) and record `adopted.from` as the source in your output; the adopted brief is then offered as the proposed answers below.
 

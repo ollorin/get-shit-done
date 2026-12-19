@@ -371,3 +371,28 @@ describe('70-02 MVP wiring: execute side and verifier (shipped text)', () => {
     assert.ok(measurePreamble(path.join(root, 'agents', 'gsd-verifier.md')).estimatedTokens <= budget);
   });
 });
+
+describe('70-02 mode question at init (shipped text and the value it writes)', () => {
+  const root = path.join(__dirname, '..', '..');
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+
+  test('new-project 4.5 asks the Normal / MVP question, writes project.mode, and decides it in auto mode from the idea document', () => {
+    const q = read('get-shit-done/workflows/new-project.md').split('\n').find((l) => l.includes('config-set project.mode')) || '';
+    assert.match(q, /Normal \(Recommended\)/);
+    assert.match(q, /`MVP`/);
+    assert.match(q, /idea document/);
+    assert.match(q, /standard/);
+  });
+
+  test('init-project asks only the mode question when context is complete and project.mode is unset', () => {
+    assert.match(read('commands/gsd/init-project.md'), /mode question/);
+  });
+
+  test('the value the mode question writes is the one init reads back', () => {
+    setConfig({ project: { slug: 'demo' } });
+    assert.strictEqual(run(['config-set', 'project.mode', 'mvp']).status, 0);
+    assert.strictEqual(json(['init', 'plan-phase', '1', '--legacy']).project_mode, 'mvp');
+    assert.strictEqual(run(['config-set', 'project.mode', 'standard']).status, 0);
+    assert.strictEqual(json(['init', 'plan-phase', '1', '--legacy']).project_mode, 'standard');
+  });
+});
