@@ -897,6 +897,57 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     assert.deepStrictEqual(run('green').calls, ['typecheck', 'lint', 'test_all'], 'nothing was carried over');
   });
 
+  // A caller of the lib outside the tree: sources it, runs the gates named in $2.. as `echo <id> >> $CALLS`, saves on exit.
+  const DRIVER = [
+    'cd "$1" || exit 1; shift',
+    '. scripts/lib/gate-ledger.sh',
+    "trap 'ledger_save; ledger_cleanup' EXIT",
+    "trap 'ledger_stop; exit 143' TERM",
+    'ledger_open "$(git rev-parse --absolute-git-dir)/.drv-marker" .tmp/drv || exit 1',
+    "printf '*\\n' > .tmp/drv/.gitignore",
+    'for id in "$@"; do run_gate --id "$id" --inputs . -- "${CMD:-echo $id >> $CALLS}" || echo "rc $id $?" >> "$CALLS"; done',
+  ].join('\n');
+  // One dir per test: $CALLS is part of the command, so of the key.
+  const driverRun = (dir, root, shell, ids, env = {}) => {
+    fs.writeFileSync(path.join(dir, 'drv.sh'), DRIVER);
+    const calls = path.join(dir, 'calls.txt');
+    fs.rmSync(calls, { force: true });
+    const r = spawnSync(shell, [path.join(dir, 'drv.sh'), root, ...ids], { encoding: 'utf8', env: { ...process.env, CALLS: calls, ...env }, timeout: 30000 });
+    const lines = fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean) : [];
+    return { r, calls: lines, out: r.stdout + r.stderr };
+  };
+
+  test('G-r19 a gate is its id: greens of a run of some gates carry into a run in another order; an id twice in one run is refused', () => {
+    const { root } = ledgerProject();
+    const dir = mkTmp('gl-drv-');
+    assert.deepStrictEqual(driverRun(dir, root, 'sh', ['mig', 'integ']).calls, ['mig', 'integ']);
+    const full = driverRun(dir, root, 'sh', ['typecheck', 'lint', 'integ', 'mig']);
+    assert.deepStrictEqual(full.calls, ['typecheck', 'lint'], full.out);
+    assert.match(full.out, /PASS {2}integ \(carried over: passed earlier on these inputs\)/);
+    assert.match(full.out, /PASS {2}mig \(carried over/);
+    const twice = driverRun(dir, root, 'sh', ['dup', 'dup']);
+    assert.deepStrictEqual(twice.calls, ['dup', 'rc dup 2'], twice.out);
+    assert.match(twice.out, /run_gate: id dup is used twice in one run/);
+  });
+
+  test('G-r20 TERM during a check stops the gate at once and ends the check with its children, under bash and sh', async () => {
+    const { root } = ledgerProject();
+    for (const shell of ['bash', fs.existsSync('/bin/dash') ? '/bin/dash' : 'sh']) {
+      const dir = mkTmp('gl-term-');
+      fs.writeFileSync(path.join(dir, 'drv.sh'), DRIVER);
+      const late = path.join(dir, 'late.txt');
+      const child = spawn(shell, [path.join(dir, 'drv.sh'), root, 'slow'], { env: { ...process.env, CALLS: path.join(dir, 'calls.txt'), CMD: `sleep 2 && touch '${late}'` }, stdio: 'ignore' });
+      const started = Date.now();
+      await new Promise((res) => setTimeout(res, 400));
+      child.kill('SIGTERM');
+      const code = await new Promise((res) => child.on('exit', (c, s) => res(c ?? s)));
+      assert.ok(Date.now() - started < 1500, `${shell}: the gate waited for the check (${Date.now() - started} ms)`);
+      assert.strictEqual(code, 143, shell);
+      await new Promise((res) => setTimeout(res, 2200));
+      assert.strictEqual(fs.existsSync(late), false, `${shell}: the check ran on after TERM`);
+    }
+  });
+
   test('G-r12 a Failed files line must be "<group> <existing test file>...": a groupless line, a non-test or missing path and a multibyte over-long Rerun are refused', () => {
     const root = project({ typecheck: 'true', lint: 'true', test_all: 'true', test_file: 'true' }, []);
     fs.mkdirSync(path.join(root, 'tests'), { recursive: true });
@@ -937,6 +988,26 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
       list(2, ['  1 failed', '    [x] › t/s.spec.js:3:1 › t', '  1 passed (1s)', '  1 error was not a part of any test']),
       list(4, ['  2 failed', '    [x] › t/s.spec.js:3:1 › t', '  2 passed (1s)']),
     ]) assert.strictEqual(failedFiles(log, exists).ok, false, log);
+  });
+
+  test('G-r5d failed-files reads a failures-block report (colour, steps, a load failure, _test files) only when certain', async () => {
+    const { failedFiles } = await import(pathToFileURL(path.join(SCRIPTS, 'lib', 'failed-files.mjs')).href);
+    const exists = (f) => ['t/a.test.ts', 't/c_test.ts', 't/d.test.ts'].includes(f);
+    const block = (entries, summary) => ['./t/a.test.ts => ok ... ok (0ms)', '', ' FAILURES ', '', ...entries, '', summary, '', 'error: Test failed'].join('\n');
+    const real = block(
+      ['bad \x1b[0m\x1b[38;5;245m=> ./t/a.test.ts:2:6\x1b[0m', 'bad2 => ./t/a.test.ts:3:6', 'c => ./t/c_test.ts:1:6', './t/d.test.ts (uncaught error)', 'outer ... s2 => ./t/a.test.ts:9:73'],
+      '\x1b[0m\x1b[31mFAILED\x1b[0m | 2 passed (1 step) | 5 failed (1 step) \x1b[0m\x1b[38;5;245m(89ms)\x1b[0m',
+    );
+    assert.deepStrictEqual(failedFiles(real, exists), { ok: true, files: ['t/a.test.ts', 't/c_test.ts', 't/d.test.ts'] });
+    for (const log of [
+      block(['bad => ./t/a.test.ts:2:6'], 'FAILED | 2 passed | 2 failed (9ms)'),
+      block(['bad => ./t/a.test.ts:2:6', 'some line'], 'FAILED | 2 passed | 2 failed (9ms)'),
+      block(['bad => ./t/gone.test.ts:2:6'], 'FAILED | 2 passed | 1 failed (9ms)'),
+      block(['bad => ./t/a.test.ts:2:6'], 'ok | 2 passed | 0 failed (9ms)'),
+      block(['bad => ./t/a.test.ts:2:6'], 'FAILED | 2 passed | 1 failed (9ms)\nFAILED | 2 passed | 1 failed (9ms)'),
+      ['bad => ./t/a.test.ts:2:6', 'FAILED | 2 passed | 1 failed (9ms)'].join('\n'),
+    ]) assert.strictEqual(failedFiles(log, exists).ok, false, log);
+    assert.strictEqual(failedFiles(block(['bad => ./t/a.test.ts:2:6'], 'FAILED | 2 passed | 1 failed (9ms)'), exists).ok, true);
   });
 });
 

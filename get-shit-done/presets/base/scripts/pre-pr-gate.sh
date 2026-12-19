@@ -26,8 +26,8 @@ GITDIR=$(git rev-parse --absolute-git-dir 2>/dev/null) || { echo "pre-pr-gate: n
 LOGDIR=".tmp/pre-pr-gate"
 rm -rf "$LOGDIR"
 trap 'ledger_save; ledger_cleanup' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'ledger_stop; exit 130' INT
+trap 'ledger_stop; exit 143' TERM
 ledger_open "$GITDIR/.pre-pr-passed" "$LOGDIR" || exit 1
 printf '*\n' > "$LOGDIR/.gitignore"
 TMPD=$GL_TMPD

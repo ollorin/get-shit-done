@@ -10,11 +10,13 @@
 #                                   runs COMMAND with sh -c into <logdir>/<N>-<id>.log unless the ledger holds a green
 #                                   result for the same key; returns the command's exit code (0 when carried over).
 #   ledger_final                    0 and the marker written only when every run_gate of this run is green on this tree.
+#   ledger_stop                     sends TERM to the running check; call it from the INT and TERM traps.
 #
-# Key of a gate: sha of (id, command, content, HEAD). Content is the whole working tree (tracked and untracked,
-# ignored files excluded) or, with --inputs, `git ls-files -s` of those pathspecs ('.' = the whole tree). A gate with
-# --inputs is declared content-only: its key leaves HEAD out, so a commit that changes none of its inputs keeps its
-# green. A gate without --inputs may read history, so any commit reruns it.
+# A gate is its id (unique per run; the call order only numbers the log), so a run of some gates, in any order, keeps
+# and reuses the results of the others. Key of a gate: sha of (id, command, content, HEAD). Content is the whole
+# working tree (tracked and untracked, ignored files excluded) or, with --inputs, `git ls-files -s` of those pathspecs
+# ('.' = the whole tree). A gate with --inputs is declared content-only: its key leaves HEAD out, so a commit that
+# changes none of its inputs keeps its green. A gate without --inputs may read history, so any commit reruns it.
 # Failed files: after a red run whose failed test files are certain (scripts/lib/failed-files.mjs) the next run on the
 # same key runs only those files. A file red and then green on the same key is a FLAKE-SUSPECT (kept in the ledger for
 # this branch, i.e. its fork point); a file suspect a second time on the branch fails the gate and stays failed until
@@ -60,7 +62,7 @@ ledger_open() {
   : > "$GL_TMPD/prev"; : > "$GL_TMPD/next"; : > "$GL_TMPD/touched"
   if [ -n "$GL_STATE" ] && [ -f "$GL_LEDGER" ]; then
     if ! awk -F'\t' -v f="$GL_FILE_RE" '
-      function id(x) { return x ~ /^[0-9]+-[A-Za-z0-9._-]+$/ }
+      function id(x) { return x ~ /^[A-Za-z0-9._-]+$/ }
       function hex(x) { return x ~ /^[0-9a-f]+$/ }
       function file(x) { return x ~ f && x !~ /(^|\/)\.\.(\/|$)/ }
       $1 == "pass" && NF == 3 && id($2) && hex($3) { next }
@@ -95,6 +97,15 @@ ledger_save() {
 }
 
 ledger_cleanup() { if [ -n "${GL_TMPD:-}" ]; then rm -rf "$GL_TMPD"; fi; }
+
+# Sends TERM to the running check (its process group, else the command and its direct children); call it from the
+# caller's INT and TERM traps.
+ledger_stop() {
+  [ -n "${GL_CHILD:-}" ] || return 0
+  if [ "${GL_CHILD_GROUP:-0}" -eq 1 ] && kill -TERM "-$GL_CHILD" 2>/dev/null; then return 0; fi
+  pkill -TERM -P "$GL_CHILD" 2>/dev/null || :
+  kill -TERM "$GL_CHILD" 2>/dev/null || :
+}
 
 gl_key() {
   [ -n "$GL_STATE" ] || return 0
@@ -170,9 +181,12 @@ run_gate() {
   _g_cmd="$*"
   [ -n "$_g_id" ] && [ -n "$_g_cmd" ] || { echo "run_gate: --id and a command are required" >&2; return 2; }
   [ -n "$_g_name" ] || _g_name=$_g_id
+  _g_k=$(printf '%s' "$_g_id" | tr -c 'A-Za-z0-9._-' '_')
+  # A sanitized id gets a hash of the raw one, so ids that sanitize alike (a/b, a_b) stay two gates.
+  if [ "$_g_k" != "$_g_id" ]; then _g_k="$_g_k.$(printf '%s' "$_g_id" | git hash-object --stdin | cut -c1-8)"; fi
+  if grep -qxF "$_g_k" "$GL_TMPD/touched"; then echo "run_gate: id $_g_id is used twice in one run" >&2; return 2; fi
   GL_N=$((GL_N + 1))
-  _g_k="$GL_N-$(printf '%s' "$_g_id" | tr -c 'A-Za-z0-9._-' '_')"
-  _g_log="$GL_LOGDIR/$_g_k.log"
+  _g_log="$GL_LOGDIR/$GL_N-$_g_k.log"
   _g_key=$(gl_key "$_g_k" "$_g_cmd" "$_g_inputs")
   _g_csha=$(printf '%s' "$_g_cmd" | git hash-object --stdin)
   echo "$_g_k" >> "$GL_TMPD/touched"
@@ -204,7 +218,15 @@ run_gate() {
   fi
   _g_start=$(date +%s)
   _g_rc=0
-  sh -c "$_g_run" </dev/null > "$_g_log" 2>&1 || _g_rc=$?
+  # Background plus wait, so a signal trap runs at once; in its own process group where the shell allows job control
+  # without a terminal (bash does, dash does not), so ledger_stop can end the whole command tree.
+  case $- in *m*) _g_m=1 ;; *) _g_m=0; set -m 2>/dev/null || : ;; esac
+  case $- in *m*) GL_CHILD_GROUP=1 ;; *) GL_CHILD_GROUP=0 ;; esac
+  sh -c "$_g_run" </dev/null > "$_g_log" 2>&1 &
+  GL_CHILD=$!
+  if [ "$_g_m" -eq 0 ]; then set +m; fi
+  wait "$GL_CHILD" || _g_rc=$?
+  GL_CHILD=""
   if [ -n "$GL_STATE" ] && [ "$(gl_tree_state)" != "$GL_STATE" ]; then GL_TAINTED=1; fi
   _g_secs=$(( $(date +%s) - _g_start ))
   _g_certain=0

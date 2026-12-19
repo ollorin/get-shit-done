@@ -33,7 +33,7 @@ const SETTINGS_DEST = '.claude/settings.json';
 const META = ['preset.json', 'README.md', 'golden.sha256', 'overrides.sha256', 'settings.fragment.json', 'settings.snapshot.json', 'project.block.json', 'lessons-stack.md'];
 const UNDEPLOYED_DIRS = ['memory/'];
 // Not part of the igaming snapshot: copies of base preset files, src and dest equal to the base entry.
-const SHARED = ['scripts/lib/gate-ledger.sh'];
+const SHARED = ['scripts/lib/gate-ledger.sh', 'scripts/lib/failed-files.mjs'];
 const BASE = path.join(__dirname, '..', 'presets', 'base');
 const snapshotFiles = (files) => files.filter((f) => !SHARED.includes(f.dest));
 const SRC_RULES = [['.claude/', ''], ['scripts/validation/hook-canaries/', 'canaries/']];
@@ -118,23 +118,24 @@ describe('igaming preset snapshot (agnostic-C1)', () => {
     );
   });
 
-  test('G3 renders byte-equal to golden.sha256 for the 49 snapshot files and to base for the shared one', () => {
+  test('G3 renders byte-equal to golden.sha256 for the 49 snapshot files and to base for the 2 shared ones', () => {
     const r = R.renderPreset(PRESET, IGAMING_VALUES);
     assert.deepStrictEqual(r.errors, []);
     assert.strictEqual(r.ok, true);
-    assert.strictEqual(r.files.length, 50);
+    assert.strictEqual(r.files.length, 51);
     const g = golden();
     for (const f of r.files) assert.strictEqual(sha(f.content), deployedSha(f.dest), `golden mismatch: ${f.dest}`);
   });
 
-  test('G4 executable bits are exactly the 10 top-level hook scripts and run-canaries.sh', () => {
+  test('G4 executable bits are exactly the 10 top-level hook scripts, run-canaries.sh and the shared files executable in base', () => {
     const r = R.renderPreset(PRESET, IGAMING_VALUES);
     const exec = r.files.filter((f) => (f.mode & 0o111) !== 0).map((f) => f.dest).sort();
     const expected = [...golden().keys()]
       .filter((d) => /^\.claude\/hooks\/[^/]+\.sh$/.test(d) || d === 'scripts/validation/hook-canaries/run-canaries.sh')
       .sort();
     assert.strictEqual(expected.length, 11);
-    assert.deepStrictEqual(exec, expected);
+    const sharedExec = SHARED.filter((d) => (fs.statSync(path.join(BASE, d)).mode & 0o111) !== 0);
+    assert.deepStrictEqual(exec, [...expected, ...sharedExec].sort());
   });
 
   test('G5 settings: verbatim snapshot, fragment permission sets equal, hooks ordered, undeployed keys pinned', () => {

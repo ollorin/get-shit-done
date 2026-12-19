@@ -16,11 +16,11 @@
 | `skills/` | `.claude/skills/` | 15 |
 | `canaries/` | `scripts/validation/hook-canaries/` | 2 |
 
-All 50 entries are `kind: whole`, `render: false`: the 49 snapshot files above plus one shared base file (next section). `settings.snapshot.json` is the pinned settings file minus the dropped `MODEL_PROFILE` allow rule (see Overrides) and is not in `files`.
+All 51 entries are `kind: whole`, `render: false`: the 49 snapshot files above plus two shared base files (next section). `settings.snapshot.json` is the pinned settings file minus the dropped `MODEL_PROFILE` allow rule (see Overrides) and is not in `files`.
 
 ## Shared from base
 
-`scripts/lib/gate-ledger.sh` is not part of the snapshot: it is a byte-equal copy of the base preset file (same src and dest), so `scripts/preflight.sh` can source the pre-PR gate ledger. `G10` in `preset-igaming.test.js` fails when the copy drifts from base; after an edit to the base file, copy it here.
+`scripts/lib/gate-ledger.sh` and `scripts/lib/failed-files.mjs` are not part of the snapshot: each is a byte-equal copy of the base preset file (same src and dest), so `scripts/preflight.sh` can source the pre-PR gate ledger and its failed-file resume. `G10` in `preset-igaming.test.js` fails when a copy drifts from base; after an edit to a base file, copy it here.
 
 ## Overrides (models.top design)
 
