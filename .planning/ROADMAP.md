@@ -211,7 +211,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 - [x] Phase 70: Project mode and reduced MVP pipeline (completed 2026-12-19)
 - [x] Phase 71: MVP rules per stack and switch to standard (completed 2026-12-19)
 - [x] Phase 72: MVP interview, stack fit and PRDs (completed 2026-12-19)
-- [ ] Phase 73: Multi-PRD milestone and ready build
+- [x] Phase 73: Multi-PRD milestone and ready build (completed 2026-12-19)
 
 #### Phase 70: Project mode and reduced MVP pipeline
 **Goal:** A project whose config says `project.mode: mvp` runs every phase on the reduced pipeline with the fixed risk-flow safety policy, while a project without the key behaves exactly as today apart from one new init field.
@@ -259,7 +259,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 2. The milestone ends with a preview deploy URL (web) and iOS/Android release artifact paths (mobile) in the milestone record, plus one block of numbered owner steps with exact commands: uploads, store listings, review submission, production deploy, Play closed test (12 testers, 14 days), Play Data safety form, Apple in-app account deletion (D-a5ju4r).
 3. A build or preview deploy failure is reported with its log path and the milestone is not reported as delivered.
 4. Integration tests cover: 1, 3 and 0 eligible PRDs in MVP mode; one incomplete PRD among three; standard mode with three PRDs unchanged; record holds URL or artifact paths for each platform of the stack; a failed build leaves the record undelivered.
-**Plans:** 0 plans
+**Plans:** 1/1 plans complete
 
 
 ## Progress
@@ -276,7 +276,7 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 | 70 | v1.18.0 | 2/2 | Complete  (completed 2026-12-19) | - |
 | 71 | v1.18.0 | 2/2 | Complete  (completed 2026-12-19) | - |
 | 72 | v1.18.0 | 1/1 | Complete  (completed 2026-12-19) | - |
-| 73 | v1.18.0 | 0/0 | Not started | - |
+| 73 | v1.18.0 | 1/1 | (1/1 plans) (completed 2026-12-19) | - |
 
 ## Decision Points
 
