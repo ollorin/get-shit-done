@@ -296,6 +296,12 @@
       "dest": "scripts/validation/hook-canaries/run-canaries.sh",
       "kind": "whole",
       "render": false
+    },
+    {
+      "src": "scripts/lib/gate-ledger.sh",
+      "dest": "scripts/lib/gate-ledger.sh",
+      "kind": "whole",
+      "render": false
     }
   ],
   "settings_fragment": "settings.fragment.json"

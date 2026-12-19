@@ -6,6 +6,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The igaming preset ships `scripts/lib/gate-ledger.sh`, a byte-equal copy of the base file pinned by a parity test, so the igaming preflight can use the pre-PR gate ledger.
+
 ### Changed
 - **Pre-PR gate keeps a per-check ledger** (`scripts/lib/gate-ledger.sh`, sourced by `scripts/pre-pr-gate.sh` and usable by a project's own gate through `ledger_open`, `run_gate`, `ledger_final`, `ledger_save`). A rerun runs only the checks that are red or whose inputs changed; a `stack.gates` entry may declare `inputs`; `test_all` reruns only failed and affected files after a whole-suite run on the branch; a file red then green on the same inputs is a FLAKE-SUSPECT and a second one fails the gate. The marker needs every check green for the final tree, however the greens were reached. The ledger `.pre-pr-ledger` replaces `.pre-pr-passed.progress`.
 

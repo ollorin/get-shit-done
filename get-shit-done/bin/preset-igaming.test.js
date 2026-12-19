@@ -32,6 +32,10 @@ const IGAMING_VALUES = { project: { slug: 'igaming', root: IGAMING_ROOT } };
 const SETTINGS_DEST = '.claude/settings.json';
 const META = ['preset.json', 'README.md', 'golden.sha256', 'overrides.sha256', 'settings.fragment.json', 'settings.snapshot.json', 'project.block.json', 'lessons-stack.md'];
 const UNDEPLOYED_DIRS = ['memory/'];
+// Not part of the igaming snapshot: copies of base preset files, src and dest equal to the base entry.
+const SHARED = ['scripts/lib/gate-ledger.sh'];
+const BASE = path.join(__dirname, '..', 'presets', 'base');
+const snapshotFiles = (files) => files.filter((f) => !SHARED.includes(f.dest));
 const SRC_RULES = [['.claude/', ''], ['scripts/validation/hook-canaries/', 'canaries/']];
 const UNDEPLOYED = ['enableAllProjectMcpServers', 'enabledPlugins', 'env', 'sandbox'];
 
@@ -57,7 +61,7 @@ function hashLines(file) {
 // changes on purpose (the models.top design); every other entry must equal the pin.
 const golden = () => hashLines('golden.sha256');
 const overrides = () => hashLines('overrides.sha256');
-const deployedSha = (dest) => overrides().get(dest) ?? golden().get(dest);
+const deployedSha = (dest) => overrides().get(dest) ?? golden().get(dest) ?? (SHARED.includes(dest) ? sha(fs.readFileSync(path.join(BASE, dest))) : undefined);
 
 function srcOf(dest) {
   const rule = SRC_RULES.find(([prefix]) => dest.startsWith(prefix));
@@ -97,10 +101,10 @@ describe('igaming preset snapshot (agnostic-C1)', () => {
     assert.strictEqual(g.size, 50, 'golden must have 50 unique lines');
     assert.deepStrictEqual(preset.files.map((f) => f.src).sort(), walk(PRESET).filter((p) => !META.includes(p) && !UNDEPLOYED_DIRS.some((d) => p.startsWith(d))));
     assert.deepStrictEqual(
-      preset.files.map((f) => f.dest).sort(),
+      snapshotFiles(preset.files).map((f) => f.dest).sort(),
       [...g.keys()].filter((d) => d !== SETTINGS_DEST).sort(),
     );
-    for (const f of preset.files) assert.strictEqual(f.src, srcOf(f.dest), `src mapping: ${f.dest}`);
+    for (const f of snapshotFiles(preset.files)) assert.strictEqual(f.src, srcOf(f.dest), `src mapping: ${f.dest}`);
     const count = (prefix) => preset.files.filter((f) => f.dest.startsWith(prefix)).length;
     assert.deepStrictEqual(
       {
@@ -114,11 +118,11 @@ describe('igaming preset snapshot (agnostic-C1)', () => {
     );
   });
 
-  test('G3 renders byte-equal to golden.sha256 for all 49 deployable files', () => {
+  test('G3 renders byte-equal to golden.sha256 for the 49 snapshot files and to base for the shared one', () => {
     const r = R.renderPreset(PRESET, IGAMING_VALUES);
     assert.deepStrictEqual(r.errors, []);
     assert.strictEqual(r.ok, true);
-    assert.strictEqual(r.files.length, 49);
+    assert.strictEqual(r.files.length, 50);
     const g = golden();
     for (const f of r.files) assert.strictEqual(sha(f.content), deployedSha(f.dest), `golden mismatch: ${f.dest}`);
   });
@@ -185,7 +189,7 @@ describe('igaming preset snapshot (agnostic-C1)', () => {
     }
     assert.strictEqual(pinnedGit(GOLDEN_REPO, ['rev-parse', '--verify', `${PIN_SHA}^{commit}`]).toString().trim(), PIN_SHA);
     const { preset } = R.loadPreset(PRESET);
-    const srcByDest = new Map([...preset.files.map((f) => [f.dest, f.src]), [SETTINGS_DEST, 'settings.snapshot.json']]);
+    const srcByDest = new Map([...snapshotFiles(preset.files).map((f) => [f.dest, f.src]), [SETTINGS_DEST, 'settings.snapshot.json']]);
     assert.strictEqual(srcByDest.size, 50);
     for (const [dest, want] of golden()) {
       assert.strictEqual(sha(pinnedGit(GOLDEN_REPO, ['show', `${PIN_SHA}:${dest}`])), want, `golden differs from pin: ${dest}`);
@@ -203,6 +207,19 @@ describe('igaming preset snapshot (agnostic-C1)', () => {
   test('G8 overrides are exactly CLAUDE.md, the settings file and the pre-pr gates rule, each a known golden entry', () => {
     assert.deepStrictEqual([...overrides().keys()].sort(), ['.claude/rules/pre-pr-quality-gates.md', SETTINGS_DEST, 'CLAUDE.md']);
     for (const d of overrides().keys()) assert.ok(golden().has(d), `override without golden entry: ${d}`);
+  });
+
+  test('G10 each shared entry is byte-equal to the base preset file with the same src and dest', () => {
+    const base = R.loadPreset(BASE);
+    assert.strictEqual(base.ok, true, base.errors.join('; '));
+    const { preset } = R.loadPreset(PRESET);
+    for (const dest of SHARED) {
+      const mine = preset.files.find((f) => f.dest === dest);
+      const theirs = base.preset.files.find((f) => f.dest === dest);
+      assert.ok(mine && theirs, `shared entry missing: ${dest}`);
+      assert.strictEqual(mine.src, theirs.src);
+      assert.ok(fs.readFileSync(path.join(PRESET, mine.src)).equals(fs.readFileSync(path.join(BASE, theirs.src))), `shared copy differs from base: ${dest}`);
+    }
   });
 
   test('G9 the deployed CLAUDE.md and settings carry the models.top design and none of the removed concepts', () => {
