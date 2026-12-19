@@ -195,10 +195,6 @@ The realtime system has two distinct token types. Using the wrong one returns 40
 | WebSocket subscribe | Realtime JWT (from `/realtime/token`, held in memory only on player-web/operator-web — never `localStorage`) | Authenticate Supabase Realtime channel |
 | `/realtime/velocity-notify` | Service role key | Internal server-to-server call |
 
-**Common mistake:** Using the realtime JWT for catch-up HTTP endpoints. Catch-up endpoints validate the session token (opaque UUID) via middleware, not the realtime JWT. The realtime JWT is ONLY for WebSocket channel authentication.
-
-Frontend `RealtimeContext` must use `CustomAuthClient.getAuthHeaders()` (which returns the session token) for all HTTP fetch calls, and only use the realtime JWT for Supabase channel subscriptions.
-
 ## Handler Correctness Principles
 
 - **Every wait is injectable.** Delays, cooldowns, backoffs, timeouts and intervals are a deps/config argument with the production value as default, never a literal at the call site (see `testing.md`: tests must not sit through them).
@@ -231,7 +227,7 @@ Frontend `RealtimeContext` must use `CustomAuthClient.getAuthHeaders()` (which r
 
 **Required fields over synthetic fallbacks:** Never generate IDs, timestamps, or correlation keys from server state when the caller should supply them. Synthesized values defeat replay protection and deduplication. An RNG nonce is the persisted per-session counter (`game.game_rounds.rng_nonce`), never `Date.now()` or a module-level counter, and game outcome code never calls `Math.random`.
 
-**Encrypt-at-rest consistently:** Any column named `*_encrypted` must store ciphertext via the established AES-GCM pattern — never raw bytes — and a test proves a written row is not the plaintext. Secrets and keys are validated before first use (non-empty, length floor measured in bytes, not UTF-16 units); a credential never sits in a public-prefixed env name (`NEXT_PUBLIC_*`).
+**Encrypt-at-rest consistently:** Any column named `*_encrypted` stores randomized, integrity-checked ciphertext — never raw bytes — via one of the two established patterns: (a) in-database `pgp_sym_encrypt(..., 'cipher-algo=aes256')` behind a service_role-only SECURITY DEFINER RPC that RAISEs on a NULL/empty key (2FA secrets, player PII, config vault, game seeds), or (b) the edge-runtime AES-GCM envelope in `functions/shared/webhook-secret-envelope.ts` when the plaintext must only ever be opened at the edge (webhook/payment credentials). Never pgcrypto raw `encrypt()`/`decrypt()` (unsalted CBC, no MAC). A test proves a written row is not the plaintext, two encryptions of one value differ, and a flipped bit fails to decrypt. Secrets and keys are validated before first use (non-empty, length floor measured in bytes, not UTF-16 units); a credential never sits in a public-prefixed env name (`NEXT_PUBLIC_*`).
 
 **Acquire local state before external calls:** In multi-step flows with external side effects, acquire all local locks and reservations before any irreversible external call. An external call that succeeds but finds local state not yet reserved creates an unrecoverable inconsistency.
 
@@ -245,7 +241,7 @@ Frontend `RealtimeContext` must use `CustomAuthClient.getAuthHeaders()` (which r
 
 **Multi-step side-effect atomicity:** When a handler produces side effects in two systems (external storage + database, charge + ledger record, send + mark-sent), both must commit or neither should be visible. If the second write fails, undo or clean up the first before returning an error. A handler that reports success after only one side of a two-phase write has committed leaves the systems in permanently inconsistent state.
 
-**Handler boundary validation completeness:** Every entry point in a handler file must validate its inputs — path params, query params, body fields — for type, length and the storing column's range, before any database or external call; invalid input is a 400, never a 500; a NUL/surrogate/length/scale check added at one site goes to every sibling handler and service (record the sweep query). The unit of enforcement is the file, not the function: one unvalidated entry point in a file where every other entry point validates is effectively ungated. Apply whatever validation pattern already exists in the file; don't introduce a gap. An unknown body key is a 400, never a silent drop (ATK-L6-65 over every PUT/PATCH route, `attack/l6-operator/b-class-write-body.ts:7`).
+**Handler boundary validation completeness:** Every entry point in a handler file must validate its inputs — path params, query params, body fields — for type, length and the storing column's range, before any database or external call; invalid input is a 400, never a 500; a NUL/surrogate/length/scale check added at one site goes to every sibling handler and service (record the sweep query). The unit of enforcement is the file, not the function: one unvalidated entry point in a file where every other entry point validates is effectively ungated. Apply whatever validation pattern already exists in the file; don't introduce a gap. An unknown body key is a 400, never a silent drop (ATK-L6-65 over every PUT/PATCH route, `attack/l6-operator/b-class-write-body.ts:18`).
 
 **Data export sanitization:** Any serialization path that produces user-ingestible data formats (CSV, TSV, spreadsheet) must neutralize formula-injection characters before writing cell values. A raw database value in a spreadsheet cell is a potential code-execution vector for whoever opens the file. Adapters HTML-escape interpolated values.
 
@@ -259,7 +255,7 @@ Frontend `RealtimeContext` must use `CustomAuthClient.getAuthHeaders()` (which r
 
 **CORS:** OPTIONS answers carry `getCorsHeaders(origin)` (`cors.ts:180`, `cors-preflight.test.ts`), never a bare 204; a wildcard `ALLOWED_ORIGINS` never reaches it (`cors.ts:152-154`), so no foreign Origin gets credentials (ATK-L1-91, `attack/l1-auth/b-class-cors.ts`).
 
-Cron routes authenticate through `authorizeCronRequest` (`apps/api/libs/infrastructure/src/lib/security/service-role-bearer.ts:95`), a decision table over the bearer and a single-use cron ticket verified by `public.verify_cron_request` (404-08 migration `20261108050000`). A new cron route needs a `monitoring.cron_route_allowed` entry and CS5 coverage in `cron-service-post.integration.test.ts`. Rollback runs the `ROLLBACK_20261108050000` migration before any edge revert.
+Cron routes authenticate through `authorizeCronRequest` (`apps/api/libs/infrastructure/src/lib/security/service-role-bearer.ts:93`), a decision table over the bearer and a single-use cron ticket verified by `public.verify_cron_request` (404-08 migration `20261108050000`). A new cron route needs a `monitoring.cron_route_allowed` entry and CS5 coverage in `cron-service-post.integration.test.ts`. Rollback runs the `ROLLBACK_20261108050000` migration before any edge revert.
 
 **Service-role-only endpoints MUST validate the service role key before any business logic:**
 

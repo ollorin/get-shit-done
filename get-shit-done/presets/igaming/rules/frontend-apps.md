@@ -15,12 +15,7 @@ npx nx dev operator-web  # Operator app
 
 ## E2E Testing
 
-```bash
-npx nx e2e player-web-e2e   # Player E2E (local only)
-npx nx e2e operator-web-e2e # Operator E2E (local only)
-```
-
-**Note:** E2E tests are LOCAL ONLY - not run in CI due to flakiness.
+UI E2E lives in `apps/e2e-charlotte` (`cd apps/e2e-charlotte && deno task test`) and is LOCAL ONLY, never in CI (`testing.md`).
 
 ## Shared Patterns
 
@@ -69,24 +64,8 @@ When the frontend type is a `Set<DomainStatusType>` or similar typed collection,
 
 `RealtimeContext.tsx` handles two distinct auth tokens — mixing them up causes silent 401 failures:
 
-- **Session token** (from `CustomAuthClient.getAuthHeaders()`): Used for ALL HTTP requests, including `/realtime/catchup/*` endpoints. This is the opaque UUID session token, held in memory only — never `localStorage`.
+- **Session token** (from `CustomAuthClient.getAuthHeaders()`): Used for ALL HTTP requests, including `/realtime/catch-up/*` endpoints. This is the opaque UUID session token, held in memory only — never `localStorage`.
 - **Realtime JWT** (from in-memory `realtimeToken`, or fetched via `/realtime/token`): Used ONLY for Supabase Realtime WebSocket channel subscriptions. Also held in memory only; see `docs/authentication.md`'s HttpOnly Session Cookies section.
-
-**Common bug:** Passing `Bearer ${realtimeToken}` to `fetchCatchUpDomains()`. Catch-up endpoints use session-based auth middleware, not JWT verification. Always use `CustomAuthClient.getAuthHeaders()` for HTTP fetch calls inside `RealtimeContext`.
-
-## Dependency Management
-
-**Before writing an import, verify the package is in `package.json`.**
-
-```bash
-# Check
-grep '"@dnd-kit/core"' apps/operator-web/package.json
-
-# Add if missing (runs install automatically)
-pnpm --filter @org/operator-web add @dnd-kit/core @dnd-kit/sortable @dnd-kit/utilities
-```
-
-New import not in `package.json` → build silently works locally (hoisting) but **fails in CI**. Always install first, then import.
 
 ## Three UI States, Not Two
 

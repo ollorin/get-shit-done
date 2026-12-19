@@ -61,7 +61,7 @@ CREATE POLICY "service_role full access" ON my_schema.my_table
 to any role and a `BEFORE UPDATE OR DELETE` trigger that raises. Enforce it on the base table,
 never on one view over it.
 
-Ledger and balance tables get no INSERT/UPDATE/DELETE/TRUNCATE grant to any application role and no default privilege (writers are postgres-owned SECURITY DEFINER RPCs); a status column has an allow-listed transition trigger. No new migration grants TRUNCATE (or `ALL` on tables, default privileges included) to an application role (`findTruncateGrants`, `scripts/migration-security-gate.ts:613`; live ATK-L8-28, `attack/l8-db-plane/r2-privilege.ts`).
+Ledger and balance tables get no INSERT/UPDATE/DELETE/TRUNCATE grant to any application role and no default privilege (writers are postgres-owned SECURITY DEFINER RPCs); a status column has an allow-listed transition trigger. No new migration grants TRUNCATE (or `ALL` on tables, default privileges included) to an application role (`findTruncateGrants`, `scripts/migration-security-gate.ts:816`; live ATK-L8-28, `attack/l8-db-plane/r2-privilege.ts`).
 
 ## PostgreSQL Role Grant Policy (SECURITY CRITICAL)
 
@@ -102,7 +102,7 @@ PUBLIC EXECUTE, only service_role. Never rely on default grants:
 
 - Use SECURITY DEFINER only when the caller cannot hold the privileges directly; default INVOKER.
   Every DEFINER function pins `SET search_path`, with `pg_catalog` first (or absent) and `pg_temp` present and last;
-  G-SP1 checks this on the live catalog (`apps/api/functions/__tests__/public-grant-surface.integration.test.ts:2047`; `pg_temp` predicate at `:2041`).
+  G-SP1 checks this on the live catalog (`apps/api/functions/__tests__/public-grant-surface.integration.test.ts:2044`; `pg_temp` predicate at `:2038`).
 - Grant EXECUTE on a DEFINER function only to `service_role`. PUBLIC includes the platform login
   roles above, not just anon.
 - Default privileges apply only on first creation. Before `CREATE OR REPLACE` of an existing
@@ -212,7 +212,7 @@ state change and its audit row are one statement or one transaction.
 
 **Consistent lock ordering:** multi-row locks are taken in a deterministic order independent of
 caller input. Example (400-42): two-player settlement credits lock both `player_balances` rows in
-ascending `player_id` before the first leg (`apps/api/supabase/migrations/20261023220000_400_pvp_settlement_lock_order_and_sweep_atomicity.sql:137-151`).
+ascending `player_id` before the first leg (`apps/api/retired-migrations/20261023220000_400_pvp_settlement_lock_order_and_sweep_atomicity.sql:137-151`).
 
 **Minimize lock hold time:** merge mutations to the same row into one statement.
 
@@ -257,7 +257,7 @@ DO $$ BEGIN
 END $$;
 ```
 
-Repo examples: `20260611001000_cron_guards_and_sql_fixes.sql:106`, `20260320000100:573-584`.
+Repo examples: `20260611001000_cron_guards_and_sql_fixes.sql:105`, `20260320000100:573-584`.
 
 pg_cron/pg_net callers use `monitoring.cron_service_post` / `cron_signed_post` (single-use ticket); never put a service key in headers or a `configurations` row (G13i, `privilege-surface-g1.integration.test.ts:1011`).
 

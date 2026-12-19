@@ -44,6 +44,7 @@ including one of your own.
   every sibling): `zg query --rg -F <pat> <path>` or `git grep -n <pat> -- <path>`; never conclude "no
   other sites" from a semantic query. The hooks deny recursive
   `grep`/`rg`, `rg` without a file, `rtk grep` and `find -exec` without `-maxdepth`; `grep` on named files is fine.
+- **Before accepting "no tool exists" or ordering a script,** `git ls-files scripts` + `git grep -n -i -F <topic> -- scripts docs/testing .claude/rules`; unit mutants run through `scripts/gsd-mutate/README.md`, live (db/edge) mutants serial under the stack lock.
 - **Run tests only in allowlisted shapes:** `cd /Users/ollorin/igaming-platform/apps/api && deno task test <file>`, `deno test <file>` (optional `timeout N`, trailing `2>&1`), `npx nx test <project>`, `deno check|lint|fmt`. No inline env vars, no `| tail/grep`, no `;`/extra `&&`, no `$()`/heredocs/`bash -c`. If a command prompts, stop and report the exact string.
 - **Unattended agents never wait on a prompt:** one that hits any permission prompt STOPS and reports the exact command string to its spawner; long runs go foreground under `timeout` (at most 600 s per call) or `run_in_background` (the exit notification wakes you), with an `rc=` check at 25 min, never waited on silently.
 
@@ -91,15 +92,17 @@ Kong Gateway / JWT bypass rationale → `docs/development/supabase-local-stack.m
 ### Before Creating a PR (MANDATORY — no exceptions)
 
 **Run `scripts/preflight.sh` before every PR — it mirrors `pr-validation.yml` exactly. There is no
-"push anyway."** Deterministic gates green once + tests green twice = ready; anything else = not
-ready. Phase end: one pass (`--skip-twice`); twice-green only at the milestone PR; only the two-pass run writes the push marker. Full command reference, flags, coverage gate and rationale: `.claude/rules/pre-pr-quality-gates.md`
+"push anyway."** At the milestone PR: every gate green for the final tree, in any order and over any number of runs
+(preflight remembers per-gate results and reruns only red gates and gates whose inputs changed), plus the whole-suite
+run = ready; anything else = not ready; only a run where every gate is green writes the push marker, and it is the
+milestone's one full test run. Phase end: named sets only, never the full suite (no push marker). Full command reference, flags, coverage gate and rationale: `.claude/rules/pre-pr-quality-gates.md`
 (read it before running preflight or opening a PR).
-Within a phase, full preflight runs once on the final tree, not per plan: see its "Test cost" section.
+Within a phase: the static gates plus the named sets (selector output, test files cited by the plans' `<acceptance>` rows, integration files the phase touched), once on the final tree, never per plan and never `test_all`; see its "Test cost" section.
 **Window entry:** `scripts/preflight.sh --no-stack` must be green on the merge candidate before a live window is requested; red means no request. While a window is open, each reviewed plan lands and runs its own bucket once, not at phase end.
 
 **Before any plan, fix or SUMMARY claims done:** tests green is not done. On the final tree run
 `deno check` and `deno lint` for touched `apps/api` paths; `deno fmt` then lint again (fmt can detach a
-`// deno-lint-ignore`); `deno run --allow-read scripts/fp-gate.ts`; `npx nx typecheck` and `lint` for a
+`// deno-lint-ignore`); `deno run --allow-read --allow-run=git scripts/fp-gate.ts`; `npx nx typecheck` and `lint` for a
 touched frontend project; for any NEW money/auth/KYC module,
 `deno run --allow-read scripts/check-p0-tier-delta.ts --diff-file <diff>`.
 
@@ -159,7 +162,7 @@ their phases must not edit the same files (claims live in `.tmp/phase-file-claim
 touching the shared stack (live tests, DB mutations, db reset, preflight) is serialized by
 `.tmp/local-stack.lock` (`owner.txt`; take before, release after). `supabase db reset` needs no CEO
 approval, but first confirm no other agent has a test running (lock owner + ListAgents/peer
-check-in).
+check-in). Plan-ahead may run read-only top-model unit reviews for wave N+1 during wave N (no code, stack or builds).
 
 ### Orchestration hard rules (any agent that spawns agents)
 
@@ -190,7 +193,7 @@ check-in).
   same branch.
 - **Dispatch GSD roles by `subagent_type`, never by prompt.** Every spawn for a GSD role passes its
   agent type explicitly: `gsd-phase-coordinator`, `gsd-planner`, `gsd-plan-checker`,
-  `gsd-executor`, `gsd-verifier` (top model), `gsd-debugger`, `gsd-demo`, `gsd-test-writer`,
+  `gsd-executor`, `gsd-verifier` (top model), `gsd-debugger`, `gsd-ui-qa`, `gsd-test-writer`,
   `gsd-docs-updater`. An omitted `subagent_type` silently defaults to general-purpose, and "You are
   the gsd-verifier" in a general-purpose prompt is not a verifier — its output is void. `general-purpose` is only for work no GSD role covers; test/lint/git/log runs use `gsd2-runner`.
   Coordinators take dispatch templates from the GSD workflow (`execute-phase.md`), never from a
@@ -230,4 +233,8 @@ Path-targeted rules auto-load from `.claude/rules/`:
 | `fp.md`             | functions/, libs/, apps/ | FP rules: Result types, immutability, match  |
 | `flutter.md`        | mobile/                  | Flutter mobile app (in progress)             |
 | `module-structure.md` | apps/api/libs, apps/api/functions | 500-LOC ceiling, cohesion-over-line-count, decomposition patterns |
+| `bonus-system.md` | `apps/api/functions/bonus/**`, `apps/api/migrations/*bonus*.sql`, `apps/{player,operator}-web/src/components/bonus/**` | Bonus system rules |
+| `pre-pr-quality-gates.md` | `scripts/preflight.sh`, coverage gate files, `.github/workflows/**` | Pre-PR gate rules (preflight, coverage) |
+| `qa-exemptions.md` | `.planning/**` | UI QA exemption rules for infrastructure-only phases |
+| `shared-stack.md` | `scripts/stack-lock.*`, `scripts/run-integration-tests.sh`, `scripts/preflight.sh`, `supabase/**` | Shared local stack lock protocol |
 | `guard-authoring.md` | `scripts/validation/**`, `.github/workflows/**`, `apps/e2e-charlotte/runner/reset.ts` | Comment-stripped extraction, parse-or-fail telemetry, canary corpus + demonstrated-failure requirement for every new guard |

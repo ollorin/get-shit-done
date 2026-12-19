@@ -14,7 +14,7 @@ const { mergeSettings } = require('./project-deploy-settings.js');
 
 const PRESET = path.join(__dirname, '..', 'presets', 'igaming');
 const IGAMING_ROOT = '/Users/ollorin/igaming-platform';
-const PIN_SHA = 'a02fb6ae5857d9aa602e0eae123120687d28f03b';
+const PIN_SHA = 'bf568e3fae28317f8df4537cf50a88a19868c075';
 const GOLDEN_REPO = process.env.GSD_IGAMING_REPO || IGAMING_ROOT;
 const pinnedGit = (root, args) => execFileSync('git', ['-C', root, ...args], { maxBuffer: 1 << 26 });
 
@@ -91,7 +91,7 @@ describe('igaming preset snapshot (agnostic-C1)', () => {
       assert.strictEqual(f.capability, null);
     }
     const readme = fs.readFileSync(path.join(PRESET, 'README.md'), 'utf8');
-    assert.ok(readme.includes('a02fb6ae5857d9aa602e0eae123120687d28f03b'), 'README must name the full pinned SHA');
+    assert.ok(readme.includes('bf568e3fae28317f8df4537cf50a88a19868c075'), 'README must name the full pinned SHA');
     assert.ok(!readme.includes('## Redactions') && !readme.includes('<redacted:'), 'README must not describe redactions');
   });
 
