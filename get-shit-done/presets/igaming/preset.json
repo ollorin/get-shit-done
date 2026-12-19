@@ -302,6 +302,12 @@
       "dest": "scripts/lib/gate-ledger.sh",
       "kind": "whole",
       "render": false
+    },
+    {
+      "src": "scripts/lib/failed-files.mjs",
+      "dest": "scripts/lib/failed-files.mjs",
+      "kind": "whole",
+      "render": false
     }
   ],
   "settings_fragment": "settings.fragment.json"
