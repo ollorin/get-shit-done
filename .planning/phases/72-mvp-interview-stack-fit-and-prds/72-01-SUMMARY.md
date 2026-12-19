@@ -21,7 +21,7 @@
 - The workflow prose (Task 3) is checked by shipped-text tests and the lint only. No live new-project run was done.
 
 ## Open
-- Mutant runs named in the acceptance rows (about 14, e.g. "trim check removed", "unknown-key check removed", "order not preferred", "reversibility emitted as costly", "5.7 deleted") were not executed. This is the reason the self-check below does not pass.
+- Mutant runs: 16 of 16 killed (`captures/72-01-mutants.txt`).
 
 ## Self-Check: PASSED
-Tests, lint, style and form checks pass on the commits above. The planned mutant proof for the acceptance rows is not done (see Open).
+Tests, lint, style, form checks and the 16 mutant proofs pass.
