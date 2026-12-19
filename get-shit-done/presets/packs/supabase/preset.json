@@ -1,0 +1,13 @@
+{
+  "name": "supabase",
+  "version": "1",
+  "description": "Stack rules for Supabase: the rule file for schema, row level security, grants and edge functions. Installed by gsd-tools pack install supabase.",
+  "files": [
+    {
+      "src": "rules/supabase.md",
+      "dest": ".claude/rules/supabase.md",
+      "kind": "whole",
+      "render": false
+    }
+  ]
+}

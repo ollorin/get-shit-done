@@ -111,6 +111,13 @@ const OVERLAY = '.claude/rules/mvp-overlay.md';
 const OVERLAY_MIRROR = '.planning/.gsd-preset-base/.claude/rules/mvp-overlay.md';
 const CLAUDE_MD = 'CLAUDE.md';
 const TERMS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'scripts', 'agnostic-lint', 'terms.json'), 'utf8'));
+// One id per terms.json class matched on a line, with _ and - read as spaces (as preset-base.test.js does).
+const termHitsOf = (text, ids = TERMS.classes.map((c) => c.id)) => TERMS.classes
+  .filter((c) => ids.includes(c.id))
+  .flatMap((c) => {
+    const re = new RegExp(c.pattern, c.flags);
+    return text.split('\n').filter((line) => re.test(line) || re.test(line.replace(/[_-]/g, ' '))).map(() => c.id);
+  });
 const MVP_CONFIG = { project: { slug: 'demo', mode: 'mvp' }, stack: { capabilities: {} } };
 const STD_CONFIG = { project: { slug: 'demo' }, stack: { capabilities: {} } };
 
@@ -221,12 +228,71 @@ describe('MVP overlay rule (SC2, D-d35hge, D-c9573e)', () => {
   });
 
   test('the overlay text carries no agnostic term class; an injected term is reported', () => {
-    const hitsOf = (text) => TERMS.classes.flatMap((c) => {
-      const re = new RegExp(c.pattern, c.flags);
-      return text.split('\n').filter((line) => re.test(line) || re.test(line.replace(/[_-]/g, ' '))).map(() => c.id);
-    });
     const text = fs.readFileSync(path.join(BASE, 'rules', 'mvp-overlay.md'), 'utf8');
-    assert.deepStrictEqual(hitsOf(text), []);
-    assert.deepStrictEqual(hitsOf(`${text}\nA payment rule.\n`), ['money']);
+    assert.deepStrictEqual(termHitsOf(text), []);
+    assert.deepStrictEqual(termHitsOf(`${text}\nA payment rule.\n`), ['money']);
+  });
+});
+
+describe('stack rule packs and the MVP pack step (SC1, MILE-61)', () => {
+  const REPO = path.join(__dirname, '..', '..');
+  const PACKS = path.join(PRESETS_ROOT, 'packs');
+  const NEW_PROJECT = path.join(REPO, 'get-shit-done', 'workflows', 'new-project.md');
+  const STACK_PACK_RE = /^Stack rules for ([^:]+):/;
+  const PACK_TERM_IDS = ['igaming', 'game', 'reg', 'money', 'owner', 'paths', 'gates'];
+  const STACKS = [
+    { label: 'Cloudflare', technologies: ['Cloudflare'], capabilities: { backend: {}, web_ui: {} }, packs: [] },
+    { label: 'Next.js + Supabase + Redis', technologies: ['Next.js', 'Supabase', 'Redis'], capabilities: { backend: {}, web_ui: {} }, packs: ['supabase'] },
+    { label: 'Flutter + Supabase', technologies: ['Flutter', 'Supabase'], capabilities: { backend: {}, web_ui: false }, packs: ['flutter', 'supabase'] },
+    { label: 'Flutter', technologies: ['Flutter'], capabilities: { backend: false, web_ui: false }, packs: ['flutter'] },
+  ];
+  const selectPacks = (technologies) => fs.readdirSync(PACKS).filter((name) => {
+    const m = STACK_PACK_RE.exec(JSON.parse(fs.readFileSync(path.join(PACKS, name, 'preset.json'), 'utf8')).description);
+    return m !== null && technologies.includes(m[1]);
+  }).sort();
+  const packInstall = (root, name) => spawnSync(process.execPath, [GSD_TOOLS, 'pack', 'install', name, '--root', root], { encoding: 'utf8' });
+
+  test('each stack gets the packs its technologies name, selected from the shipped descriptions', () => {
+    for (const s of STACKS) assert.deepStrictEqual(selectPacks(s.technologies), s.packs, s.label);
+  });
+
+  test('an MVP deploy plus the selected packs equals the standard deploy plus the overlay and the pack files', () => {
+    for (const s of STACKS) {
+      const mvpRoot = gitRepo({ project: { slug: 'demo', mode: 'mvp' }, stack: { capabilities: s.capabilities } });
+      assert.strictEqual(runProject(mvpRoot, ['init']).status, 0, s.label);
+      const packDests = s.packs.map((name) => {
+        const r = packInstall(mvpRoot, name);
+        assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+        return `.claude/rules/${name}.md`;
+      });
+      const stdRoot = gitRepo({ project: { slug: 'demo' }, stack: { capabilities: s.capabilities } });
+      assert.strictEqual(runProject(stdRoot, ['init']).status, 0, s.label);
+      const expected = [...deployed(stdRoot), OVERLAY, OVERLAY_MIRROR, ...packDests].sort();
+      assert.deepStrictEqual(deployed(mvpRoot), expected, s.label);
+    }
+  });
+
+  test('pack install copies only its rule file, reports no settings, and skips it on a second run', () => {
+    const root = mkTmp('gsd-mvp-pack-');
+    const first = JSON.parse(packInstall(root, 'supabase').stdout);
+    assert.deepStrictEqual(first.copied, ['.claude/rules/supabase.md']);
+    assert.strictEqual(first.manual_settings, null);
+    const second = JSON.parse(packInstall(root, 'supabase').stdout);
+    assert.deepStrictEqual(second.skipped, ['.claude/rules/supabase.md']);
+  });
+
+  test('the pack rule files and READMEs carry no product, regulatory or money term; an injected term is reported', () => {
+    const files = ['flutter', 'supabase'].flatMap((name) => [path.join(PACKS, name, 'rules', `${name}.md`), path.join(PACKS, name, 'README.md')]);
+    assert.deepStrictEqual(files.flatMap((f) => termHitsOf(fs.readFileSync(f, 'utf8'), PACK_TERM_IDS)), []);
+    assert.deepStrictEqual(termHitsOf('a wallet rule\n', PACK_TERM_IDS), ['money']);
+  });
+
+  test('new-project 5.6 carries the MVP pack step and the install command; the agnostic lint passes', () => {
+    const md = fs.readFileSync(NEW_PROJECT, 'utf8');
+    assert.match(md, /Stack rules for/);
+    assert.match(md, /pack install <name>/);
+    assert.doesNotMatch(md, /Flutter|Supabase/);
+    const lint = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'agnostic-lint.js'), 'check'], { cwd: REPO, encoding: 'utf8' });
+    assert.strictEqual(lint.status, 0, lint.stdout + lint.stderr);
   });
 });
