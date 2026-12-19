@@ -34,8 +34,6 @@ paths:
 
 **WARNING — this rule applies to every edge function without exception.** If/else chains in `serve()` bodies are a hard violation, not a style preference. Any refactor touching a function file that still uses if/else routing must convert the router as part of that PR — do not leave it for later.
 
-**Known worst violator:** `apps/api/functions/bonus/index.ts` contains a ~200-line if/else routing chain. Any work touching the bonus function must convert this router to `match()` — do not add more branches to the if/else chain.
-
 **WARNING — ts-pattern terminal methods:** `.otherwise()` and `.exhaustive()` are terminal — they immediately execute the match and return the value. Never call `.run()` after them; it does not exist on the result and throws at runtime.
 
 ```typescript

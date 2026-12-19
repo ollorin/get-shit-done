@@ -54,7 +54,7 @@ BLOCKED: git push requires local CI preflight to pass first.
 Run the preflight script (mirrors CI exactly):
   scripts/preflight.sh             # auto-detect affected
   scripts/preflight.sh --all       # force all checks
-  scripts/preflight.sh --skip-twice  # quick single run
+  scripts/preflight.sh   # a rerun runs only red gates; green gates carry over
 
 Preflight must pass before pushing. This saves CI money.
 MSG

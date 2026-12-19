@@ -1,9 +1,9 @@
 # igaming preset (snapshot)
 
 - Source repo: igaming-platform
-- Pinned SHA: a02fb6ae5857d9aa602e0eae123120687d28f03b
+- Pinned SHA: bf568e3fae28317f8df4537cf50a88a19868c075
 - Branch at pin: feature/codebase-review-hardening (HEAD of the checkout at the refresh)
-- Snapshot date: 2026-12-19 (first snapshot 2026-11-11 at 95a02959; refreshed 2026-11-14 at 77555e48, 2026-11-27 at befec478 and here)
+- Snapshot date: 2026-12-19 (first snapshot 2026-11-11 at 95a02959; refreshed 2026-11-14 at 77555e48, 2026-11-27 at befec478, earlier today at a02fb6ae and here)
 - Tracked files only, taken with `git archive` (never the working tree).
 
 ## Layout
@@ -59,6 +59,6 @@ The fragment contains mutating allow rules scoped to the igaming checkout (for e
 ## Re-verify against the source
 
 ```
-git -C <igaming-checkout> archive a02fb6ae5857d9aa602e0eae123120687d28f03b CLAUDE.md .claude scripts/validation/hook-canaries | tar -x -C <empty-dir>
+git -C <igaming-checkout> archive bf568e3fae28317f8df4537cf50a88a19868c075 CLAUDE.md .claude scripts/validation/hook-canaries | tar -x -C <empty-dir>
 shasum -a 256 -c golden.sha256   (run inside <empty-dir>; expect every line OK)
 ```

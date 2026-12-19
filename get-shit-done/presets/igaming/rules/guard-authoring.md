@@ -15,7 +15,7 @@ to `GUARD_REGISTRY`
 ## 1. Comment-stripped, AST-adjacent extraction only
 
 Never first-match on raw source. Every extraction pass reads a comment-stripped view FIRST:
-`stripComments()` (`scripts/validation/e2e-fixture-guards.ts:181`) for TypeScript,
+`stripComments()` (`scripts/validation/e2e-fixture-guards.ts:222`) for TypeScript,
 `stripSqlComments()` (`scripts/validation/e2e-seed-diff-guard.ts:139`) for SQL.
 
 Two failure directions:
@@ -29,7 +29,7 @@ Two failure directions:
   silently blinded G1/G2/G3 to 23 of 24 real declarations.
 
 **Positive rule:** resolve identifiers to their bindings where the binding is statically decidable
-— `resolveAccountBindings()` (`scripts/validation/e2e-fixture-guards.ts:982`) is the reference
+— `resolveAccountBindings()` (`scripts/validation/e2e-fixture-guards.ts:1079`) is the reference
 implementation. Where a binding is not statically decidable, surface the failure (an
 `unresolvedItems` entry) rather than guessing or silently dropping it.
 
@@ -101,7 +101,7 @@ named target for guard PRs. That is SC-5.
 ## 5. Where a guard's canary corpus and demonstrated-failure proof must live
 
 **In a test file an existing, wired suite runs** — `deno task test:repo-scripts`
-(`apps/api/deno.json:55`), called from `scripts/preflight.sh` run 1 and from the `canary-gate` job
+(`apps/api/deno.json:59`), called from `scripts/preflight.sh` run 1 and from the `canary-gate` job
 in `pr-validation.yml`. **Never in a standalone script, never in a new CI job.** Cover helper logic
 by adding test CASES, not by adding scripts.
 

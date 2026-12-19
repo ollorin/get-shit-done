@@ -34,9 +34,9 @@ This single script mirrors `.github/workflows/pr-validation.yml` exactly. It:
   env-manifest parity, migration completeness, docs vale/markdownlint, the
   fp/routing/sizing violation ratchet, the `Quality — ESLint Size/Typed Ratchet` stage
   (`pnpm lint:quality` and `scripts/validation/strict-index-ratchet.ts`, the `quality-lint` and `strict-index ratchet` run_checks in `scripts/preflight.sh`;
-  CI job `quality-lint`, `pr-validation.yml:1071`), the migration-security gate, the
+  CI job `quality-lint`, `pr-validation.yml:1102`), the migration-security gate, the
   dependency **CVE/OSV scan gate** (`scripts/cve-scan-gate.ts`, wired into
-  preflight itself), the MILE-07 flake-prevention gate (`pr-validation.yml:201`), and the
+  preflight itself), the MILE-07 flake-prevention gate (`pr-validation.yml:206`), and the
   `next` CVE-waiver tripwire. Static analysis cannot flake, so a second identical run adds only
   wall time.
 - Runs every check as a **ledger gate** (`scripts/lib/gate-ledger.sh`): each gate's result is remembered per key, and
@@ -86,7 +86,7 @@ Stage A, push marker; that is the milestone's one full run. Within a phase, cost
    integration files the phase touched. Run each printed unit file `f` as `cd apps/api && deno task test ${f#apps/api/}`
    (a `scripts/` file: `deno test --config apps/api/deno.json --allow-all <f>` from the root, as
    `test:repo-scripts` does). Each integration file runs once, inside its bucket: `scripts/run-integration-tests.sh --bucket=<id> <file>...`
-   (one `--bucket=` per run, `run-integration-tests.sh:38`; the prepass runs only when it is the named bucket).
+   (one `--bucket=` per run, `run-integration-tests.sh:39`; the prepass runs only when it is the named bucket).
 3. **`full: true` still prints only that set;** it means the set is no regression net for the diff, and the
    SUMMARY says so in one line. A selector that exits non-zero is a failed gate: fix its config or base and
    rerun it, never fall back to the full suite. A phase's own money/auth/KYC/RNG tests and mutants always run;

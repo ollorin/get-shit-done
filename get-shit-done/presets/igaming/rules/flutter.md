@@ -18,7 +18,7 @@ legacy file's own style, but never add a new legacy pattern. Where they disagree
 | Legacy (do not copy) | Target |
 |---|---|
 | `dartz` `Either` (`core/use_cases/use_case.dart:1`, 130 importers) | `Result` from `core/result/result.dart` |
-| `StateNotifier`/`StateNotifierProvider` (`features/auth/presentation/providers/auth_state_notifier.dart:45`, 49 files) | `Notifier` / `AsyncNotifier` |
+| `StateNotifier`/`StateNotifierProvider` (`features/auth/presentation/providers/auth_state_notifier.dart:45`, 70 files) | `Notifier` / `AsyncNotifier` |
 | 3 `Failure` bases (`core/domain/failures.dart:8`, `core/error/failures.dart:4`, `core/errors/failures.dart:5`), 2 `UseCase` bases | one sealed failure per feature; no `UseCase` base class |
 | `data/` (auth) beside `infrastructure/` (crash, core) | `infrastructure/` only |
 | `.env` + `flutter_dotenv` (`lib/main.dart:70-72`) | `--dart-define-from-file`, read in `core/config/` only |

@@ -190,7 +190,7 @@ A test that mutates a shared config/seed row must **snapshot the real row and re
 ## Shared Local Stack: Live Runs and Probes
 
 - `supabase functions serve` hot-reloads on ANY write under `apps/api/` (source, tests, migrations), wiping the in-process MockRedis — integration results during a write are void. With parallel phases, write `apps/api/` only while YOUR phase holds `.tmp/local-stack.lock` — the write itself voids a peer's live run, even if you only run unit tests; for mutation proofs wait for `Serving functions on` in `/tmp/functions-serve.log` after each apply AND each revert.
-- `deno task test` forces `USE_MOCK_REDIS=true` (`apps/api/deno.json:57`) while the edge runtime uses real Redis — any test that reads state the edge runtime wrote must run via `scripts/run-integration-tests.sh`.
+- `deno task test` forces `USE_MOCK_REDIS=true` (`apps/api/deno.json:58`) while the edge runtime uses real Redis — any test that reads state the edge runtime wrote must run via `scripts/run-integration-tests.sh`.
 - Ad-hoc `psql` probes against the shared DB start with `SET lock_timeout='5s'; SET statement_timeout='60s';` and end in `ROLLBACK` unless a write is intended — an unbounded probe can hang on a lock and kill the executor.
 
 ## Flake Prevention Gate
