@@ -272,3 +272,59 @@ describe('the review gate and phase complete in MVP', () => {
     assert.ok(!gsd(d2, ['phase', 'complete', '1']).out.includes('VERIFICATION.md not found'));
   });
 });
+
+// Shipped prose: the workflows and agents branch on the init fields, and these rows pin the sentences that say so.
+describe('70-02 MVP wiring: plan side (shipped text)', () => {
+  const root = path.join(__dirname, '..', '..');
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const LINE = 'Phase {N}: mode {project_mode}, rigour {rigour}, risk domains: {names | none}, budget {budget_wall_minutes} min';
+  const section = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
+  const lineWith = (text, needle) => text.split('\n').find((l) => l.includes(needle)) || '';
+
+  test('the first line names the mode in rigour.md and plan-phase.md; the rigour-only line is gone from both', () => {
+    for (const rel of ['get-shit-done/references/rigour.md', 'get-shit-done/workflows/plan-phase.md']) {
+      const text = read(rel);
+      assert.ok(text.includes(LINE), rel);
+      assert.ok(!text.includes('Phase {N}: rigour'), rel);
+    }
+  });
+
+  test('rigour.md has one MVP section that names the init fields and the D-c9573e risk flow', () => {
+    const text = read('get-shit-done/references/rigour.md');
+    const mvp = section(text, '## MVP mode', '## Rules for every phase');
+    assert.match(mvp, /project_mode/);
+    assert.match(mvp, /mvp_pipeline/);
+    assert.match(mvp, /## Threat model/);
+    assert.match(mvp, /scope_exit: true/);
+  });
+
+  test('plan-phase MVP branch is keyed on init fields, runs one plan-check round and re-runs init after the planner', () => {
+    const text = read('get-shit-done/workflows/plan-phase.md');
+    const branch = lineWith(text, '**MVP branches (`project_mode` is `mvp`):**');
+    assert.match(branch, /project_mode/);
+    assert.match(branch, /one round/);
+    assert.match(branch, /re-run `init plan-phase`/);
+    assert.doesNotMatch(text, /config get project\.mode/);
+  });
+
+  test('plan-checker Dimension 13 blocks a risk MVP plan without a threat model or an unflagged scope exit', () => {
+    const dim = section(read('agents/gsd-plan-checker.md'), '## Dimension 13: Threat Model', '## Dimension 14');
+    assert.match(dim, /project_mode: mvp/);
+    assert.match(dim, /threat-model section/);
+    assert.match(dim, /scope_exit/);
+  });
+
+  test('plan-checker: the MVP clause replaces T0 in Dimension 13 and in Check 8-T4 #3; the standard T0 rule stays', () => {
+    const text = read('agents/gsd-plan-checker.md');
+    const t0 = lineWith(text, 'Tag every behaviour on a risk-domain path T0');
+    assert.ok(t0.length > 0);
+    assert.match(t0, /replaced by/);
+    assert.match(t0, /T0/);
+    assert.match(section(text, '## Dimension 13: Threat Model', '## Dimension 14'), /replaced by/);
+    assert.match(section(text, '## Dimension 13: Threat Model', '## Dimension 14'), /T0/);
+  });
+
+  test('the coordinator skips discuss in MVP as it does for spike', () => {
+    assert.match(read('agents/gsd-phase-coordinator.md'), /MVP \(`project_mode` mvp\) phases: no discuss step/);
+  });
+});
