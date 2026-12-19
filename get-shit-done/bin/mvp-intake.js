@@ -138,6 +138,82 @@ const checkPrds = (prds, cat) => {
   return { ok: errors.length === 0 && off_core.length === 0, count, off_core, errors };
 };
 
+const STAGE_DONE = /<!--\s*stage:\s*complete\s*-->/;
+const APPROVED = /<!--\s*approval:\s*\S[^>]*-->/;
+
+const prdReason = (text) => {
+  if (!STAGE_DONE.test(text)) return 'incomplete';
+  return APPROVED.test(text) ? 'eligible' : 'unapproved';
+};
+
+const composePrds = (prds) => {
+  const reasons = prds.map((prd) => ({ slug: prd.slug, reason: prdReason(prd.text) }));
+  return {
+    selected: reasons.filter((r) => r.reason === 'eligible').map((r) => r.slug),
+    left_out: reasons.filter((r) => r.reason !== 'eligible'),
+  };
+};
+
+const URL_PROOF = /^https:\/\/\S+$/;
+
+const proven = (entry, delivery) => (delivery.kind === 'url'
+  ? URL_PROOF.test(entry.url ?? '')
+  : Array.isArray(entry.artifacts) && entry.artifacts.length > 0);
+
+const NEEDS_FIELDS = {
+  ok: () => true,
+  failed: (entry) => typeof entry.log === 'string' && entry.log !== '',
+  no_credentials: (entry, delivery) => delivery.kind === 'url',
+};
+
+const entryError = (entry, cat) => {
+  if (entry === null || typeof entry !== 'object') return 'malformed entry';
+  const stack = cat.stacks.find((s) => s.id === entry.stack);
+  if (!stack) return `unknown stack: ${String(entry.stack)}`;
+  if (!Object.hasOwn(NEEDS_FIELDS, entry.status)) return `unknown status: ${String(entry.status)}`;
+  return NEEDS_FIELDS[entry.status](entry, stack.delivery) ? null : `${entry.status} needs its fields: ${stack.id}`;
+};
+
+const LINES = {
+  ok: (entry, delivery) => {
+    if (!proven(entry, delivery)) return 'no URL or artifact reported';
+    return delivery.kind === 'url' ? `preview ${entry.url}` : `artifacts ${entry.artifacts.join(', ')}`;
+  },
+  failed: (entry) => `build or preview failed, log ${entry.log}`,
+  no_credentials: (entry, delivery) => `no preview credentials (${delivery.credential_env} unset)`,
+};
+
+const FIXES = {
+  ok: (entry, delivery) => `Re-run \`${delivery.build}\`.`,
+  failed: (entry, delivery) => `Read ${entry.log}, fix it, re-run \`${delivery.build}\`.`,
+  no_credentials: (entry, delivery) => `Set ${delivery.credential_env}, then run \`${delivery.preview}\`.`,
+};
+
+const deliveryRecord = (results, cat) => {
+  const errors = Array.isArray(results) && results.length > 0
+    ? results.map((entry) => entryError(entry, cat)).filter((e) => e !== null)
+    : ['results must be a non-empty array'];
+  if (errors.length > 0) return { ok: false, errors };
+  const rows = results.map((entry) => {
+    const stack = cat.stacks.find((s) => s.id === entry.stack);
+    return { entry, stack, delivery: stack.delivery, isProven: proven(entry, stack.delivery) };
+  });
+  const delivered = rows.every((r) => r.isProven);
+  const fixes = rows.filter((r) => !r.isProven).map((r) => FIXES[r.entry.status](r.entry, r.delivery));
+  const steps = [...fixes, ...rows.flatMap((r) => r.delivery.owner_steps)];
+  const lines = rows.map((r) => `- ${r.stack.platform} (${r.stack.name}): ${LINES[r.entry.status](r.entry, r.delivery)}`);
+  const record = [
+    `## Delivery: ${delivered ? 'delivered' : 'NOT DELIVERED'}`,
+    '',
+    ...lines,
+    '',
+    '### Owner steps',
+    ...steps.map((step, i) => `${i + 1}. ${step}`),
+    '',
+  ].join('\n');
+  return { ok: true, delivered, record };
+};
+
 const usage = (error) => ({ result: { error }, exitCode: 2 });
 const ok = (result) => ({ result, exitCode: 0 });
 const refusal = (result) => ({ result, exitCode: 1 });
@@ -146,20 +222,39 @@ const parseFlags = (args) => Object.fromEntries(args.flatMap((arg, i) => (
   arg.startsWith('--') && args[i + 1] !== undefined ? [[arg.slice(2), args[i + 1]]] : []
 )));
 
-const parseAnswers = (text) => {
+const parseJson = (text, isShape) => {
   try {
     const value = JSON.parse(text);
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
+    return isShape(value) ? value : undefined;
   } catch {
     return undefined;
   }
 };
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const parseAnswers = (text) => parseJson(text, isObject);
+const parseResults = (text) => parseJson(text, Array.isArray);
 
 const readPrd = (file, cwd) => {
   try {
     return { prd: { slug: path.basename(file, '.md'), text: fs.readFileSync(path.resolve(cwd, file), 'utf8') } };
   } catch {
     return { unreadable: file };
+  }
+};
+
+const readPrds = (files, cwd) => {
+  const read = files.map((file) => readPrd(file, cwd));
+  const unreadable = read.filter((r) => r.unreadable).map((r) => r.unreadable);
+  return unreadable.length > 0 ? { unreadable } : { prds: read.map((r) => r.prd) };
+};
+
+const writeRecord = (file, text) => {
+  try {
+    fs.writeFileSync(file, text);
+    return true;
+  } catch {
+    return false;
   }
 };
 
@@ -187,13 +282,36 @@ const cmdFit = (flags, cat) => {
   return { result: fit, exitCode: 'errors' in fit ? 2 : 1 };
 };
 
+const loadPrds = (files, cwd, usageText) => {
+  if (files.length === 0) return { error: usage(usageText) };
+  const read = readPrds(files, cwd);
+  return read.unreadable
+    ? { error: usage(`unreadable PRD file: ${read.unreadable.join(', ')}`) }
+    : { prds: read.prds };
+};
+
 const cmdPrds = (files, cat, cwd) => {
-  if (files.length === 0) return usage('prds needs one or more PRD files');
-  const read = files.map((file) => readPrd(file, cwd));
-  const unreadable = read.filter((r) => r.unreadable).map((r) => r.unreadable);
-  if (unreadable.length > 0) return usage(`unreadable PRD file: ${unreadable.join(', ')}`);
-  const check = checkPrds(read.map((r) => r.prd), cat);
+  const loaded = loadPrds(files, cwd, 'prds needs one or more PRD files');
+  if (loaded.error) return loaded.error;
+  const check = checkPrds(loaded.prds, cat);
   return check.ok ? ok(check) : refusal(check);
+};
+
+const cmdCompose = (files, cwd) => {
+  const loaded = loadPrds(files, cwd, 'compose needs one or more PRD files');
+  if (loaded.error) return loaded.error;
+  const composed = composePrds(loaded.prds);
+  return composed.selected.length > 0 ? ok(composed) : refusal(composed);
+};
+
+const cmdRecord = (flags, cat, cwd) => {
+  const results = parseResults(flags.results ?? '');
+  if (results === undefined) return usage('--results must be a JSON array');
+  if (flags.out === undefined) return usage('record needs --out');
+  const built = deliveryRecord(results, cat);
+  if (!built.ok) return { result: built, exitCode: 2 };
+  if (!writeRecord(path.resolve(cwd, flags.out), built.record)) return usage(`cannot write ${flags.out}`);
+  return { result: { delivered: built.delivered, out: flags.out }, exitCode: built.delivered ? 0 : 1 };
 };
 
 const COMMANDS = {
@@ -201,6 +319,8 @@ const COMMANDS = {
   brief: (args, cat) => cmdBrief(parseFlags(args), cat),
   fit: (args, cat) => cmdFit(parseFlags(args), cat),
   prds: (args, cat, cwd) => cmdPrds(args, cat, cwd),
+  compose: (args, cat, cwd) => cmdCompose(args, cwd),
+  record: (args, cat, cwd) => cmdRecord(parseFlags(args), cat, cwd),
 };
 
 const readCatalogue = () => {
@@ -219,4 +339,4 @@ const runCli = (args, cwd) => {
   return COMMANDS[sub](rest, loaded.cat, cwd);
 };
 
-module.exports = { deriveBrief, fitStack, checkPrds, runCli };
+module.exports = { deriveBrief, fitStack, checkPrds, composePrds, deliveryRecord, runCli };

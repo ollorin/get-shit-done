@@ -1,0 +1,485 @@
+TAP version 13
+# Subtest: risk domains per answer combination
+    # Subtest: sign_in=false money_moves=false stores_user_data=false
+    ok 1 - sign_in=false money_moves=false stores_user_data=false
+      ---
+      duration_ms: 1.049042
+      type: 'test'
+      ...
+    # Subtest: sign_in=false money_moves=false stores_user_data=true
+    ok 2 - sign_in=false money_moves=false stores_user_data=true
+      ---
+      duration_ms: 0.280041
+      type: 'test'
+      ...
+    # Subtest: sign_in=false money_moves=true stores_user_data=false
+    ok 3 - sign_in=false money_moves=true stores_user_data=false
+      ---
+      duration_ms: 0.140041
+      type: 'test'
+      ...
+    # Subtest: sign_in=false money_moves=true stores_user_data=true
+    ok 4 - sign_in=false money_moves=true stores_user_data=true
+      ---
+      duration_ms: 0.785
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=false stores_user_data=false
+    ok 5 - sign_in=true money_moves=false stores_user_data=false
+      ---
+      duration_ms: 0.121625
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=false stores_user_data=true
+    ok 6 - sign_in=true money_moves=false stores_user_data=true
+      ---
+      duration_ms: 0.099417
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=true stores_user_data=false
+    ok 7 - sign_in=true money_moves=true stores_user_data=false
+      ---
+      duration_ms: 0.148875
+      type: 'test'
+      ...
+    # Subtest: sign_in=true money_moves=true stores_user_data=true
+    ok 8 - sign_in=true money_moves=true stores_user_data=true
+      ---
+      duration_ms: 0.259083
+      type: 'test'
+      ...
+    1..8
+ok 1 - risk domains per answer combination
+  ---
+  duration_ms: 3.608541
+  type: 'suite'
+  ...
+# Subtest: missing core input
+    # Subtest: no target_group: missing is target_group
+    ok 1 - no target_group: missing is target_group
+      ---
+      duration_ms: 0.315584
+      type: 'test'
+      ...
+    # Subtest: neither text answer: both missing, in question order
+    ok 2 - neither text answer: both missing, in question order
+      ---
+      duration_ms: 0.256375
+      type: 'test'
+      ...
+    # Subtest: whitespace-only core_function is missing
+    ok 3 - whitespace-only core_function is missing
+      ---
+      duration_ms: 0.099375
+      type: 'test'
+      ...
+    # Subtest: full answers are ok
+    ok 4 - full answers are ok
+      ---
+      duration_ms: 0.089042
+      type: 'test'
+      ...
+    1..4
+ok 2 - missing core input
+  ---
+  duration_ms: 0.864625
+  type: 'suite'
+  ...
+# Subtest: answer allow-list
+    # Subtest: platforms outside its options: refused with one error
+    ok 1 - platforms outside its options: refused with one error
+      ---
+      duration_ms: 0.127625
+      type: 'test'
+      ...
+    # Subtest: yes_no given as a string: refused with one error
+    ok 2 - yes_no given as a string: refused with one error
+      ---
+      duration_ms: 0.063291
+      type: 'test'
+      ...
+    # Subtest: unknown key: refused with one error
+    ok 3 - unknown key: refused with one error
+      ---
+      duration_ms: 0.069167
+      type: 'test'
+      ...
+    # Subtest: __proto__ key from JSON: refused with one error
+    ok 4 - __proto__ key from JSON: refused with one error
+      ---
+      duration_ms: 0.059958
+      type: 'test'
+      ...
+    # Subtest: valid answers carry no errors key
+    ok 5 - valid answers carry no errors key
+      ---
+      duration_ms: 0.078458
+      type: 'test'
+      ...
+    1..5
+ok 3 - answer allow-list
+  ---
+  duration_ms: 0.455083
+  type: 'suite'
+  ...
+# Subtest: defaults are reported
+    # Subtest: only the two text answers: defaults applied and listed
+    ok 1 - only the two text answers: defaults applied and listed
+      ---
+      duration_ms: 0.176667
+      type: 'test'
+      ...
+    # Subtest: explicit values: nothing defaulted
+    ok 2 - explicit values: nothing defaulted
+      ---
+      duration_ms: 0.078666
+      type: 'test'
+      ...
+    1..2
+ok 4 - defaults are reported
+  ---
+  duration_ms: 0.287167
+  type: 'suite'
+  ...
+# Subtest: stack fit
+    # Subtest: web without sign-in or payments fits the first web stack
+    ok 1 - web without sign-in or payments fits the first web stack
+      ---
+      duration_ms: 0.368625
+      type: 'test'
+      ...
+    # Subtest: web with sign-in fits the Next.js stack, not the first one
+    ok 2 - web with sign-in fits the Next.js stack, not the first one
+      ---
+      duration_ms: 0.854875
+      type: 'test'
+      ...
+    # Subtest: mobile with sign-in and payments fits the Flutter stack
+    ok 3 - mobile with sign-in and payments fits the Flutter stack
+      ---
+      duration_ms: 0.219958
+      type: 'test'
+      ...
+    # Subtest: both platforms: one entry per platform, web first
+    ok 4 - both platforms: one entry per platform, web first
+      ---
+      duration_ms: 0.143333
+      type: 'test'
+      ...
+    # Subtest: mobile:camera with both is covered on mobile
+    ok 5 - mobile:camera with both is covered on mobile
+      ---
+      duration_ms: 0.164625
+      type: 'test'
+      ...
+    # Subtest: unknown capability on mobile: refused, owner question irreversible with the proposal
+    ok 6 - unknown capability on mobile: refused, owner question irreversible with the proposal
+      ---
+      duration_ms: 0.336667
+      type: 'test'
+      ...
+    # Subtest: web:camera with both: unsupported on web only
+    ok 7 - web:camera with both: unsupported on web only
+      ---
+      duration_ms: 0.198625
+      type: 'test'
+      ...
+    # Subtest: no proposal: default is owner names one technology
+    ok 8 - no proposal: default is owner names one technology
+      ---
+      duration_ms: 0.130667
+      type: 'test'
+      ...
+    1..8
+ok 5 - stack fit
+  ---
+  duration_ms: 2.601875
+  type: 'suite'
+  ...
+# Subtest: inputs are never changed
+    # Subtest: answers, needs and catalogue are deep-equal to their copies after every call
+    ok 1 - answers, needs and catalogue are deep-equal to their copies after every call
+      ---
+      duration_ms: 0.658166
+      type: 'test'
+      ...
+    1..1
+ok 6 - inputs are never changed
+  ---
+  duration_ms: 0.698167
+  type: 'suite'
+  ...
+# Subtest: PRD count and MVP boundary
+    # Subtest: 1 PRD and 5 PRDs: refused by count
+    ok 1 - 1 PRD and 5 PRDs: refused by count
+      ---
+      duration_ms: 0.308375
+      type: 'test'
+      ...
+    # Subtest: 2 and 4 all-core PRDs: ok
+    ok 2 - 2 and 4 all-core PRDs: ok
+      ---
+      duration_ms: 0.21475
+      type: 'test'
+      ...
+    # Subtest: off-core MVP story is reported by slug and story id
+    ok 3 - off-core MVP story is reported by slug and story id
+      ---
+      duration_ms: 0.122125
+      type: 'test'
+      ...
+    # Subtest: an MVP story with no story line is off-core
+    ok 4 - an MVP story with no story line is off-core
+      ---
+      duration_ms: 0.086667
+      type: 'test'
+      ...
+    # Subtest: a PRD without an MVP Boundary line is an error
+    ok 5 - a PRD without an MVP Boundary line is an error
+      ---
+      duration_ms: 0.088041
+      type: 'test'
+      ...
+    # Subtest: template layout: MVP list on the next line, Phase 2 stories not counted
+    ok 6 - template layout: MVP list on the next line, Phase 2 stories not counted
+      ---
+      duration_ms: 0.085292
+      type: 'test'
+      ...
+    # Subtest: all MVP stories marked core: no off-core rows
+    ok 7 - all MVP stories marked core: no off-core rows
+      ---
+      duration_ms: 0.214375
+      type: 'test'
+      ...
+    1..7
+ok 7 - PRD count and MVP boundary
+  ---
+  duration_ms: 1.221208
+  type: 'suite'
+  ...
+# Subtest: shipped catalogue
+    # Subtest: three known stacks with the names of D-v3pmc7, unique ids, web or mobile platforms
+    ok 1 - three known stacks with the names of D-v3pmc7, unique ids, web or mobile platforms
+      ---
+      duration_ms: 0.303209
+      type: 'test'
+      ...
+    # Subtest: five questions and prd_count 2 to 4
+    ok 2 - five questions and prd_count 2 to 4
+      ---
+      duration_ms: 0.095625
+      type: 'test'
+      ...
+    1..2
+ok 8 - shipped catalogue
+  ---
+  duration_ms: 0.443791
+  type: 'suite'
+  ...
+# Subtest: gsd-tools mvp CLI
+    # Subtest: auto stop: missing core input exits 1 and writes nothing
+    ok 1 - auto stop: missing core input exits 1 and writes nothing
+      ---
+      duration_ms: 182.197375
+      type: 'test'
+      ...
+    # Subtest: web-only fit exits 0 with the first web stack
+    ok 2 - web-only fit exits 0 with the first web stack
+      ---
+      duration_ms: 78.032083
+      type: 'test'
+      ...
+    # Subtest: owner question recorded as an irreversible assumption, nothing deployed
+    ok 3 - owner question recorded as an irreversible assumption, nothing deployed
+      ---
+      duration_ms: 357.066916
+      type: 'test'
+      ...
+    # Subtest: PRD check: all-core pair exits 0; an off-core MVP story exits 1 and is named
+    ok 4 - PRD check: all-core pair exits 0; an off-core MVP story exits 1 and is named
+      ---
+      duration_ms: 159.727042
+      type: 'test'
+      ...
+    # Subtest: usage and unreadable inputs exit 2; a valid call exits 0
+    ok 5 - usage and unreadable inputs exit 2; a valid call exits 0
+      ---
+      duration_ms: 283.539958
+      type: 'test'
+      ...
+    1..5
+ok 9 - gsd-tools mvp CLI
+  ---
+  duration_ms: 1060.748125
+  type: 'suite'
+  ...
+# Subtest: shipped workflow text
+    # Subtest: auto check runs before git init in section 1
+    ok 1 - auto check runs before git init in section 1
+      ---
+      duration_ms: 1.189084
+      type: 'test'
+      ...
+    # Subtest: stack wait and the 5.7 section are wired
+    ok 2 - stack wait and the 5.7 section are wired
+      ---
+      duration_ms: 0.237208
+      type: 'test'
+      ...
+    # Subtest: prd-v2 step 6 carries the core mark
+    ok 3 - prd-v2 step 6 carries the core mark
+      ---
+      duration_ms: 0.777292
+      type: 'test'
+      ...
+    1..3
+ok 10 - shipped workflow text
+  ---
+  duration_ms: 2.291542
+  type: 'suite'
+  ...
+# Subtest: MVP PRD composition
+    # Subtest: one eligible PRD is selected
+    ok 1 - one eligible PRD is selected
+      ---
+      duration_ms: 0.542084
+      type: 'test'
+      ...
+    # Subtest: three eligible PRDs are all selected in input order
+    ok 2 - three eligible PRDs are all selected in input order
+      ---
+      duration_ms: 0.136458
+      type: 'test'
+      ...
+    # Subtest: zero eligible: nothing selected
+    ok 3 - zero eligible: nothing selected
+      ---
+      duration_ms: 0.06975
+      type: 'test'
+      ...
+    # Subtest: an incomplete PRD is left out with reason incomplete
+    ok 4 - an incomplete PRD is left out with reason incomplete
+      ---
+      duration_ms: 0.109916
+      type: 'test'
+      ...
+    # Subtest: a complete PRD without approval is left out with reason unapproved
+    ok 5 - a complete PRD without approval is left out with reason unapproved
+      ---
+      duration_ms: 0.05575
+      type: 'test'
+      ...
+    # Subtest: inputs are never changed
+    ok 6 - inputs are never changed
+      ---
+      duration_ms: 0.07475
+      type: 'test'
+      ...
+    1..6
+ok 11 - MVP PRD composition
+  ---
+  duration_ms: 1.077333
+  type: 'suite'
+  ...
+# Subtest: MVP delivery record
+    # Subtest: web record holds the URL and the production deploy is owner step 1
+    ok 1 - web record holds the URL and the production deploy is owner step 1
+      ---
+      duration_ms: 0.37125
+      type: 'test'
+      ...
+    # Subtest: mobile record lists both artifact paths and the store steps
+    ok 2 - mobile record lists both artifact paths and the store steps
+      ---
+      duration_ms: 0.24675
+      type: 'test'
+      ...
+    # Subtest: web and mobile entries: two lines and owner steps numbered 1..n across both stacks
+    ok 3 - web and mobile entries: two lines and owner steps numbered 1..n across both stacks
+      ---
+      duration_ms: 0.222541
+      type: 'test'
+      ...
+    # Subtest: a failed build is NOT DELIVERED with its log path
+    ok 4 - a failed build is NOT DELIVERED with its log path
+      ---
+      duration_ms: 0.198125
+      type: 'test'
+      ...
+    # Subtest: one ok entry beside a failed one is still NOT DELIVERED
+    ok 5 - one ok entry beside a failed one is still NOT DELIVERED
+      ---
+      duration_ms: 0.097125
+      type: 'test'
+      ...
+    # Subtest: missing preview credentials: first owner step names the variable and the preview command
+    ok 6 - missing preview credentials: first owner step names the variable and the preview command
+      ---
+      duration_ms: 0.104875
+      type: 'test'
+      ...
+    # Subtest: unproven ok entries fail closed
+    ok 7 - unproven ok entries fail closed
+      ---
+      duration_ms: 0.184666
+      type: 'test'
+      ...
+    # Subtest: a proven https URL is delivered
+    ok 8 - a proven https URL is delivered
+      ---
+      duration_ms: 0.07475
+      type: 'test'
+      ...
+    # Subtest: allow-lists and empty input refuse with ok false
+    ok 9 - allow-lists and empty input refuse with ok false
+      ---
+      duration_ms: 0.22225
+      type: 'test'
+      ...
+    # Subtest: inputs are never changed
+    ok 10 - inputs are never changed
+      ---
+      duration_ms: 0.256833
+      type: 'test'
+      ...
+    1..10
+ok 12 - MVP delivery record
+  ---
+  duration_ms: 2.097791
+  type: 'suite'
+  ...
+# Subtest: gsd-tools mvp compose and record CLI
+    # Subtest: compose: eligible PRDs exit 0; none eligible exits 1; no file exits 2
+    ok 1 - compose: eligible PRDs exit 0; none eligible exits 1; no file exits 2
+      ---
+      duration_ms: 318.723875
+      type: 'test'
+      ...
+    # Subtest: record: undelivered exits 1 and the file holds NOT DELIVERED and the log
+    ok 2 - record: undelivered exits 1 and the file holds NOT DELIVERED and the log
+      ---
+      duration_ms: 72.317
+      type: 'test'
+      ...
+    # Subtest: record: delivered exits 0; bad JSON, a missing --out or a bad entry exit 2
+    ok 3 - record: delivered exits 0; bad JSON, a missing --out or a bad entry exit 2
+      ---
+      duration_ms: 335.150042
+      type: 'test'
+      ...
+    1..3
+ok 13 - gsd-tools mvp compose and record CLI
+  ---
+  duration_ms: 726.286
+  type: 'suite'
+  ...
+1..13
+# tests 64
+# suites 13
+# pass 64
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1867.9955

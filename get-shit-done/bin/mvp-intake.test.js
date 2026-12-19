@@ -316,3 +316,177 @@ describe('shipped workflow text', () => {
     assert.ok(step6.includes('[core]'));
   });
 });
+
+describe('MVP PRD composition', () => {
+  const prd = (slug, { done = true, approved = true } = {}) => ({
+    slug,
+    text: ['# PRD', done ? '<!-- stage: complete -->' : '<!-- stage: pm -->', approved ? '<!-- approval: owner -->' : ''].join('\n'),
+  });
+
+  test('one eligible PRD is selected', () => {
+    const r = mvp.composePrds([prd('a')]);
+    assert.deepStrictEqual(r.selected, ['a']);
+    assert.deepStrictEqual(r.left_out, []);
+  });
+  test('three eligible PRDs are all selected in input order', () => {
+    const r = mvp.composePrds([prd('a'), prd('b'), prd('c')]);
+    assert.deepStrictEqual(r.selected, ['a', 'b', 'c']);
+  });
+  test('zero eligible: nothing selected', () => {
+    const r = mvp.composePrds([prd('a', { done: false }), prd('b', { done: false })]);
+    assert.deepStrictEqual(r.selected, []);
+    assert.deepStrictEqual(r.left_out.map((l) => l.reason), ['incomplete', 'incomplete']);
+  });
+  test('an incomplete PRD is left out with reason incomplete', () => {
+    const r = mvp.composePrds([prd('a'), prd('b', { done: false }), prd('c')]);
+    assert.deepStrictEqual(r.selected, ['a', 'c']);
+    assert.deepStrictEqual(r.left_out, [{ slug: 'b', reason: 'incomplete' }]);
+  });
+  test('a complete PRD without approval is left out with reason unapproved', () => {
+    const r = mvp.composePrds([prd('a'), prd('b', { approved: false })]);
+    assert.deepStrictEqual(r.selected, ['a']);
+    assert.deepStrictEqual(r.left_out, [{ slug: 'b', reason: 'unapproved' }]);
+  });
+  test('inputs are never changed', () => {
+    const prds = [prd('a'), prd('b', { done: false })];
+    const snap = structuredClone(prds);
+    mvp.composePrds(prds);
+    assert.deepStrictEqual(prds, snap);
+  });
+});
+
+describe('MVP delivery record', () => {
+  const cat = () => shipped();
+  const cloudflareOk = { stack: 'cloudflare', status: 'ok', url: 'https://x.pages.dev' };
+  const flutterOk = {
+    stack: 'flutter-supabase',
+    status: 'ok',
+    artifacts: ['build/app/outputs/bundle/release/app-release.aab', 'build/ios/ipa/app.ipa'],
+  };
+  const flutterFailed = { stack: 'flutter-supabase', status: 'failed', log: '.planning/milestones/v1-build-f.log' };
+  const numbered = (record) => record.split('\n').filter((l) => /^\d+\. /.test(l)).map((l) => Number(l.split('.')[0]));
+
+  test('web record holds the URL and the production deploy is owner step 1', () => {
+    const r = mvp.deliveryRecord([cloudflareOk], cat());
+    assert.strictEqual(r.ok, true, JSON.stringify(r));
+    assert.strictEqual(r.delivered, true);
+    assert.ok(r.record.includes('## Delivery: delivered'));
+    assert.ok(r.record.includes('https://x.pages.dev'));
+    assert.ok(r.record.includes('1. Production deploy: `npx wrangler pages deploy dist --branch main`.'));
+  });
+  test('mobile record lists both artifact paths and the store steps', () => {
+    const r = mvp.deliveryRecord([flutterOk], cat());
+    assert.strictEqual(r.delivered, true);
+    assert.ok(r.record.includes('build/app/outputs/bundle/release/app-release.aab, build/ios/ipa/app.ipa'));
+    for (const text of ['12 testers', '14 days', 'Data safety', 'account deletion', 'Submit for review']) {
+      assert.ok(r.record.includes(text), text);
+    }
+  });
+  test('web and mobile entries: two lines and owner steps numbered 1..n across both stacks', () => {
+    const r = mvp.deliveryRecord([cloudflareOk, flutterOk], cat());
+    assert.strictEqual(r.delivered, true);
+    assert.strictEqual(r.record.split('\n').filter((l) => l.startsWith('- ')).length, 2);
+    const steps = numbered(r.record);
+    assert.deepStrictEqual(steps, steps.map((_, i) => i + 1));
+    assert.ok(steps.length > 2);
+  });
+  test('a failed build is NOT DELIVERED with its log path', () => {
+    const r = mvp.deliveryRecord([flutterFailed], cat());
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.delivered, false);
+    assert.ok(r.record.includes('## Delivery: NOT DELIVERED'));
+    assert.ok(r.record.includes('.planning/milestones/v1-build-f.log'));
+  });
+  test('one ok entry beside a failed one is still NOT DELIVERED', () => {
+    const r = mvp.deliveryRecord([cloudflareOk, flutterFailed], cat());
+    assert.strictEqual(r.delivered, false);
+  });
+  test('missing preview credentials: first owner step names the variable and the preview command', () => {
+    const r = mvp.deliveryRecord([{ stack: 'cloudflare', status: 'no_credentials' }], cat());
+    assert.strictEqual(r.delivered, false);
+    assert.ok(r.record.includes('no preview credentials (CLOUDFLARE_API_TOKEN unset)'));
+    assert.ok(r.record.includes('### Owner steps\n1. Set CLOUDFLARE_API_TOKEN, then run `npx wrangler pages deploy dist --branch preview`.'));
+  });
+  test('unproven ok entries fail closed', () => {
+    const cases = [
+      { stack: 'cloudflare', status: 'ok', url: 'http://x' },
+      { stack: 'cloudflare', status: 'ok' },
+      { stack: 'flutter-supabase', status: 'ok', artifacts: [] },
+    ];
+    for (const entry of cases) {
+      const r = mvp.deliveryRecord([entry], cat());
+      assert.strictEqual(r.delivered, false, JSON.stringify(entry));
+      assert.ok(r.record.includes('no URL or artifact reported'));
+    }
+  });
+  test('a proven https URL is delivered', () => {
+    assert.strictEqual(mvp.deliveryRecord([{ ...cloudflareOk, url: 'https://ok.example' }], cat()).delivered, true);
+  });
+  test('allow-lists and empty input refuse with ok false', () => {
+    const bad = [
+      [],
+      [{ stack: 'unknown', status: 'ok', url: 'https://x' }],
+      [{ stack: 'cloudflare', status: 'done', url: 'https://x' }],
+      [{ stack: 'flutter-supabase', status: 'failed' }],
+      [null],
+      [{ stack: 'flutter-supabase', status: 'no_credentials' }],
+    ];
+    for (const results of bad) {
+      const r = mvp.deliveryRecord(results, cat());
+      assert.strictEqual(r.ok, false, JSON.stringify(results));
+      assert.ok(r.errors.length >= 1);
+    }
+  });
+  test('inputs are never changed', () => {
+    const results = [cloudflareOk, flutterFailed];
+    const c = cat();
+    const snap = [structuredClone(results), structuredClone(c)];
+    mvp.deliveryRecord(results, c);
+    assert.deepStrictEqual(results, snap[0]);
+    assert.deepStrictEqual(c, snap[1]);
+  });
+});
+
+describe('gsd-tools mvp compose and record CLI', () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const GSD_TOOLS = path.join(__dirname, 'gsd-tools.js');
+  const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'gsd-mvp-rec-'));
+  const run = (cwd, ...args) => spawnSync(process.execPath, [GSD_TOOLS, 'mvp', ...args], { encoding: 'utf8', cwd });
+  const prdFile = (dir, name, done) => {
+    const text = ['# PRD', done ? '<!-- stage: complete -->' : '<!-- stage: pm -->', '<!-- approval: owner -->'].join('\n');
+    fs.writeFileSync(path.join(dir, `${name}.md`), text);
+    return `${name}.md`;
+  };
+
+  test('compose: eligible PRDs exit 0; none eligible exits 1; no file exits 2', () => {
+    const dir = tmp();
+    const a = prdFile(dir, 'a', true);
+    const b = prdFile(dir, 'b', true);
+    const pm = prdFile(dir, 'pm', false);
+    const all = run(dir, 'compose', a, b, pm);
+    assert.strictEqual(all.status, 0, all.stderr);
+    assert.deepStrictEqual(JSON.parse(all.stdout).selected, ['a', 'b']);
+    assert.strictEqual(run(dir, 'compose', pm).status, 1);
+    assert.strictEqual(run(dir, 'compose').status, 2);
+    assert.strictEqual(run(dir, 'compose', 'missing.md').status, 2);
+  });
+  test('record: undelivered exits 1 and the file holds NOT DELIVERED and the log', () => {
+    const dir = tmp();
+    const results = JSON.stringify([{ stack: 'flutter-supabase', status: 'failed', log: 'LOG-PATH.log' }]);
+    const r = run(dir, 'record', '--results', results, '--out', 'rec.md');
+    assert.strictEqual(r.status, 1, r.stderr);
+    const text = fs.readFileSync(path.join(dir, 'rec.md'), 'utf8');
+    assert.ok(text.includes('NOT DELIVERED'));
+    assert.ok(text.includes('LOG-PATH.log'));
+  });
+  test('record: delivered exits 0; bad JSON, a missing --out or a bad entry exit 2', () => {
+    const dir = tmp();
+    const good = JSON.stringify([{ stack: 'cloudflare', status: 'ok', url: 'https://x.pages.dev' }]);
+    assert.strictEqual(run(dir, 'record', '--results', good, '--out', 'ok.md').status, 0);
+    assert.strictEqual(run(dir, 'record', '--results', '[', '--out', 'bad.md').status, 2);
+    assert.strictEqual(run(dir, 'record', '--results', good).status, 2);
+    assert.strictEqual(run(dir, 'record', '--results', '[{"stack":"nope","status":"ok"}]', '--out', 'x.md').status, 2);
+    assert.strictEqual(fs.existsSync(path.join(dir, 'bad.md')), false);
+  });
+});

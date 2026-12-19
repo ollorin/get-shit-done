@@ -1,22 +1,168 @@
 {
   "version": 1,
-  "prd_count": { "min": 2, "max": 4 },
+  "prd_count": {
+    "min": 2,
+    "max": 4
+  },
   "questions": [
-    { "id": "core_function", "type": "text", "required": true, "text": "What is the one job the product does for its user?" },
-    { "id": "target_group", "type": "text", "required": true, "text": "Who is it for?" },
-    { "id": "platforms", "type": "choice", "options": { "web": ["web"], "mobile": ["mobile"], "both": ["web", "mobile"] }, "default": "web", "text": "Web, mobile or both?" },
-    { "id": "sign_in", "type": "yes_no", "default": true, "text": "Do users sign in?", "needs": ["sign_in"] },
-    { "id": "money_moves", "type": "yes_no", "default": true, "text": "Does money move (users pay or get paid)?", "needs": ["hosted_checkout"] }
+    {
+      "id": "core_function",
+      "type": "text",
+      "required": true,
+      "text": "What is the one job the product does for its user?"
+    },
+    {
+      "id": "target_group",
+      "type": "text",
+      "required": true,
+      "text": "Who is it for?"
+    },
+    {
+      "id": "platforms",
+      "type": "choice",
+      "options": {
+        "web": [
+          "web"
+        ],
+        "mobile": [
+          "mobile"
+        ],
+        "both": [
+          "web",
+          "mobile"
+        ]
+      },
+      "default": "web",
+      "text": "Web, mobile or both?"
+    },
+    {
+      "id": "sign_in",
+      "type": "yes_no",
+      "default": true,
+      "text": "Do users sign in?",
+      "needs": [
+        "sign_in"
+      ]
+    },
+    {
+      "id": "money_moves",
+      "type": "yes_no",
+      "default": true,
+      "text": "Does money move (users pay or get paid)?",
+      "needs": [
+        "hosted_checkout"
+      ]
+    }
   ],
-  "inferred": [{ "id": "stores_user_data", "default": false }],
+  "inferred": [
+    {
+      "id": "stores_user_data",
+      "default": false
+    }
+  ],
   "risk_domains": [
-    { "id": "auth", "when_any": ["sign_in"] },
-    { "id": "payments", "when_any": ["money_moves"] },
-    { "id": "personal_data", "when_any": ["sign_in", "stores_user_data"] }
+    {
+      "id": "auth",
+      "when_any": [
+        "sign_in"
+      ]
+    },
+    {
+      "id": "payments",
+      "when_any": [
+        "money_moves"
+      ]
+    },
+    {
+      "id": "personal_data",
+      "when_any": [
+        "sign_in",
+        "stores_user_data"
+      ]
+    }
   ],
   "stacks": [
-    { "id": "cloudflare", "name": "Cloudflare Workers/Pages", "platform": "web", "capabilities": ["server_api", "sql_database", "file_storage", "cache", "background_jobs", "hosted_checkout"] },
-    { "id": "nextjs-supabase-redis", "name": "Next.js + Supabase + Redis", "platform": "web", "capabilities": ["server_api", "sql_database", "file_storage", "cache", "background_jobs", "hosted_checkout", "sign_in", "realtime"] },
-    { "id": "flutter-supabase", "name": "Flutter with Supabase", "platform": "mobile", "capabilities": ["server_api", "sql_database", "file_storage", "hosted_checkout", "sign_in", "realtime", "push_notifications", "camera", "location", "offline_storage"] }
+    {
+      "id": "cloudflare",
+      "name": "Cloudflare Workers/Pages",
+      "platform": "web",
+      "capabilities": [
+        "server_api",
+        "sql_database",
+        "file_storage",
+        "cache",
+        "background_jobs",
+        "hosted_checkout"
+      ],
+      "delivery": {
+        "kind": "url",
+        "build": "npm run build",
+        "preview": "npx wrangler pages deploy dist --branch preview",
+        "credential_env": "CLOUDFLARE_API_TOKEN",
+        "owner_steps": [
+          "Production deploy: `npx wrangler pages deploy dist --branch main`."
+        ]
+      }
+    },
+    {
+      "id": "nextjs-supabase-redis",
+      "name": "Next.js + Supabase + Redis",
+      "platform": "web",
+      "capabilities": [
+        "server_api",
+        "sql_database",
+        "file_storage",
+        "cache",
+        "background_jobs",
+        "hosted_checkout",
+        "sign_in",
+        "realtime"
+      ],
+      "delivery": {
+        "kind": "url",
+        "build": "npm run build",
+        "preview": "npx vercel deploy --yes",
+        "credential_env": "VERCEL_TOKEN",
+        "owner_steps": [
+          "Database to production: `npx supabase link --project-ref <ref>`, then `npx supabase db push`.",
+          "Production deploy: `npx vercel deploy --prod`."
+        ]
+      }
+    },
+    {
+      "id": "flutter-supabase",
+      "name": "Flutter with Supabase",
+      "platform": "mobile",
+      "capabilities": [
+        "server_api",
+        "sql_database",
+        "file_storage",
+        "hosted_checkout",
+        "sign_in",
+        "realtime",
+        "push_notifications",
+        "camera",
+        "location",
+        "offline_storage"
+      ],
+      "delivery": {
+        "kind": "artifacts",
+        "build": "flutter build appbundle --release && flutter build ipa --release",
+        "artifacts": [
+          "build/app/outputs/bundle/release/app-release.aab",
+          "build/ios/ipa/*.ipa"
+        ],
+        "owner_steps": [
+          "Database to production: `npx supabase link --project-ref <ref>`, then `npx supabase db push`.",
+          "Upload Android: Play Console > Testing > Closed testing > Create release, upload `build/app/outputs/bundle/release/app-release.aab`.",
+          "Play closed test: at least 12 testers opted in for 14 days before you apply for production access.",
+          "Play Data safety form: Play Console > App content > Data safety, declare every data type the app collects.",
+          "Upload iOS: `xcrun altool --upload-app -f build/ios/ipa/<app>.ipa -t ios -u <apple id> -p <app-specific password>` (or Transporter).",
+          "Apple in-app account deletion: a signed-in user can delete the account inside the app (App Review Guideline 5.1.1(v)).",
+          "Store listings: name, description, screenshots and privacy policy URL in App Store Connect and Play Console.",
+          "Submit for review: App Store Connect > the version > Add for Review; Play Console > Publishing overview > Send for review."
+        ]
+      }
+    }
   ]
 }
