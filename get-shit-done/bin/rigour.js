@@ -8,6 +8,7 @@ const matter = require('gray-matter');
 const { loadProfile, getProfileValue } = require('./project-profile.js');
 
 const ownerGates = require('./owner-gates.js');
+const dispatch = require('./roadmap-dispatch.js');
 
 const LEVELS = ['standard', 'spike'];
 const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
@@ -167,8 +168,15 @@ function scopeExitPlan(phaseDir) {
   return files.filter((f) => /-PLAN\.md$/i.test(f)).sort().map((f) => ({ file: f, reason: reasonOf(f) })).find((e) => e.reason) || null;
 }
 
-function resolveProjectMode(cwd, phaseDir) {
-  const value = (readConfig(cwd).project || {}).mode;
+// The mode a phase_start pinned for the phase (its latest pinned start); undefined when it has none.
+function pinnedMode(events, key) {
+  const pins = events.filter((e) => e.type === 'phase_start' && dispatch.evPhase(e) === dispatch.phaseKey(key) && typeof e.project_mode === 'string');
+  return pins.at(-1)?.project_mode;
+}
+
+// pinned: the mode the phase started under (pinnedMode); undefined reads project.mode live.
+function resolveProjectMode(cwd, phaseDir, pinned) {
+  const value = pinned !== undefined ? pinned : (readConfig(cwd).project || {}).mode;
   if (value === undefined || value === 'standard') return { project_mode: 'standard', project_mode_notice: null };
   if (value !== 'mvp') return { project_mode: 'standard', project_mode_notice: `project.mode ${JSON.stringify(value)} is not standard or mvp: the phase runs standard` };
   const exit = phaseDir ? scopeExitPlan(path.resolve(cwd, phaseDir)) : null;
@@ -183,4 +191,4 @@ function projectModeFields(resolved, riskAddons) {
   return { ...base, mvp_pipeline: { ...MVP_PIPELINE }, ...(riskAddons ? { risk_policy: { ...MVP_RISK_POLICY } } : {}) };
 }
 
-module.exports = { LEVELS, PROJECT_MODES, phaseSection, resolveRigour, resolveProjectMode, projectModeFields, rigourViolations, phaseReqIds, phaseRiskDomains, gateRequestErrors };
+module.exports = { LEVELS, PROJECT_MODES, phaseSection, resolveRigour, pinnedMode, resolveProjectMode, projectModeFields, rigourViolations, phaseReqIds, phaseRiskDomains, gateRequestErrors };

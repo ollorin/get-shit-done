@@ -1,0 +1,72 @@
+TAP version 13
+# Subtest: phase start pins the mode
+    # Subtest: a switch takes effect at the next phase start, and each phase keeps its own pin
+    ok 1 - a switch takes effect at the next phase start, and each phase keeps its own pin
+      ---
+      duration_ms: 8175.277708
+      type: 'test'
+      ...
+    # Subtest: a config edit made after a phase started does not change that phase
+    ok 2 - a config edit made after a phase started does not change that phase
+      ---
+      duration_ms: 2315.599542
+      type: 'test'
+      ...
+    # Subtest: scope_exit still forces standard on a pinned mvp phase, with the notice
+    ok 3 - scope_exit still forces standard on a pinned mvp phase, with the notice
+      ---
+      duration_ms: 3414.337208
+      type: 'test'
+      ...
+    # Subtest: a config edit made before a phase starts gives that phase standard
+    ok 4 - a config edit made before a phase starts gives that phase standard
+      ---
+      duration_ms: 2507.271083
+      type: 'test'
+      ...
+    # Subtest: a resumed start is not pinned again and keeps the original pin
+    ok 5 - a resumed start is not pinned again and keeps the original pin
+      ---
+      duration_ms: 6824.585917
+      type: 'test'
+      ...
+    # Subtest: a project with no roadmap start reads config live and creates no store
+    ok 6 - a project with no roadmap start reads config live and creates no store
+      ---
+      duration_ms: 1668.420083
+      type: 'test'
+      ...
+    1..6
+ok 1 - phase start pins the mode
+  ---
+  duration_ms: 24906.800208
+  type: 'suite'
+  ...
+# Subtest: pinnedMode
+    # Subtest: reads the pin of the phase; undefined when the phase has none
+    ok 1 - reads the pin of the phase; undefined when the phase has none
+      ---
+      duration_ms: 0.589792
+      type: 'test'
+      ...
+    # Subtest: the latest pinned start wins
+    ok 2 - the latest pinned start wins
+      ---
+      duration_ms: 0.485084
+      type: 'test'
+      ...
+    1..2
+ok 2 - pinnedMode
+  ---
+  duration_ms: 1.46825
+  type: 'suite'
+  ...
+1..2
+# tests 8
+# suites 2
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 25280.664

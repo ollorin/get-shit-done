@@ -10752,9 +10752,17 @@ function initRiskFields(cwd, phase) {
   return { risk_addons: addons, ...phaseBudget.budgetFields(cwd, phaseBudget.budgetClass({ rigour: level, riskAddons: addons }), mode) };
 }
 
-// project.mode (rigour.resolveProjectMode) of the phase; its notice goes to stderr once per init call.
+// The phase_start events of the run log; no store file yet reads as none (a read never creates the store).
+function phaseStarts(cwd) {
+  try {
+    if (!fs.existsSync(require('./state-store.js').resolveStorePath(cwd))) return [];
+    return readInStore(cwd, readEvents).filter((e) => e.type === 'phase_start');
+  } catch { return []; }
+}
+
+// project.mode of the phase: its pinned start mode, else config (rigour.resolveProjectMode); the notice goes to stderr once per init call.
 function projectModeFor(cwd, phase) {
-  return rigour.resolveProjectMode(cwd, findPhaseInternal(cwd, phase)?.directory ?? null);
+  return rigour.resolveProjectMode(cwd, findPhaseInternal(cwd, phase)?.directory ?? null, rigour.pinnedMode(phaseStarts(cwd), phase));
 }
 
 function projectModeInitFields(cwd, phase, riskAddonsValue) {
@@ -12135,7 +12143,10 @@ function cmdRoadmapNext(cwd, args, raw) {
   const claim = attempts.length > 0 ? claimOutput(attempts) : null;
   if (claim?.notice) process.stderr.write(`${claim.notice}\n`);
   // The final decision is taken after the last lost claim was yielded, so it never starts a lost phase.
-  if (start) for (const e of result.log.filter((x) => !repeatIn(events)(x))) appendEvent(cwd, e);
+  // A new start pins the mode project.mode holds now; a resumed start keeps the pin it was logged with.
+  const pinMode = (readRawConfig(cwd).project || {}).mode === 'mvp' ? 'mvp' : 'standard';
+  const pin = (e) => (e.type === 'phase_start' && !e.resumed ? { ...e, project_mode: pinMode } : e);
+  if (start) for (const e of result.log.filter((x) => !repeatIn(events)(x))) appendEvent(cwd, pin(e));
   const answer = result.action === 'done' ? { ...result, form_debt: milestoneFormDebt(cwd) } : result;
   output(claim ? { ...answer, claim } : answer, raw);
 }
