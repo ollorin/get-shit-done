@@ -42,7 +42,7 @@
 {"key":"claim:70","value":"{\"owner\":null,\"was\":\"ollorinko@gmail.com\",\"by\":null,\"reason\":\"complete\",\"at\":\"2026-12-19T01:08:43.151Z\"}","rev":"01a28bd81210d5d73ebc9374","prev":"01a28ba98d32a7677af88903"}
 {"key":"claim:71","value":"{\"owner\":null,\"was\":\"ollorinko@gmail.com\",\"by\":null,\"reason\":\"complete\",\"at\":\"2026-12-19T04:30:59.435Z\"}","rev":"01a28c91416d71688b1b44d8","prev":"01a28bd817387af67a125473"}
 {"key":"claim:72","value":"{\"owner\":null,\"was\":\"ollorinko@gmail.com\",\"by\":null,\"reason\":\"complete\",\"at\":\"2026-12-19T08:03:08.720Z\"}","rev":"01a28d537d30c54f86497bc1","prev":"01a28c91440691ff4dfbb491"}
-{"key":"claim:73","value":"{\"owner\":\"ollorinko@gmail.com\",\"since\":\"2026-12-19T08:03:11.974Z\"}","rev":"01a28d5389eee0bc08c1c70f","prev":""}
+{"key":"claim:73","value":"{\"owner\":null,\"was\":\"ollorinko@gmail.com\",\"by\":null,\"reason\":\"complete\",\"at\":\"2026-12-19T08:24:40.923Z\"}","rev":"01a28d6734db20bb6b6dcf98","prev":"01a28d5389eee0bc08c1c70f"}
 {"key":"field:Average duration","value":"3.0 min","rev":"0000000000001e218bc5e605","prev":""}
 {"key":"field:Core value","value":"Claude learns to make autonomous decisions based on the user's reasoning patterns, only stopping for actions that are irreversible, external, or cost money — dramatically reducing interaction overhead while preserving safety","rev":"0000000000005b694bae9d24","prev":""}
 {"key":"field:Current","value":"Nothing in progress","rev":"0000000000007cd1dceb1a43","prev":""}
