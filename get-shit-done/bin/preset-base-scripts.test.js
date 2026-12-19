@@ -719,7 +719,7 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     run('red');
     const rec = ledger(root);
     assert.ok(fs.existsSync(rec));
-    for (const bad of ['pass\t1-typecheck\textra', "failed\t3-test_all\tab12\ttests/x'; touch pwned; '.test.js", 'failed\t3-test_all\tab12\t../b.test.js', 'base\t3-test_all\tab12\tab12', 'suspect\t../x.test.js', 'pass 1-typecheck', '']) {
+    for (const bad of ['pass\t1-typecheck\textra', "failed\t3-test_all\tab12\ttests/x'; touch pwned; '.test.js", 'failed\t3-test_all\tab12\t../b.test.js', 'base\t3-test_all\tab12\tab12', 'suspect\tnone\t../x.test.js', 'suspect\tx.test.js', 'pass 1-typecheck', '']) {
       fs.writeFileSync(rec, [bad, ''].join('\n'));
       const r = run('green');
       assert.strictEqual(r.rc, 1, JSON.stringify(bad) + r.out);
@@ -864,6 +864,35 @@ describe('pre-PR gate skeleton and disagreement log (agnostic-M-08 8.7)', () => 
     const twice = run('green');
     assert.strictEqual(twice.rc, 1, twice.out);
     assert.match(twice.out, /FLAKE-SUSPECT a second time: tests\/b\.test\.js; fix the test or quarantine it/);
+    assert.strictEqual(fs.existsSync(marker(root)), false);
+    const again = run('green');
+    assert.deepStrictEqual([again.rc, again.calls], [1, ['test_all tests/b.test.js']], 'a plain rerun on the same tree stays red');
+    assert.strictEqual(fs.existsSync(marker(root)), false);
+  });
+
+  test('G-r17 a suite base that is not an ancestor of HEAD (a checkout back, an amend) carries nothing: the whole suite runs', () => {
+    const { root, run, change } = ledgerProject();
+    run('green');
+    change('src/a.js');
+    run('green');
+    change('src/a.js');
+    assert.deepStrictEqual(run('green').calls, ['typecheck', 'lint', 'test_all tests/a.test.js', 'gate', 'ui']);
+    git(root, 'checkout', '-q', '-B', 'feat', 'HEAD~1');
+    const back = run('red');
+    assert.deepStrictEqual([back.rc, back.calls], [1, ['typecheck', 'lint', 'test_all']], back.out);
+    assert.strictEqual(fs.existsSync(marker(root)), false);
+  });
+
+  test('G-r18 a check that changes the tree during the run gets no marker and saves no result', () => {
+    const { root, run } = ledgerProject();
+    const cfgPath = path.join(root, '.planning', 'config.json');
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg, stack: { ...cfg.stack, gates: [{ id: 'writer', run: 'echo x > written.txt' }] } }, null, 2));
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'writer gate');
+    const r = run('green');
+    assert.strictEqual(r.rc, 1, r.out);
+    assert.match(r.out, /the tree changed during the run; no marker written/);
     assert.strictEqual(fs.existsSync(marker(root)), false);
   });
 

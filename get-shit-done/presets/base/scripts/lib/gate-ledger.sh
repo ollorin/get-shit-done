@@ -16,14 +16,18 @@
 # --inputs is declared content-only: its key leaves HEAD out, so a commit that changes none of its inputs keeps its
 # green. A gate without --inputs may read history, so any commit reruns it.
 # Failed files: after a red run whose failed test files are certain (scripts/lib/failed-files.mjs) the next run on the
-# same key runs only those files. A file red and then green on the same key is a FLAKE-SUSPECT (kept in the ledger);
-# a file suspect a second time fails the gate: fix it or quarantine it.
+# same key runs only those files. A file red and then green on the same key is a FLAKE-SUSPECT (kept in the ledger for
+# this branch, i.e. its fork point); a file suspect a second time on the branch fails the gate and stays failed until
+# it passes on new inputs: fix it or quarantine it.
 # --suite (a test suite): a certain run on a clean tree (working tree = HEAD) records a base commit. On a later tree the
 # suite runs only the files that failed since plus those `scripts/affected-tests.mjs <base>` selects; no such file
-# carries the green over. This needs a whole-suite run recorded on this branch (a commit that descends from the fork
-# point with the default branch); without one, an unmapped change (`full`) or any selector error, the whole suite runs.
+# carries the green over. This needs the base to be an ancestor of HEAD and a whole-suite run recorded on this branch
+# (an ancestor of HEAD that descends from the fork point with the default branch); otherwise, on an unmapped change
+# (`full`) or any selector error, the whole suite runs.
+# Not covered: ignored files (`.env*`, `node_modules`, generated code) are outside every key; delete the ledger after
+# changing them. A run during which the tree changes saves nothing and writes no marker.
 # The ledger lines: pass<TAB>gate<TAB>key, failed<TAB>gate<TAB>key<TAB>file, base<TAB>gate<TAB>cmd-sha<TAB>base<TAB>full,
-# suspect<TAB>file. A tree that changes during the run saves nothing.
+# suspect<TAB>fork-point<TAB>file.
 
 GL_TAB=$(printf '\t')
 GL_FILE_RE='^[A-Za-z0-9._][A-Za-z0-9._/-]*$'
@@ -49,6 +53,8 @@ ledger_open() {
   GL_STATE=$(gl_tree_state) || GL_STATE=""
   GL_HEAD=${GL_STATE%% *}
   GL_TREE=${GL_STATE#* }
+  GL_FORK=none
+  if [ -n "$GL_STATE" ]; then GL_FORK=$(gl_fork_point) || GL_FORK=none; fi
   GL_CLEAN=0
   if [ -n "$GL_STATE" ] && [ "$(git rev-parse -q --verify 'HEAD^{tree}')" = "$GL_TREE" ]; then GL_CLEAN=1; fi
   : > "$GL_TMPD/prev"; : > "$GL_TMPD/next"; : > "$GL_TMPD/touched"
@@ -60,7 +66,7 @@ ledger_open() {
       $1 == "pass" && NF == 3 && id($2) && hex($3) { next }
       $1 == "failed" && NF == 4 && id($2) && hex($3) && file($4) { next }
       $1 == "base" && NF == 5 && id($2) && hex($3) && hex($4) && hex($5) { next }
-      $1 == "suspect" && NF == 2 && file($2) { next }
+      $1 == "suspect" && NF == 3 && (hex($2) || $2 == "none") && file($3) { next }
       { bad = 1; print "gate-ledger: malformed ledger line " NR ": " $0 > "/dev/stderr"; exit }
       END { exit bad }' "$GL_LEDGER"; then
       rm -f "$GL_LEDGER"
@@ -73,15 +79,18 @@ ledger_open() {
   mkdir -p "$GL_LOGDIR" || return 1
 }
 
-# Keeps the lines of every gate this run did not reach, replaces those of the gates it ran, unions the suspects.
+# Keeps the lines of every gate this run did not reach, replaces those of the gates it ran, unions this branch's suspects.
 ledger_save() {
-  [ -n "${GL_STATE:-}" ] && [ "$GL_TAINTED" -eq 0 ] || return 0
-  [ "$(gl_tree_state)" = "$GL_STATE" ] || return 0
+  [ -n "${GL_STATE:-}" ] || return 0
+  if [ "$GL_TAINTED" -eq 1 ] || [ "$(gl_tree_state)" != "$GL_STATE" ]; then
+    echo "gate-ledger: the tree changed during the run (a check wrote a tracked or untracked non-ignored file); no result saved" >&2
+    return 0
+  fi
   {
     awk -F'\t' -v t="$(tr '\n' ' ' < "$GL_TMPD/touched")" 'BEGIN { n = split(t, a, " "); for (i = 1; i <= n; i++) T[a[i]] = 1 }
       $1 != "suspect" && !($2 in T)' "$GL_TMPD/prev"
     grep -v "^suspect$GL_TAB" "$GL_TMPD/next" || :
-    { grep -h "^suspect$GL_TAB" "$GL_TMPD/prev" "$GL_TMPD/next" || :; } | sort -u
+    { grep -h "^suspect$GL_TAB$GL_FORK$GL_TAB" "$GL_TMPD/prev" "$GL_TMPD/next" || :; } | sort -u
   } > "$GL_LEDGER.tmp" && mv "$GL_LEDGER.tmp" "$GL_LEDGER"
 }
 
@@ -115,8 +124,10 @@ gl_selection() {
   _gl_b=$(awk -F'\t' -v k="$1" -v c="$2" '$1 == "base" && $2 == k && $3 == c { print $4 " " $5 }' "$GL_TMPD/prev" | tail -n 1)
   [ -n "$_gl_b" ] || return 1
   _gl_base=${_gl_b% *}; _gl_full=${_gl_b#* }
-  _gl_fork=$(gl_fork_point) || return 1
-  git merge-base --is-ancestor "$_gl_fork" "$_gl_full" 2>/dev/null || return 1
+  [ "$GL_FORK" != none ] || return 1
+  git merge-base --is-ancestor "$_gl_base" HEAD 2>/dev/null || return 1
+  git merge-base --is-ancestor "$_gl_full" HEAD 2>/dev/null || return 1
+  git merge-base --is-ancestor "$GL_FORK" "$_gl_full" 2>/dev/null || return 1
   node scripts/affected-tests.mjs "$_gl_base" > "$GL_TMPD/aff" 2>/dev/null || return 1
   node -e '
     const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
@@ -207,8 +218,11 @@ run_gate() {
   if [ "$_g_mode" = failed ] && [ "$_g_certain" -eq 1 ]; then
     grep -vxF -f "$GL_TMPD/nowf" "$GL_TMPD/failed" > "$GL_TMPD/suspects" || :
     while IFS= read -r _g_f; do
-      echo "suspect$GL_TAB$_g_f" >> "$GL_TMPD/next"
-      if grep -qxF "suspect$GL_TAB$_g_f" "$GL_TMPD/prev"; then _g_twice="$_g_twice $_g_f"; fi
+      echo "suspect$GL_TAB$GL_FORK$GL_TAB$_g_f" >> "$GL_TMPD/next"
+      if grep -qxF "suspect$GL_TAB$GL_FORK$GL_TAB$_g_f" "$GL_TMPD/prev"; then
+        _g_twice="$_g_twice $_g_f"
+        echo "failed$GL_TAB$_g_k$GL_TAB$_g_key$GL_TAB$_g_f" >> "$GL_TMPD/next"
+      fi
     done < "$GL_TMPD/suspects"
     if [ -s "$GL_TMPD/suspects" ]; then
       echo "  FLAKE-SUSPECT (red, then green on the same inputs):"
@@ -247,8 +261,8 @@ run_gate() {
 
 ledger_final() {
   if [ "$GL_FAILED" -gt 0 ]; then return 1; fi
-  if [ "$GL_CARRIED" -eq 1 ] && { [ "$GL_TAINTED" -eq 1 ] || [ "$(gl_tree_state)" != "$GL_STATE" ]; }; then
-    echo "gate-ledger: the tree changed during a run that reused earlier results; no marker written. Re-run the gate." >&2
+  if [ "$GL_TAINTED" -eq 1 ] || [ "$(gl_tree_state)" != "$GL_STATE" ]; then
+    echo "gate-ledger: the tree changed during the run; no marker written. Re-run the gate on a still tree." >&2
     return 1
   fi
   if [ "$GL_PASSED" -ne "$GL_N" ]; then
