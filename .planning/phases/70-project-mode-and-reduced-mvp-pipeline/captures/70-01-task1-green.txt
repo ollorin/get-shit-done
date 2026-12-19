@@ -1,0 +1,86 @@
+TAP version 13
+# Subtest: resolveProjectMode
+    # Subtest: mvp is selected only by the exact value mvp
+    ok 1 - mvp is selected only by the exact value mvp
+      ---
+      duration_ms: 34.485084
+      type: 'test'
+      ...
+    # Subtest: absent, standard and unreadable config read standard without a notice
+    ok 2 - absent, standard and unreadable config read standard without a notice
+      ---
+      duration_ms: 27.643459
+      type: 'test'
+      ...
+    # Subtest: an unknown value reads standard and its notice names the value
+    ok 3 - an unknown value reads standard and its notice names the value
+      ---
+      duration_ms: 26.463
+      type: 'test'
+      ...
+    # Subtest: a plan with scope_exit: true turns an mvp phase to standard with a notice; scope_exit false stays mvp
+    ok 4 - a plan with scope_exit: true turns an mvp phase to standard with a notice; scope_exit false stays mvp
+      ---
+      duration_ms: 29.560708
+      type: 'test'
+      ...
+    1..4
+ok 1 - resolveProjectMode
+  ---
+  duration_ms: 119.560541
+  type: 'suite'
+  ...
+# Subtest: projectModeFields
+    # Subtest: mvp adds the reduced pipeline, and the risk policy only with risk add-ons
+    ok 1 - mvp adds the reduced pipeline, and the risk policy only with risk add-ons
+      ---
+      duration_ms: 28.1215
+      type: 'test'
+      ...
+    # Subtest: standard carries only project_mode
+    ok 2 - standard carries only project_mode
+      ---
+      duration_ms: 30.987458
+      type: 'test'
+      ...
+    1..2
+ok 2 - projectModeFields
+  ---
+  duration_ms: 59.309083
+  type: 'suite'
+  ...
+# Subtest: MVP budget defaults
+    # Subtest: mvp limits are 45 standard and 75 risk; workflow.budget still overrides; standard is unchanged
+    ok 1 - mvp limits are 45 standard and 75 risk; workflow.budget still overrides; standard is unchanged
+      ---
+      duration_ms: 31.126958
+      type: 'test'
+      ...
+    1..1
+ok 3 - MVP budget defaults
+  ---
+  duration_ms: 31.991125
+  type: 'suite'
+  ...
+# Subtest: project.mode is a known project key
+    # Subtest: profile check does not warn about project.mode and still warns about project.bogus
+    ok 1 - profile check does not warn about project.mode and still warns about project.bogus
+      ---
+      duration_ms: 205.174125
+      type: 'test'
+      ...
+    1..1
+ok 4 - project.mode is a known project key
+  ---
+  duration_ms: 205.358417
+  type: 'suite'
+  ...
+1..4
+# tests 8
+# suites 4
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 552.804708

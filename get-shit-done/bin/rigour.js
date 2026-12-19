@@ -4,6 +4,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const matter = require('gray-matter');
 const { loadProfile, getProfileValue } = require('./project-profile.js');
 
 const ownerGates = require('./owner-gates.js');
@@ -148,4 +149,36 @@ function phaseRiskDomains(cwd, phase, known) {
   return { domains: parts.filter((n) => /^[a-z0-9_-]+$/.test(n) && set.has(n)), unknown: parts.filter((n) => !set.has(n)), derived: false };
 }
 
-module.exports = { LEVELS, phaseSection, resolveRigour, rigourViolations, phaseReqIds, phaseRiskDomains, gateRequestErrors };
+// Project mode (project.mode): only the exact value `mvp` reduces the pipeline; every other value is standard (D-c9573e).
+const PROJECT_MODES = Object.freeze(['standard', 'mvp']);
+const MVP_PIPELINE = Object.freeze({ discuss: false, research_max: 1, plan_check_rounds: 1, test_steward: false, docs_update: false, demo_script: false, ux_sweep: false, final_review_passes: 1 });
+const MVP_RISK_POLICY = Object.freeze({ threat_model_section: true, integration_test_per_risk_flow: true, security_review: true, mutants: false, second_pass: false });
+
+const readConfig = (cwd) => { try { return JSON.parse(fs.readFileSync(path.join(cwd, '.planning', 'config.json'), 'utf8')) || {}; } catch { return {}; } };
+
+// A plan that cannot be read or parsed is not a scope exit.
+function scopeExitPlan(phaseDir) {
+  const files = (() => { try { return fs.readdirSync(phaseDir); } catch { return []; } })();
+  return files.filter((f) => /-PLAN\.md$/i.test(f)).sort().find((f) => {
+    const text = read(path.join(phaseDir, f));
+    try { return text !== null && (matter(text).data || {}).scope_exit === true; } catch { return false; }
+  }) || null;
+}
+
+function resolveProjectMode(cwd, phaseDir) {
+  const value = (readConfig(cwd).project || {}).mode;
+  if (value === undefined || value === 'standard') return { project_mode: 'standard', project_mode_notice: null };
+  if (value !== 'mvp') return { project_mode: 'standard', project_mode_notice: `project.mode ${JSON.stringify(value)} is not standard or mvp: the phase runs standard` };
+  const exit = phaseDir ? scopeExitPlan(path.resolve(cwd, phaseDir)) : null;
+  if (exit) return { project_mode: 'standard', project_mode_notice: `plan ${exit} sets scope_exit: the phase runs at standard rigour with full add-ons (D-c9573e)` };
+  return { project_mode: 'mvp', project_mode_notice: null };
+}
+
+// Pure: the init fields one resolved mode adds. Standard adds only project_mode.
+function projectModeFields(resolved, riskAddons) {
+  const base = { project_mode: resolved.project_mode, ...(resolved.project_mode_notice ? { project_mode_notice: resolved.project_mode_notice } : {}) };
+  if (resolved.project_mode !== 'mvp') return base;
+  return { ...base, mvp_pipeline: { ...MVP_PIPELINE }, ...(riskAddons ? { risk_policy: { ...MVP_RISK_POLICY } } : {}) };
+}
+
+module.exports = { LEVELS, PROJECT_MODES, phaseSection, resolveRigour, resolveProjectMode, projectModeFields, rigourViolations, phaseReqIds, phaseRiskDomains, gateRequestErrors };

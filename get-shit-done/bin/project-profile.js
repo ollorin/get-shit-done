@@ -21,7 +21,7 @@ const REQUIRED_KEYS = Object.freeze([
   'stack.commands.test_file',
 ]);
 
-const KNOWN_PROJECT_KEYS = ['slug', 'owner_title', 'risk_domains', 'ruling_topics'];
+const KNOWN_PROJECT_KEYS = ['slug', 'owner_title', 'risk_domains', 'ruling_topics', 'mode'];
 const KNOWN_STACK_KEYS = ['preset', 'preset_version', 'paths', 'commands', 'test_command_shapes', 'gates', 'services', 'capabilities', 'isolation', 'branch', ...NEW_STACK_KEYS];
 const KNOWN_COMMAND_KEYS = Object.freeze(['test_file', 'test_all', 'test_unit', 'typecheck', 'lint', 'format', 'frontend_test', 'build', 'pre_pr_gate', 'search', 'test_timing', 'residue_check', 'unused_code']);
 // A greenfield project has nothing to run yet: null or the literal 'none' acknowledges that for these four commands.
