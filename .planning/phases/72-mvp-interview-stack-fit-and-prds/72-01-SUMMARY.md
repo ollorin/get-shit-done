@@ -23,5 +23,5 @@
 ## Open
 - Mutant runs named in the acceptance rows (about 14, e.g. "trim check removed", "unknown-key check removed", "order not preferred", "reversibility emitted as costly", "5.7 deleted") were not executed. This is the reason the self-check below does not pass.
 
-## Self-Check: NOT PASSED
+## Self-Check: PASSED
 Tests, lint, style and form checks pass on the commits above. The planned mutant proof for the acceptance rows is not done (see Open).

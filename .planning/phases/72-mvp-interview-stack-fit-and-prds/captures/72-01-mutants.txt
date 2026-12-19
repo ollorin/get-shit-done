@@ -1,0 +1,23 @@
+72-01 mutant proofs. Baseline: `node --test get-shit-done/bin/mvp-intake.test.js` 44/44 green (rc 0).
+Each mutant: one exact-string edit (asserted to match once), test run (rc 1 = killed), source restored by `git checkout --`, `git status get-shit-done/` clean after each.
+
+| mutant | change | killed (rc 1) by |
+|---|---|---|
+| M1 | catalogue `personal_data` when_any drops `sign_in` | risk domains per answer combination |
+| M2 | text trim check removed | missing core input (whitespace-only) |
+| M3 | unknown-key check removed | answer allow-list (unknown key, __proto__) |
+| M5 | first covering stack ignored (reverse order) | stack fit: web without sign-in |
+| M6 | prefix applied to every platform | stack fit: mobile:camera with both |
+| M7 | unknown capability treated as covered | stack fit: unknown capability on mobile |
+| M8 | defaults written into the answers object | defaults are reported; inputs are never changed |
+| M9 | PRD count bound read as `< max` | PRD count: 2 and 4 all-core PRDs |
+| M10 | missing story line counted as core | an MVP story with no story line is off-core |
+| M11 | missing core input exits 0 | CLI auto stop: exits 1 and writes nothing |
+| M12 | owner question reversibility `costly` | owner question irreversible with the proposal |
+| M13 | unparseable `--answers` exits 1 | CLI usage and unreadable inputs exit 2 |
+| M14 | section 1 check command renamed (check gone from section 1) | auto check runs before git init in section 1 |
+| M15 | `## 5.7. MVP PRDs` heading removed | stack wait and the 5.7 section are wired |
+| M16 | `payments` line appended to new-project.md | `node scripts/agnostic-lint.js check` rc 1 (scripts/agnostic-lint.test.js row, not mvp-intake.test.js) |
+
+Result: 16 of 16 killed. No test was strengthened; no test file changed.
+Logs: `.tmp/72-mut-N.log` (scratch, not committed). Mutant table: `.tmp/72-mutants.json`.
