@@ -280,7 +280,7 @@ After writing SUMMARY.md, verify claims before proceeding.
 git log --oneline --all | grep -q "{hash}" && echo "FOUND: {hash}" || echo "MISSING: {hash}"
 ```
 
-**3. Append result to SUMMARY.md:** `## Self-Check: PASSED` or `## Self-Check: FAILED` with missing items listed. After the SUMMARY commit, record it: `gsd-tools plan complete {plan_id} --self-check passed|failed --commit <sha>` (the phase gate reads this row, not the SUMMARY text).
+**3. Append result to SUMMARY.md:** `## Self-Check: PASSED` or `## Self-Check: FAILED` with missing items listed. After the SUMMARY commit, record it: `gsd-tools plan complete {plan_id} --self-check passed|failed --commit <sha>` (the phase gate reads this row, not the SUMMARY text). A plan only the owner can finish: `--self-check blocked-owner --decision <D-/A- id>`.
 
 Do NOT skip. Do NOT proceed to state updates if self-check fails.
 </self_check>

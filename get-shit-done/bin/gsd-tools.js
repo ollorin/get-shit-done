@@ -6506,9 +6506,13 @@ function storedRow(cwd, key) {
   try { return readInStore(cwd, (db) => kvJson(db, key, 'null')); } catch { return null; }
 }
 // 'passed' | 'failed' | 'not_found' for the plan a `NN-MM-SUMMARY.md` file name belongs to.
-function outcomeOfSummary(cwd, summaryFile) {
+function outcomeRowOfSummary(cwd, summaryFile) {
   const m = summaryFile.match(/^(\d+[a-z]?(?:\.\d+)?)-(\d{2,}[a-z]?)-SUMMARY\.md$/);
-  return (m && storedRow(cwd, outcomeKey(planIdOf(m[1], m[2])))?.self_check) || 'not_found';
+  return m ? storedRow(cwd, outcomeKey(planIdOf(m[1], m[2]))) : null;
+}
+
+function outcomeOfSummary(cwd, summaryFile) {
+  return outcomeRowOfSummary(cwd, summaryFile)?.self_check || 'not_found';
 }
 
 // The decision ledger rows; a store that will not open reads as an empty ledger (rulings then fail their ledger check).
@@ -6677,9 +6681,13 @@ function collectPhaseEvidenceErrors(cwd, phaseNumber, phaseDir, dirFiles, opts =
       continue;
     }
     const outcome = outcomeOfSummary(cwd, summaryFile);
-    // A missing outcome row is form; a recorded failure is the executor reporting unfinished work.
+    // A missing outcome row is form; a recorded failure is the executor reporting unfinished work; blocked-owner holds
+    // only while its ruling is still in the ledger.
     if (outcome === 'not_found') pushForm(summaryFile, 'self_check', `${summaryFile} plan outcome not recorded: run gsd-tools plan complete`);
-    else if (outcome !== 'passed') errors.push(`${summaryFile} Self-Check is ${outcome} — plan outcome must be passed (gsd-tools plan complete)`);
+    else if (outcome === 'blocked-owner') {
+      const decision = outcomeRowOfSummary(cwd, summaryFile)?.decision;
+      if (!ledgerRecords(cwd).some((r) => r.id === decision)) errors.push(`${summaryFile} is blocked-owner by ${decision ?? 'no decision'}, which is not in the decision ledger`);
+    } else if (outcome !== 'passed') errors.push(`${summaryFile} Self-Check is ${outcome} — plan outcome must be passed (gsd-tools plan complete)`);
   }
   const plans = planFiles.map(f => ({ planNum: planOverlap.planNumOf(f) }));
   const { warnings, files: touched } = collectPhaseTouchedFiles(cwd, phaseNumber, plans);
@@ -9380,21 +9388,29 @@ function cmdPhaseVerdict(cwd, args, raw) {
   }));
 }
 
-// plan complete <planId> --self-check passed|failed --commit <sha>: the plan outcome row, the plan status and the event in one transaction.
+// plan complete <planId> --self-check passed|failed|blocked-owner [--decision <id>] --commit <sha>: the plan outcome row,
+// the plan status and the event in one transaction. blocked-owner closes a plan only the owner can finish (status
+// blocked, never completed); it names the ledger record that ruled so, and the phase gate accepts it only while that
+// record exists.
+const PLAN_OUTCOME_STATUS = { passed: 'completed', failed: 'in_progress', 'blocked-owner': 'blocked' };
 function cmdPlanComplete(cwd, args, raw) {
   const m = (args[0] ?? '').match(PLAN_ID_RE);
   if (!m) error('plan complete: plan id required (for example 07-01)');
   const selfCheck = flagOf(args, '--self-check');
   const commit = flagOf(args, '--commit');
-  if (!['passed', 'failed'].includes(selfCheck)) error('plan complete: --self-check must be passed or failed');
+  const decision = flagOf(args, '--decision');
+  if (!Object.hasOwn(PLAN_OUTCOME_STATUS, selfCheck ?? '')) error('plan complete: --self-check must be passed, failed or blocked-owner');
   if (!COMMIT_RE.test(commit ?? '')) error('plan complete: --commit must be a commit sha (7 to 40 hex digits)');
+  if ((selfCheck === 'blocked-owner') !== (decision !== undefined && decision !== null)) error('plan complete: --decision <D-/A- id> goes with --self-check blocked-owner, and only with it');
   const planId = planIdOf(m[1], m[2]);
   return withStore(cwd, raw, (db, store) => store.tx(db, () => {
     if (!knownPlan(cwd, db, m[1], m[2])) return refusal(`plan complete: plan ${args[0]} not found`);
-    kvPut(db, outcomeKey(planId), { self_check: selfCheck, commit, at: new Date().toISOString() });
-    db.prepare(`UPDATE plans SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(selfCheck === 'passed' ? 'completed' : 'in_progress', planId);
-    insertEvent(db, { type: 'plan_complete', phase: dispatch.phaseKey(m[1]), plan: planId, self_check: selfCheck, commit });
-    return { out: { plan: args[0], self_check: selfCheck, commit, recorded: true } };
+    if (decision && !require('./decisions.js').load(db).some((r) => r.id === decision)) return refusal(`plan complete: decision ${decision} is not in the decision ledger`);
+    const row = decision ? { self_check: selfCheck, decision, commit } : { self_check: selfCheck, commit };
+    kvPut(db, outcomeKey(planId), { ...row, at: new Date().toISOString() });
+    db.prepare(`UPDATE plans SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(PLAN_OUTCOME_STATUS[selfCheck], planId);
+    insertEvent(db, { type: 'plan_complete', phase: dispatch.phaseKey(m[1]), plan: planId, ...row });
+    return { out: { plan: args[0], ...row, recorded: true } };
   }));
 }
 
