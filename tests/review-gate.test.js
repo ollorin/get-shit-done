@@ -374,6 +374,13 @@ describe('summary-commits', () => {
     const text = summary({ fm: [S1, MD5], task: [S1], self: `## Self-Check: PASSED\n${S1} ${MD5}` });
     assert.deepStrictEqual(details(text, [S1]), [`not a commit ${MD5}`]);
   });
+  test('(c2) an all-digit token is ignored unless it resolves; a resolving one is checked like any sha', () => {
+    const text = summary({ fm: [S1], task: [S1], self: `## Self-Check: PASSED\n${S1} took 1200000 ms` });
+    assert.deepStrictEqual(details(text, [S1]), []);
+    const digits = '1234567';
+    const withDigits = summary({ fm: [S1, digits], task: [S1], self: `## Self-Check: PASSED\n${S1}` });
+    assert.deepStrictEqual(details(withDigits, [S1], (t) => known.has(t) || t === digits), [`self-check omits ${digits}`]);
+  });
   test('(d) a frontmatter commit missing from the Self-Check section is "self-check omits"', () => {
     const text = summary({ fm: [S1], task: [S1], self: '## Self-Check: PASSED\nall green' });
     assert.deepStrictEqual(details(text, []), [`self-check omits ${S1}`]);
