@@ -6739,7 +6739,9 @@ function cmdVerifyForm(cwd, args, raw) {
   const phaseDir = path.join(cwd, info.directory);
   const dirFiles = fs.readdirSync(phaseDir);
   const level = rigour.resolveRigour(cwd, info.phase_number, getMilestoneInfo(cwd).version).rigour;
-  const errors = formCheck.checkPlans(phaseDir, dirFiles, level, { mvp: projectModeFor(cwd, phase).project_mode === 'mvp', risk: riskAddons(cwd, phase, level) });
+  const mode = projectModeFor(cwd, phase).project_mode;
+  const carry = rigour.mvpCarryover(phaseStarts(cwd), phase, mode);
+  const errors = formCheck.checkPlans(phaseDir, dirFiles, level, { mvp: mode === 'mvp', risk: riskAddons(cwd, phase, level), carryover: carry !== null });
   output({ phase: info.phase_number, passed: errors.length === 0, errors }, raw, undefined, errors.length === 0 ? 0 : 1);
 }
 
@@ -11121,6 +11123,7 @@ function cmdInitPlanPhase(cwd, phase, includes, raw, gate) {
   const phaseInfo = findPhaseInternal(cwd, phase);
   const planned = phaseInfo ? null : roadmapPhaseFallback(cwd, phase);
   const risk = initRiskFields(cwd, phase);
+  const carry = rigour.mvpCarryover(phaseStarts(cwd), phase, projectModeFor(cwd, phase).project_mode);
   const sizerNotice = sizerNotices(cwd, phase, phaseInfo?.plans?.length || 0, risk, projectModeFor(cwd, phase).project_mode);
   for (const n of sizerNotice) process.stderr.write(`Notice: ${n}\n`);
 
@@ -11131,6 +11134,7 @@ function cmdInitPlanPhase(cwd, phase, includes, raw, gate) {
     project_context: { legacy: gate?.legacy === true },
     ...rigour.resolveRigour(cwd, phase, getMilestoneInfo(cwd).version),
     ...projectModeInitFields(cwd, phase, risk.risk_addons),
+    ...(carry ? { mvp_carryover: carry } : {}),
     phase_req_ids: rigour.phaseReqIds(cwd, phase),
     ...phaseRiskFields(cwd, phase),
     ...risk,

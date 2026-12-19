@@ -28,6 +28,7 @@ const routedTier = (t) => t.tier || DEFAULT_TIER;
 const highestTier = (tasks) => tasks.reduce((hi, t) => (TIERS.indexOf(routedTier(t)) > TIERS.indexOf(hi) ? routedTier(t) : hi), 'haiku');
 // D-c9573e (project.mode mvp): a risk plan carries a threat model; a plan that builds password hashing or card data needs a scope exit.
 const THREAT_MODEL_HEADING = /^#{2,3}\s*threat model\b/im;
+const CARRYOVER_HEADING = /^#{2,3}\s*Carried-over MVP coverage\b/im;
 const SCOPE_EXIT_TERM = /\b(bcrypt|argon2|scrypt|pbkdf2|cvv|cvc|card[ _-]?number)\b/i;
 const taskActions = (text) => (text.match(/<action>[\s\S]*?<\/action>/g) || []).join('\n');
 const mvpPlanErrors = (file, text, fm, opts) => {
@@ -60,6 +61,9 @@ function checkPlans(phaseDir, dirFiles, level, opts = {}) {
     if (level !== 'spike' && files.length > 0 && !files.some(outsidePlanning)) errors.push({ file: f, check: 'evidence_only_plan', message: 'no file outside .planning/ in files_modified: evidence belongs to the task that built the behaviour' });
     if (fm.plan_stamp === undefined || fm.plan_stamp === null || fm.plan_stamp === '') errors.push({ file: f, check: 'plan_stamp_missing', message: 'no plan_stamp in frontmatter (copy plan_stamp from the init plan-phase output)' });
     if (opts.mvp) errors.push(...mvpPlanErrors(f, text, fm, opts));
+  }
+  if (opts.carryover && plans.length > 0 && !plans.some((f) => CARRYOVER_HEADING.test(read(path.join(phaseDir, f)) || ''))) {
+    errors.push({ file: path.basename(phaseDir), check: 'carryover_section_missing', message: 'first standard phase after MVP: one plan needs a "## Carried-over MVP coverage" section listing the critical flows with only MVP-level tests' });
   }
   return errors;
 }

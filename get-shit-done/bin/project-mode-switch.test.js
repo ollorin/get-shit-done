@@ -95,3 +95,78 @@ describe('pinnedMode', () => {
     assert.strictEqual(rigour.pinnedMode(later, '1'), 'standard');
   });
 });
+
+const CHAIN = [{ n: '1', name: 'one' }, { n: '2', name: 'two', deps: 'Phase 1' }, { n: '3', name: 'three', deps: 'Phase 2' }];
+const planFile = (dir, n, body = '') => {
+  const padded = String(n).padStart(2, '0');
+  const text = `---\nphase: ${padded}\nplan_stamp: abc123\nfiles_modified:\n  - src/feature.js\n---\n# Plan\n\n<task tier="haiku"><name>build</name></task>\n${body}`;
+  fs.writeFileSync(path.join(phaseDir(dir, n), `${padded}-01-PLAN.md`), text);
+};
+const HEADING = '\n## Carried-over MVP coverage\n\n- checkout flow: MVP-level test only\n';
+
+describe('mvp_carryover', () => {
+  test('only the first standard phase after an MVP phase carries the MVP keys', () => {
+    const dir = makeProject(CHAIN, { project: { mode: 'mvp' } });
+    gsd(dir, ['roadmap', 'next', '--start']);
+    writeEvidence(dir, 1);
+    completePhaseLikeWorkflow(dir, 1);
+    setConfig(dir, { project: { mode: 'standard' } });
+    gsd(dir, ['roadmap', 'next', '--start']);
+    writeEvidence(dir, 2);
+    completePhaseLikeWorkflow(dir, 2);
+    gsd(dir, ['roadmap', 'next', '--start']);
+    assert.deepStrictEqual(gsd(dir, ['init', 'plan-phase', '2']).json.mvp_carryover, ['1']);
+    assert.strictEqual(gsd(dir, ['init', 'plan-phase', '3']).json.mvp_carryover, undefined);
+    assert.strictEqual(gsd(dir, ['init', 'plan-phase', '1']).json.mvp_carryover, undefined);
+  });
+
+  test('a project that never ran MVP has no mvp_carryover key on any init', () => {
+    const dir = makeProject(PHASES);
+    gsd(dir, ['roadmap', 'next', '--start']);
+    writeEvidence(dir, 1);
+    completePhaseLikeWorkflow(dir, 1);
+    gsd(dir, ['roadmap', 'next', '--start']);
+    const plan = gsd(dir, ['init', 'plan-phase', '2']).json;
+    assert.strictEqual(plan.project_mode, 'standard');
+    assert.strictEqual('mvp_carryover' in plan, false);
+    assert.strictEqual('mvp_carryover' in gsd(dir, ['init', 'execute-phase', '2']).json, false);
+  });
+
+  test('form check fails a carryover phase whose plans lack the section, and passes with it', () => {
+    const dir = makeProject(PHASES, { project: { mode: 'mvp' } });
+    gsd(dir, ['roadmap', 'next', '--start']);
+    writeEvidence(dir, 1);
+    completePhaseLikeWorkflow(dir, 1);
+    setConfig(dir, { project: { mode: 'standard' } });
+    gsd(dir, ['roadmap', 'next', '--start']);
+    planFile(dir, 2);
+    const missing = gsd(dir, ['verify', 'form', '2']);
+    assert.strictEqual(missing.rc, 1);
+    assert.ok(missing.json.errors.some((e) => e.check === 'carryover_section_missing'));
+    planFile(dir, 2, HEADING);
+    const present = gsd(dir, ['verify', 'form', '2']);
+    assert.strictEqual(present.json.errors.some((e) => e.check === 'carryover_section_missing'), false);
+  });
+
+  test('a phase that is not a carryover needs no section', () => {
+    const dir = makeProject(PHASES, { project: { mode: 'mvp' } });
+    gsd(dir, ['roadmap', 'next', '--start']);
+    planFile(dir, 1);
+    assert.strictEqual(gsd(dir, ['verify', 'form', '1']).rc, 0);
+  });
+});
+
+describe('mvpCarryover', () => {
+  const starts = [{ type: 'phase_start', phase: '1', project_mode: 'mvp' }, { type: 'phase_start', phase: '2', project_mode: 'standard' }];
+
+  test('lists the MVP phases before the first standard phase after them', () => {
+    assert.deepStrictEqual(rigour.mvpCarryover(starts, '2', 'standard'), ['1']);
+    assert.strictEqual(rigour.mvpCarryover(starts, '3', 'standard'), null);
+  });
+
+  test('null for an mvp-resolved phase, a scope-exit phase (own pin mvp) and an empty set', () => {
+    assert.strictEqual(rigour.mvpCarryover(starts, '2', 'mvp'), null);
+    assert.strictEqual(rigour.mvpCarryover([starts[0], { type: 'phase_start', phase: '2', project_mode: 'mvp' }], '2', 'standard'), null);
+    assert.strictEqual(rigour.mvpCarryover([], '2', 'standard'), null);
+  });
+});

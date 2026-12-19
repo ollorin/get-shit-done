@@ -174,6 +174,23 @@ function pinnedMode(events, key) {
   return pins.at(-1)?.project_mode;
 }
 
+// The MVP phases a first standard phase after MVP carries over (init mvp_carryover); null when none.
+// Only the standard phase right after the latest MVP pin carries it: a standard pin in between ends the carryover.
+function mvpCarryover(starts, key, resolvedMode) {
+  if (resolvedMode !== 'standard') return null;
+  const k = dispatch.phaseKey(key);
+  const pins = starts.map((e, i) => ({ i, phase: dispatch.evPhase(e), mode: e.project_mode })).filter((p) => typeof p.mode === 'string');
+  const ownPin = pins.filter((p) => p.phase === k).at(-1);
+  if (ownPin?.mode === 'mvp') return null;
+  const own = ownPin?.i ?? starts.length;
+  const before = pins.filter((p) => p.i < own && p.phase !== k);
+  const lastMvp = before.filter((p) => p.mode === 'mvp').at(-1)?.i ?? -1;
+  if (lastMvp < 0 || before.some((p) => p.mode === 'standard' && p.i > lastMvp)) return null;
+  const latest = new Map(before.map((p) => [p.phase, p.mode]));
+  const keys = [...latest].filter(([, mode]) => mode === 'mvp').map(([phase]) => phase).sort();
+  return keys.length > 0 ? keys : null;
+}
+
 // pinned: the mode the phase started under (pinnedMode); undefined reads project.mode live.
 function resolveProjectMode(cwd, phaseDir, pinned) {
   const value = pinned !== undefined ? pinned : (readConfig(cwd).project || {}).mode;
@@ -191,4 +208,4 @@ function projectModeFields(resolved, riskAddons) {
   return { ...base, mvp_pipeline: { ...MVP_PIPELINE }, ...(riskAddons ? { risk_policy: { ...MVP_RISK_POLICY } } : {}) };
 }
 
-module.exports = { LEVELS, PROJECT_MODES, phaseSection, resolveRigour, pinnedMode, resolveProjectMode, projectModeFields, rigourViolations, phaseReqIds, phaseRiskDomains, gateRequestErrors };
+module.exports = { LEVELS, PROJECT_MODES, phaseSection, resolveRigour, pinnedMode, mvpCarryover, resolveProjectMode, projectModeFields, rigourViolations, phaseReqIds, phaseRiskDomains, gateRequestErrors };
