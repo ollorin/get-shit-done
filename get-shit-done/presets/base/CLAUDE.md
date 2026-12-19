@@ -82,6 +82,8 @@ executed-mutation evidence; trim restatement, hedging and throat-clearing.
 
 ## Development Policies
 
+- **Project mode:** {{project.mode}} (mvp: `.claude/rules/mvp-overlay.md` applies; switching is editing `project.mode` in `.planning/config.json`, effective at the next phase start).
+
 ### Before Creating a PR (MANDATORY — no exceptions)
 
 **Run `{{stack.commands.pre_pr_gate}}` before every PR — it is the pre-PR gate of this project.

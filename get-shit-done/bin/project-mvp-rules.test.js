@@ -105,3 +105,128 @@ describe('MVP offers only base (A-n1v25v)', () => {
     assert.ok(!std.result.errors.some((e) => /not offered in MVP mode/.test(e.reason)));
   });
 });
+
+const BASE = path.join(PRESETS_ROOT, 'base');
+const OVERLAY = '.claude/rules/mvp-overlay.md';
+const OVERLAY_MIRROR = '.planning/.gsd-preset-base/.claude/rules/mvp-overlay.md';
+const CLAUDE_MD = 'CLAUDE.md';
+const TERMS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'scripts', 'agnostic-lint', 'terms.json'), 'utf8'));
+const MVP_CONFIG = { project: { slug: 'demo', mode: 'mvp' }, stack: { capabilities: {} } };
+const STD_CONFIG = { project: { slug: 'demo' }, stack: { capabilities: {} } };
+
+function gitRepo(config) {
+  const root = mkTmp('gsd-mvp-repo-');
+  assert.strictEqual(spawnSync('git', ['init', '-q', root]).status, 0);
+  writeAt(root, CONFIG, JSON.stringify(config, null, 2));
+  return root;
+}
+
+function runProject(root, args) {
+  return spawnSync(process.execPath, [GSD_TOOLS, 'project', ...args, '--root', root, '--preset', 'base'], {
+    encoding: 'utf8',
+    env: { ...process.env, GSD_HOME: mkTmp('gsd-mvp-home-') },
+  });
+}
+
+// The owner's edit: only project.mode changes; the keys init wired into the config stay.
+function switchToStandard(root) {
+  const cfg = JSON.parse(fs.readFileSync(path.join(root, CONFIG), 'utf8'));
+  writeAt(root, CONFIG, JSON.stringify({ ...cfg, project: { ...cfg.project, mode: 'standard' } }, null, 2));
+}
+
+function deployed(root) {
+  const out = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const abs = path.join(dir, e.name);
+      if (e.isDirectory()) { if (e.name !== '.git') walk(abs); } else out.push(path.relative(root, abs).split(path.sep).join('/'));
+    }
+  };
+  walk(root);
+  return out.sort();
+}
+
+const snapshot = (root) => Object.fromEntries(deployed(root).map((f) => [f, fs.readFileSync(path.join(root, f))]));
+
+describe('MVP overlay rule (SC2, D-d35hge, D-c9573e)', () => {
+  test('the overlay deploys only when project.mode is exactly mvp: the standard deploy plus the overlay', () => {
+    const mvpRoot = gitRepo(MVP_CONFIG);
+    const stdRoot = gitRepo(STD_CONFIG);
+    const mvp = runProject(mvpRoot, ['init']);
+    assert.strictEqual(mvp.status, 0, mvp.stdout + mvp.stderr);
+    const std = runProject(stdRoot, ['init']);
+    assert.strictEqual(std.status, 0, std.stdout + std.stderr);
+    assert.ok(deployed(mvpRoot).includes(OVERLAY));
+    assert.ok(!deployed(stdRoot).includes(OVERLAY));
+    const withoutOverlay = (files) => files.filter((f) => !f.endsWith('mvp-overlay.md'));
+    assert.deepStrictEqual(withoutOverlay(deployed(mvpRoot)), withoutOverlay(deployed(stdRoot)));
+    for (const mode of ['MVP', 'mvp ']) {
+      const root = gitRepo({ project: { slug: 'demo', mode }, stack: { capabilities: {} } });
+      assert.strictEqual(runProject(root, ['init']).status, 0);
+      assert.ok(!deployed(root).includes(OVERLAY), `mode ${JSON.stringify(mode)} deploys no overlay`);
+    }
+  });
+
+  test('switching to standard and syncing deletes the unedited overlay and changes nothing else but the mode line', () => {
+    const root = gitRepo(MVP_CONFIG);
+    assert.strictEqual(runProject(root, ['init']).status, 0);
+    const before = snapshot(root);
+    switchToStandard(root);
+    const sync = runProject(root, ['sync']);
+    assert.strictEqual(sync.status, 0, sync.stdout + sync.stderr);
+    const after = snapshot(root);
+    assert.strictEqual(after[OVERLAY], undefined);
+    assert.strictEqual(after[OVERLAY_MIRROR], undefined);
+    const changed = Object.keys({ ...before, ...after }).filter((f) => !(before[f] && after[f] && before[f].equals(after[f]))).sort();
+    assert.deepStrictEqual(changed, [
+      '.claude/rules/mvp-overlay.md',
+      '.planning/.gsd-preset-base/.claude/rules/mvp-overlay.md',
+      '.planning/.gsd-preset-base/CLAUDE.md',
+      '.planning/config.json',
+      '.planning/gsd-project-manifest.json',
+      'CLAUDE.md',
+    ]);
+    const modeOnly = (buf) => buf.toString('utf8').replace('**Project mode:** mvp ', '**Project mode:** standard ');
+    assert.strictEqual(modeOnly(before[CLAUDE_MD]), after[CLAUDE_MD].toString('utf8'));
+    assert.deepStrictEqual(JSON.parse(sync.stdout).files.filter((r) => r.path === OVERLAY).map((r) => r.action), ['delete']);
+  });
+
+  test('an edited overlay is kept by sync and reported as an orphan', () => {
+    const root = gitRepo(MVP_CONFIG);
+    assert.strictEqual(runProject(root, ['init']).status, 0);
+    writeAt(root, OVERLAY, 'edited by the owner\n');
+    switchToStandard(root);
+    const sync = runProject(root, ['sync']);
+    assert.strictEqual(sync.status, 0, sync.stdout + sync.stderr);
+    assert.strictEqual(fs.readFileSync(path.join(root, OVERLAY), 'utf8'), 'edited by the owner\n');
+    assert.deepStrictEqual(JSON.parse(sync.stdout).files.filter((r) => r.path === OVERLAY).map((r) => r.action), ['orphan']);
+  });
+
+  test('CLAUDE.md names the mode in one line in both modes, with no placeholder left', () => {
+    const mvpRoot = gitRepo(MVP_CONFIG);
+    assert.strictEqual(runProject(mvpRoot, ['init']).status, 0);
+    const mvpMd = fs.readFileSync(path.join(mvpRoot, CLAUDE_MD), 'utf8');
+    assert.strictEqual(mvpMd.match(/^- \*\*Project mode:\*\* mvp /gm).length, 1);
+    assert.ok(!mvpMd.includes('{{'));
+    const stdRoot = gitRepo(STD_CONFIG);
+    assert.strictEqual(runProject(stdRoot, ['init']).status, 0);
+    const stdMd = fs.readFileSync(path.join(stdRoot, CLAUDE_MD), 'utf8');
+    assert.strictEqual(stdMd.match(/^- \*\*Project mode:\*\* standard /gm).length, 1);
+  });
+
+  test('the overlay never relaxes a security rule and names the rules it defers to', () => {
+    const text = fs.readFileSync(path.join(BASE, 'rules', 'mvp-overlay.md'), 'utf8');
+    assert.match(text, /never over a security rule/);
+    assert.ok(text.includes('handler-correctness.md'));
+  });
+
+  test('the overlay text carries no agnostic term class; an injected term is reported', () => {
+    const hitsOf = (text) => TERMS.classes.flatMap((c) => {
+      const re = new RegExp(c.pattern, c.flags);
+      return text.split('\n').filter((line) => re.test(line) || re.test(line.replace(/[_-]/g, ' '))).map(() => c.id);
+    });
+    const text = fs.readFileSync(path.join(BASE, 'rules', 'mvp-overlay.md'), 'utf8');
+    assert.deepStrictEqual(hitsOf(text), []);
+    assert.deepStrictEqual(hitsOf(`${text}\nA payment rule.\n`), ['money']);
+  });
+});

@@ -417,6 +417,14 @@
       "guarded": false
     },
     {
+      "src": "rules/mvp-overlay.md",
+      "dest": ".claude/rules/mvp-overlay.md",
+      "kind": "whole",
+      "render": false,
+      "guarded": false,
+      "mode": "mvp"
+    },
+    {
       "src": "scripts/style-gate.mjs",
       "dest": "scripts/style-gate.mjs",
       "kind": "whole",
