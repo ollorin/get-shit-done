@@ -6,7 +6,7 @@ Applies to every request handler, background worker and webhook receiver. Gated:
 
 **Security completeness:** A handler with partial security gates is effectively unsecured — a missing gate bypasses all subsequent ones. Every verification mechanism (auth, signature, field validation, rate limit) must be present before any handler ships, and every new route ships a no-token refusal test.
 
-**Gates fail closed:** every security- or value-gating read treats a returned `error`, an absent value, NULL, an unknown status or a literal default as DENY. Status gates are allow-lists, never deny-lists (a new status must not pass by default). A config whose absence changes a security property refuses at boot outside an explicit test-env set.
+**Gates fail closed:** every security- or value-gating read treats a returned `error`, an absent value, NULL, an unknown status or a literal default as DENY. Status gates are allow-lists, never deny-lists (a new status must not pass by default). A config whose absence changes a security property refuses at boot outside an explicit test-env set. A query result is never destructured without its error field: keeping only the data turns a read fault into a miss.
 
 **Outage is not an answer:** a dependency fault or timeout and a domain refusal are distinct typed outcomes. An outage maps to 503 — never to "expired", "not configured", "no second factor", `allowed: true`, or a zeroed 200.
 
@@ -54,7 +54,7 @@ Applies to every request handler, background worker and webhook receiver. Gated:
 
 **Error message hygiene:** Error messages returned to callers and written to logs must not include internal metrics or system details — sizes, lengths, counts, internal IDs, stack traces, credentials. Use fixed descriptive strings and stable codes; classify errors on codes or prefixes, never substring `includes`. Caller faults are 4xx, server faults 5xx; a deterministic webhook failure is terminal, only a transient one is retryable.
 
-**Allow-list projections:** a response, broadcast or log of secret-bearing state is built from named fields, never a spread or deny-list; a value from which a secret can be derived (a random-number seed) is itself secret.
+**Allow-list projections:** a response, broadcast or log of secret-bearing state is built from named fields, never a spread or deny-list; a value from which a secret can be derived (a random-number seed) is itself secret. A log or alert argument never carries token, hash, key, salt, secret or cache-key material, not even a prefix or substring.
 
 **Database and RPC error messages must never reach response bodies:**
 

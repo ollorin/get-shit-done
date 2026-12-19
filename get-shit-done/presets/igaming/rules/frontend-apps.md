@@ -57,6 +57,8 @@ Every UI component that represents an **application state** (loading, success, e
 
 Testids are mandatory before a component ships. If you need to E2E test an existing component and it lacks testids, add them first as part of the task.
 
+**Navigation sinks** (`router.push`, `window.open`, `location`, `href={..}`, `dangerouslySetInnerHTML`) take a literal, a same-origin path or `safeHref()` (g23 S4).
+
 ## Domain Type Alignment
 
 Status sets, enum values, and terminal/valid-state collections in the frontend MUST derive from or explicitly reference the canonical domain types in `apps/api/libs/domain/src/lib/*/`. Do not define them independently.

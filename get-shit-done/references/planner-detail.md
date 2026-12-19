@@ -115,6 +115,8 @@ Every task has four required fields:
 - Good: "Valid credentials return 200 + session cookie, invalid credentials return 401"
 - Bad: "Authentication is complete"
 
+A routing check names the receiving plan's task that makes the fix.
+
 ## Task Types
 
 | Type | Use For | Autonomy |
@@ -515,6 +517,8 @@ Only include prior plan SUMMARY references if genuinely needed (uses types/expor
 
 **Anti-pattern:** Reflexive chaining (02 refs 01, 03 refs 02...). Independent plans need NO prior SUMMARY references.
 
+A parent plan's contract is restated in each child plan, not only referenced.
+
 ## User Setup Frontmatter
 
 When external services involved:
@@ -690,6 +694,8 @@ When Claude tries CLI/API and gets auth error → creates checkpoint → user au
 **DO:** Automate everything before checkpoint, be specific ("Visit the deployed app URL from `stack.services[].url`" not "check deployment"), number verification steps, state expected outcomes.
 
 **DON'T:** Ask human to do work Claude can automate, mix multiple verifications, place checkpoints before automation completes.
+
+Each lock hold states its lock mode (shared or exclusive), not only the helper that takes it.
 
 ## Anti-Patterns
 

@@ -100,7 +100,7 @@ import { DatabaseError } from "@igaming/domain"
 // FP ValidationError factory — import by RELATIVE path; the name exported from
 // @igaming/domain is the legacy class, not the FP factory
 import { ValidationError } from "../../libs/domain/src/lib/errors/fp/validation.ts"
-import { resultAsyncToResponse, parseRequestBody, PLAYER_JSON_MAX_BODY_BYTES, validateRequest } from "@igaming/infrastructure"
+import { resultAsyncToResponse, parseJsonBody, PLAYER_JSON_MAX_BODY_BYTES, validateRequest } from "@igaming/infrastructure"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { AccessSession } from "@igaming/domain"
 
@@ -112,8 +112,7 @@ const handlePost = (
   corsHeaders: Record<string, string>,
 ): Promise<Response> =>
   resultAsyncToResponse(
-    parseRequestBody<unknown>(request, PLAYER_JSON_MAX_BODY_BYTES)
-      .andThen(body => validateRequest(CreateSchema, body)) // schema FIRST, then data
+    parseJsonBody(request, CreateSchema, PLAYER_JSON_MAX_BODY_BYTES)
       .andThen(data => processCreate(data, supabase)),
     corsHeaders,
     { successStatus: 201 }
@@ -121,7 +120,7 @@ const handlePost = (
 ```
 
 **Key Patterns:**
-- Use `parseRequestBody()` for JSON parsing with error handling
+- Use `parseJsonBody(request, schema, maxBytes)` for the bounded JSON read plus Zod validation (the cap is a required argument)
 - Use `validateRequest(schema, data)` for Zod schema validation — signature is `(schema, data)`, NOT `(data, schema)`
 - Use `ResultAsync.fromPromise()` for database operations
 - Use `resultAsyncToResponse(resultAsync, headers, options?)` for final Response conversion (2-3 args; the first MUST be a `ResultAsync` — use `errAsync(...)` for early failures, never a plain `err(...)`)

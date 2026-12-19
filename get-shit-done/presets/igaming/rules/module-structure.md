@@ -24,7 +24,8 @@ not a design review.
   exemption) only applies to the `throws`/`fireAndForget` rules — `countOversizeFiles` never calls
   `isAdapterEdge` at all. There is no way to tag a file "exempt from the size gate." The only ways
   a file avoids counting are: it's under 500 lines, or it's one of the files already absorbed into
-  the baseline seed below.
+  the baseline seed below, or it is the generated `**/database.types.ts` (`fp-gate-config.json`
+  `excludeGlobs`, D-416 (2)).
 - **Where it runs:** `scripts/preflight.sh` (deterministic gate, run once) and `pr-validation.yml`.
 - **Test files are excluded from this gate (`fp-gate-config.json`)** but not from the discipline:
   target ≤1,500 lines, split by concern; existing larger files may only shrink (`testing.md` → Test Economy).
@@ -44,16 +45,13 @@ pushes any file over 500 lines is a new violation: split before committing.
 
 ## Function-level size rules (quality lint)
 
-Separate from the backend-only 500-LOC file ceiling: `eslint.quality.config.mjs` limits each
-function (`COMPLEXITY_MAX`, `DEPTH_MAX` / `DEPTH_MAX_SCRIPTS_E2E`, `PARAMS_MAX` /
-`PARAMS_MAX_FRONTEND`, `LINES_MAX` / `LINES_MAX_TSX_FRONTEND`, `:14-20`) and covers apps/api, both
-frontends, libs/shared, scripts and e2e-charlotte (area table in `scripts/validation/quality-lint-areas.ts`).
-Existing hits are frozen in `eslint-quality-suppressions.json` and only go down: a per-rule count
-rise or a new file key with violations fails (`qualityGrowthProblems`,
-`scripts/validation/quality-lint-ratchet.ts:73`), enforced by the repo-scripts test
-`quality-lint-ratchet.test.ts` (V1), not by the `pnpm lint:quality` stage. A split that moves a violating function into a new
-file therefore fails; fix the function, do not move it. An `eslint-disable` naming no rule, or one of these
-rules (`RESTRICTED_DISABLE`, `eslint.quality.config.mjs`), is itself a violation. Run with `pnpm lint:quality`.
+`eslint.quality.config.mjs` limits each function (complexity, depth, params, lines; areas in
+`scripts/validation/quality-lint-areas.ts`). The suppressions file
+`eslint-quality-suppressions.json` is `{}` (V2 pin); a count rise fails `qualityGrowthProblems`
+(`scripts/validation/quality-lint-ratchet.ts:89`, test `quality-lint-ratchet.test.ts`). A key moved to a new
+file passes (also the strict-index and db-fault-503 ratchets) only up to the drop on base paths (the same rule's
+drop for quality-lint; the total drop for strict-index and db-fault-503, `strict-index-ratchet.ts:123-133`,
+`db-fault-503-guard.ts:ratchetAgainstBase`); per-rule totals never rise (D-416). An `eslint-disable` naming no rule, or a `RESTRICTED_DISABLE` rule, is a violation.
 
 ## Cohesion Over Line-Count
 

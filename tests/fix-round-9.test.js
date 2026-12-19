@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { makeProject, gsd, git, phaseDir, writeEvidence } = require('./helpers/roadmap-fixture.js');
+const { listHeadInSummaries } = require('./helpers/summary-listing.js');
 
 const root = path.join(__dirname, '..');
 const doc = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -25,6 +26,7 @@ describe('R9-1: phase complete leaves requirement status to the plans and the re
       fs.writeFileSync(path.join(pd, 'SPIKE-RESULT.md'), '# R\n\n| Question | Answer | Capture | Probe | Root cause or search |\n|---|---|---|---|---|\n| Q0 base | yes | | | |\n');
       git(dir, 'add', '-A');
       git(dir, 'commit', '-q', '--amend', '--no-edit');
+      listHeadInSummaries(dir);
     }
     return dir;
   };

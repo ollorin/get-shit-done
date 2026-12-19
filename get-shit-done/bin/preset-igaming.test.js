@@ -14,7 +14,7 @@ const { mergeSettings } = require('./project-deploy-settings.js');
 
 const PRESET = path.join(__dirname, '..', 'presets', 'igaming');
 const IGAMING_ROOT = '/Users/ollorin/igaming-platform';
-const PIN_SHA = 'befec478db4b5e48b22cb0b83ec002bea855c49b';
+const PIN_SHA = 'a02fb6ae5857d9aa602e0eae123120687d28f03b';
 const GOLDEN_REPO = process.env.GSD_IGAMING_REPO || IGAMING_ROOT;
 const pinnedGit = (root, args) => execFileSync('git', ['-C', root, ...args], { maxBuffer: 1 << 26 });
 
@@ -91,7 +91,7 @@ describe('igaming preset snapshot (agnostic-C1)', () => {
       assert.strictEqual(f.capability, null);
     }
     const readme = fs.readFileSync(path.join(PRESET, 'README.md'), 'utf8');
-    assert.ok(readme.includes('befec478db4b5e48b22cb0b83ec002bea855c49b'), 'README must name the full pinned SHA');
+    assert.ok(readme.includes('a02fb6ae5857d9aa602e0eae123120687d28f03b'), 'README must name the full pinned SHA');
     assert.ok(!readme.includes('## Redactions') && !readme.includes('<redacted:'), 'README must not describe redactions');
   });
 
@@ -205,8 +205,8 @@ describe('igaming preset snapshot (agnostic-C1)', () => {
     }
   });
 
-  test('G8 overrides are exactly CLAUDE.md, the settings file and the pre-pr gates rule, each a known golden entry', () => {
-    assert.deepStrictEqual([...overrides().keys()].sort(), ['.claude/rules/pre-pr-quality-gates.md', SETTINGS_DEST, 'CLAUDE.md']);
+  test('G8 overrides are exactly CLAUDE.md and the settings file, each a known golden entry', () => {
+    assert.deepStrictEqual([...overrides().keys()].sort(), [SETTINGS_DEST, 'CLAUDE.md']);
     for (const d of overrides().keys()) assert.ok(golden().has(d), `override without golden entry: ${d}`);
   });
 

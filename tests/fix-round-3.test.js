@@ -6,6 +6,7 @@ const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 const { migrateBeforeWriter } = require('./helpers/store-fixture.js');
 const { makeProject, gsd, git, phaseDir, events, writeEvidence, completePhaseLikeWorkflow, TOOLS } = require('./helpers/roadmap-fixture.js');
+const { listHeadInSummaries } = require('./helpers/summary-listing.js');
 
 // JSON-mode runner (the shared helper always passes --raw, which prints bare words for some commands).
 const gsdJ = (dir, args, env = {}) => {
@@ -74,6 +75,7 @@ const spikeProject = ({ planExtra = '' } = {}) => {
   write(dir, 'spike/src/pages/probe.tsx', 'export default 1;\n');
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'feat(01-01): spike probe');
+  listHeadInSummaries(dir);
   return { dir, pd };
 };
 const standardTwin = () => {
@@ -127,6 +129,7 @@ describe('item 16: the docs keyword gate matches whole words and skips heading l
     write(dir, 'src/calc.js', 'export const add = (a, b) => a + b;\n');
     git(dir, 'add', '-A');
     git(dir, 'commit', '-q', '-m', 'feat(01-01): calc');
+    listHeadInSummaries(dir);
     return dir;
   };
   test('a heading that contains a keyword as a substring, and a keyword inside a longer word, do not trip missing_docs', () => {
@@ -243,7 +246,7 @@ describe('items 12, 14, 15: spike answer table, review record in VERIFICATION, s
   });
   test('a probe committed after its capture is a stale capture; the capture committed later is fine', () => {
     const { dir, pd } = spikeProject();
-    const commit = (msg, date) => execFileSync('git', ['commit', '-q', '-m', msg], { cwd: dir, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
+    const commit = (msg, date) => { execFileSync('git', ['commit', '-q', '-m', msg], { cwd: dir, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } }); listHeadInSummaries(dir); };
     write(dir, '.planning/phases/01-p1/captures/a.txt', 'out\n');
     write(dir, 'spike/probe.sh', 'echo 1\n');
     git(dir, 'add', '-A'); commit('feat(01-01): probe and capture', '2020-01-01T00:00:00Z');

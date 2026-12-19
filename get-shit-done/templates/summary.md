@@ -106,6 +106,8 @@ Each task was committed atomically:
 
 _Note: TDD tasks may have multiple commits (test → feat → refactor)_
 
+List every commit tagged for this plan here and in frontmatter `commits:`; the Self-Check section repeats each frontmatter sha (`verify phase-gate` checks both).
+
 ## Files Created/Modified
 - `path/to/file.ts` - What it does
 - `path/to/another.ts` - What it does

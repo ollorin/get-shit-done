@@ -1,8 +1,8 @@
 ---
 paths:
   - 'scripts/preflight.sh'
-  - 'scripts/coverage-gate.ts'
-  - 'scripts/update-coverage-baseline.ts'
+  - 'apps/api/scripts/coverage-gate.ts'
+  - 'apps/api/scripts/update-coverage-baseline.ts'
   - 'apps/api/coverage-targets.json'
   - 'apps/api/coverage-baseline.json'
   - '.github/workflows/**'
@@ -17,7 +17,7 @@ Applies to: all PRs, all branches, no exceptions
 
 ## Why This Rule Exists
 
-Skipping integration tests and Charlotte E2E ships untested migrations that fail on `supabase db reset`. No PR goes out without these gates.
+Skipping integration tests and the UI QA regression ships untested migrations that fail on `supabase db reset`. No PR goes out without these gates.
 
 ## The Rule
 
@@ -33,36 +33,35 @@ This single script mirrors `.github/workflows/pr-validation.yml` exactly. It:
   frontend builds + lint, import-map freshness, RPC insert-order safety,
   env-manifest parity, migration completeness, docs vale/markdownlint, the
   fp/routing/sizing violation ratchet, the `Quality — ESLint Size/Typed Ratchet` stage
-  (`pnpm lint:quality` and `scripts/validation/strict-index-ratchet.ts`, `scripts/preflight.sh:614-616`;
+  (`pnpm lint:quality` and `scripts/validation/strict-index-ratchet.ts`, the `quality-lint` and `strict-index ratchet` run_checks in `scripts/preflight.sh`;
   CI job `quality-lint`, `pr-validation.yml:1071`), the migration-security gate, the
   dependency **CVE/OSV scan gate** (`scripts/cve-scan-gate.ts`, wired into
   preflight itself), the MILE-07 flake-prevention gate (`pr-validation.yml:201`), and the
   `next` CVE-waiver tripwire. Static analysis cannot flake, so a second identical run adds only
   wall time.
-- Runs the **flake-sensitive** stages TWICE (both passes must be green): unit
-  tests + coverage (`test:ci`), the atomic scrubbed integration block, and the
-  frontend `nx test` suites — with a `supabase db reset` between the two test
-  passes. The test double-run stays LOCKED for now: any stage that passes in
-  run 1 and fails in run 2 is recorded as one append-only JSONL line in
-  `.planning/preflight-disagreements.jsonl` (stage, run outcomes, best-effort
-  failing tests, log path). That file is the evidence base for a future CEO
-  decision to relax the test double-run to run-once-plus-retry
-  (280-FINDINGS.md) — do not drop the double-run without it.
-- Bounds the unit stage (`test:ci` in run 1, `test:ci:nocov` in run 2) at `PREFLIGHT_UNIT_TIMEOUT_S`
-  (default 1200 s, both passes; CI's Backend Unit Tests job is capped at 10 min, `pr-validation.yml:159`,
-  and a unit stage over 600 s prints a WARN line). A red unit stage, including a timeout, stops that pass
-  before integration and frontend tests, so the stack lock is not taken on that path.
-- Writes `.preflight-passed` marker that unblocks `git push` — written ONLY
-  when run 1 AND the flake-sensitive re-run are fully green
+- Runs every check as a **ledger gate** (`scripts/lib/gate-ledger.sh`): each gate's result is remembered per key, and
+  a rerun runs only red gates plus gates whose inputs changed. The test stages (test-file type-check, unit +
+  coverage `test:ci`, frontend `nx test`, the atomic scrubbed integration block) key on the whole tree without HEAD
+  (`--inputs .`) because their tests read files outside `apps/api`; every other gate keys on command + tree + HEAD.
+  Migration completeness always runs, and so do the gates that read outside the tree (`fresh_cmd` in `scripts/preflight.sh`: `git fetch`, repo-root script tests, CVE scan, G11 contract guard, hook canaries). Integration carry-over keys on files only, not on DB or edge state. There is no second run and no between-runs `supabase db reset`. A test file that fails and
+  then passes on the same inputs is a FLAKE-SUSPECT in the ledger, a second suspect on the branch is red
+  (`scripts/lib/failed-files.mjs` reads the log; a gate whose failed files are not certain from the repo root reruns whole, and no preflight gate is wired with `--suite`, so each runs whole). Delete
+  `$(git rev-parse --absolute-git-dir)/.pre-pr-ledger` to force a full run.
+- Bounds the unit stage (`test:ci`) at `PREFLIGHT_UNIT_TIMEOUT_S`
+  (default 1200 s; CI's Backend Unit Tests job is capped at 10 min, `pr-validation.yml:159`,
+  and a unit stage over 600 s prints a WARN line). A red unit stage, including a timeout, stops
+  before frontend tests, migration completeness and integration, so the stack lock is not taken on that path.
+- Writes `.preflight-passed` marker that unblocks `git push` — written ONLY by `ledger_final`, when every gate of the
+  run holds a green valid for the final tree, whether the greens came from one full-scope run or from several. A gate's key is its id (`gate_id` in `scripts/preflight.sh`; `scripts/lib/gate-ledger.sh:15`), not its position, so a `--stack-only` run's greens carry into a full run.
+  Every run removes an existing marker at start.
 
 **Flags:**
 - `--all` — force all checks regardless of changes
-- `--backend` / `--frontend` — scope to one layer
-- `--skip-twice` — skips the flake-sensitive second run (NOT PR-ready, for quick local checks only)
-- `--stack-only` — migration completeness + integration twice, all scope; no unit, frontend or other Stage A; writes no `.preflight-passed`; excludes `--no-stack` and `--skip-twice`
+- `--backend` / `--frontend` — scope to one layer; exits 0 with `NOT PR-ready: scoped run` and writes no marker
+- `--stack-only` — migration completeness + integration, all scope; no unit, frontend or other Stage A; writes no `.preflight-passed`; excludes `--no-stack`
 - `--no-stack` — window-entry gate: Stage A + unit tests with coverage + frontend tests; no stack, lock, DB or
-  `.preflight-passed`. Exit 0 = `WINDOW-ENTRY GATE GREEN`, 1 = red; contract at `scripts/preflight.sh:43-57`
-  (timeout/CI divergence as in the unit-stage bullet above; signal handling `:115-116`; no host sweep: the `# --no-stack skips the host-wide sweep` branch in `scripts/preflight.sh`, before `header "Backend — Unit Tests (test:ci, matches CI)"`).
+  `.preflight-passed`. Exit 0 = `WINDOW-ENTRY GATE GREEN`, 1 = red; contract in the `--no-stack contract` header comment of `scripts/preflight.sh`
+  (timeout/CI divergence as in the unit-stage bullet above; signal handling in the `trap` lines of `scripts/preflight.sh`; no host sweep: the `pre-run process sweep (--no-stack` branch in `run_test_stages`).
 
 **Quality-lint suppressions:** `eslint-quality-suppressions.json` is `{}`, pinned by V2 in `scripts/validation/quality-lint-ratchet.test.ts`; a new hit is fixed, never suppressed.
 
@@ -71,7 +70,8 @@ The "before claiming done" checklist (check/lint/fmt/fp-gate/typecheck/p0-tier-d
 
 ### Test cost: one full run per milestone, named sets in phases
 
-The PR-time requirement above applies in full at the milestone PR (Phase 422 pre-PR): preflight twice-green,
+The PR-time requirement above applies in full at the milestone PR (Phase 422 pre-PR): preflight with every gate green on the final tree (the whole-suite
+backstop of `scripts/lib/gate-ledger.sh` applies to `--suite` gates; preflight's test gates always run whole),
 Stage A, push marker; that is the milestone's one full run. Within a phase, cost is bounded:
 
 1. **Inside a plan and in fix loops:** run only the affected unit files (`deno task test <file>`;
@@ -92,8 +92,8 @@ Stage A, push marker; that is the milestone's one full run. Within a phase, cost
    rerun it, never fall back to the full suite. A phase's own money/auth/KYC/RNG tests and mutants always run;
    a regression outside the named sets is caught only by the milestone's full run.
 4. **After a fix, rerun only the failed files by name:** the runner prints `Rerun: scripts/run-integration-tests.sh --bucket=<id> <files>`
-   on a red bucket. Use that line, appended to the capture. The whole bucket runs once at the phase gate, not per fix. `--skip-twice` is for phase-end and intermediate runs and is never PR-ready;
-   only the milestone's two-pass run writes the push marker.
+   on a red bucket. Use that line, appended to the capture. The whole bucket runs once at the phase gate, not per fix. A phase-end named-set run is not a preflight run and writes no push marker;
+   only a preflight run with every gate green writes it.
 5. **Cheap gates run on their own, early:** `test:ci` coverage for touched libs, `deno check`, lint, fmt, fp-gate.
 6. **Window entry:** before a live-window request, `scripts/preflight.sh --no-stack` must be green
    on the merge candidate. Guidance: run it from a throwaway `git worktree` so the working tree
@@ -148,7 +148,7 @@ Per-domain thresholds are maintained in `apps/api/coverage-targets.json`:
 ```
 
 **Baseline-regression detection:** `apps/api/coverage-baseline.json` is a git-tracked, ratchet-up-only
-record of each domain's last-measured lines/branch coverage. `scripts/coverage-gate.ts`'s
+record of each domain's last-measured lines/branch coverage. `apps/api/scripts/coverage-gate.ts`'s
 `evaluateDomain()` compares fresh measurements against this baseline (0.05pp tolerance for
 float/rounding noise) and fails CI on a **LINES-axis** drop — regardless of the domain's block/warn
 mode. Never manually lower a value in this file to "fix" a failing gate; a real regression must be
@@ -186,7 +186,7 @@ The floor now moves **only when a human commits it in a PR**:
 - To **raise** the floor after you legitimately improve coverage, run **`deno task
   coverage:update`** (measures unit-domain coverage the same way the gate does, then ratchets
   `coverage-baseline.json` up-only via the still-pure, unit-tested `ratchetBaseline()` in
-  `scripts/update-coverage-baseline.ts`). **Review the diff** and commit the updated
+  `apps/api/scripts/update-coverage-baseline.ts`). **Review the diff** and commit the updated
   `coverage-baseline.json` **in the same PR** as the change that earned it. Never hand-edit a value
   downward; if real coverage regresses, fix the regression, don't lower the floor.
 - **Deleting redundant tests is allowed** when the floor still holds, or when the uncovered lines are
@@ -210,4 +210,4 @@ For the hardening plan, see `.planning/phases/270-coverage-gate-hardening/` and
 - There is NO "I'll fix it after the PR" path
 - Claiming "tests pass" without actually running them is never acceptable
 - Each gate must produce visible output proving it ran and passed
-- The `git push` hook blocks unless `.preflight-passed` marker exists (< 30 min old). Only the full two-pass run writes it (`touch "$REPO_ROOT/.preflight-passed"` in the `header "RUN 2 (flake-sensitive re-run)"` block of `scripts/preflight.sh`; `--skip-twice` exits inside the `if $SKIP_TWICE; then` block that precedes `header "Database Reset (between runs)"`, first), so a phase-end single pass needs a full two-pass run before any push.
+- The `git push` hook blocks unless `.preflight-passed` marker exists (< 30 min old). Only `ledger_final` in `scripts/preflight.sh` writes it, once every gate of the run is green for the final tree; `--no-stack` and `--stack-only` exit before it.

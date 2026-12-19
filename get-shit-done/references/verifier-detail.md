@@ -221,6 +221,8 @@ This step catches semantic stubs — implementations that satisfy the criterion'
 
 **Integration:** For cross-service done criteria (frontend action → backend effect), verify both sides exist and connect. A frontend that POSTs to `/api/submit` only achieves the criterion if that route exists, accepts the payload, and performs the claimed operation.
 
+A retry is reachable only under the caller's filter and state gates: check that those gates admit the retry, not only that the retry changes an identity field.
+
 ## Step 6: Check Requirements Coverage
 
 Read requirement IDs from PLAN.md frontmatter (not from REQUIREMENTS.md directly):
@@ -466,6 +468,8 @@ Any deferral language in a success criterion = verification failure. "All underl
 **CRITICAL: `human_needed` is NOT a soft version of `gaps_found`.** If any truth FAILED or any test failed, the status MUST be `gaps_found` — never `human_needed`. The `human_needed` status is ONLY valid when all automated checks pass and the remaining items genuinely require a human (e.g., visual appearance, real-time behavior, external service integration). A failing test or missing artifact MUST NEVER be classified as `human_needed`.
 
 **Score:** `verified_truths / total_truths`
+
+The close checklist carries one checkbox per plan.
 
 ## Step 10: Structure Gap Output (If Gaps Found)
 

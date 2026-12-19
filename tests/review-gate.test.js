@@ -345,3 +345,86 @@ test('withGitMemo runs each git call once inside its memo and every time outside
   assert.strictEqual(drifts(), 3);
   fs.rmSync(dir, { recursive: true });
 });
+
+describe('summary-commits', () => {
+  const { summaryCommitsErrors } = require('../get-shit-done/bin/summary-commits.js');
+  const sha = (c) => c.repeat(40);
+  const S1 = sha('1');
+  const S2 = sha('2');
+  const S3 = sha('3');
+  const MD5 = 'a'.repeat(32);
+  const known = new Set([S1, S2, S3]);
+  const resolves = (t) => known.has(t);
+  const summary = ({ fm = null, task = null, self = '## Self-Check: PASSED' } = {}) => [
+    '---', 'phase: 07', 'plan: 01', ...(fm === null ? [] : [`commits: [${fm.join(', ')}]`]), '---', '# Summary', '',
+    ...(task === null ? [] : ['## Task Commits', '', ...task.map((s) => `- ${s}`), '']),
+    ...(self === null ? [] : [self, '']),
+  ].join('\n');
+  const details = (text, tagged, res = resolves) => summaryCommitsErrors({ summaryText: text, tagged, resolves: res }).map((e) => e.detail);
+
+  test('(a) a tagged commit the SUMMARY does not list is one "missing" error', () => {
+    const text = summary({ fm: [S1, S2], task: [S1, S2], self: `## Self-Check: PASSED\n${S1} ${S2}` });
+    assert.deepStrictEqual(details(text, [S1, S2, S3]), ['missing 3333333']);
+  });
+  test('(b) every tagged commit listed -> no errors', () => {
+    const text = summary({ fm: [S1, S2], task: [S1, S2], self: `## Self-Check: PASSED\n${S1} ${S2}` });
+    assert.deepStrictEqual(details(text, [S1, S2]), []);
+  });
+  test('(c) a listed 32-hex token that does not resolve is "not a commit"', () => {
+    const text = summary({ fm: [S1, MD5], task: [S1], self: `## Self-Check: PASSED\n${S1} ${MD5}` });
+    assert.deepStrictEqual(details(text, [S1]), [`not a commit ${MD5}`]);
+  });
+  test('(c2) an all-digit token is ignored unless it resolves; a resolving one is checked like any sha', () => {
+    const text = summary({ fm: [S1], task: [S1], self: `## Self-Check: PASSED\n${S1} took 1200000 ms` });
+    assert.deepStrictEqual(details(text, [S1]), []);
+    const digits = '1234567';
+    const withDigits = summary({ fm: [S1, digits], task: [S1], self: `## Self-Check: PASSED\n${S1}` });
+    assert.deepStrictEqual(details(withDigits, [S1], (t) => known.has(t) || t === digits), [`self-check omits ${digits}`]);
+  });
+  test('(d) a frontmatter commit missing from the Self-Check section is "self-check omits"', () => {
+    const text = summary({ fm: [S1], task: [S1], self: '## Self-Check: PASSED\nall green' });
+    assert.deepStrictEqual(details(text, []), [`self-check omits ${S1}`]);
+  });
+  test('(e) no commit list at all is one "no commit list" error', () => {
+    assert.deepStrictEqual(details(summary({ self: '## Self-Check: PASSED' }), []), ['no commit list']);
+  });
+  test('(f) a review-fix commit tagged for the plan and not listed is "missing" (400-02:113)', () => {
+    const text = summary({ fm: [S1], task: [S1], self: `## Self-Check: PASSED\n${S1}` });
+    assert.deepStrictEqual(details(text, [S1, S2]), ['missing 2222222']);
+  });
+  test('(g) a tagged commit no SUMMARY lists is a form error in verify phase-gate, not work', () => {
+    const { execFileSync } = require('child_process');
+    const { migrateBeforeWriter } = require('./helpers/store-fixture.js');
+    const TOOLS = path.join(__dirname, '..', 'get-shit-done', 'bin', 'gsd-tools.js');
+    const build = (listed) => {
+      const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-gate-'));
+      dirs.push(d);
+      const git = (...a) => execFileSync('git', a, { cwd: d, stdio: 'pipe' });
+      git('init', '-q');
+      git('config', 'user.email', 'x@example.invalid');
+      git('config', 'user.name', 'x');
+      fs.mkdirSync(path.join(d, '.planning', 'phases', '07-evidence'), { recursive: true });
+      fs.writeFileSync(path.join(d, '.planning', 'ROADMAP.md'), '# Roadmap\n\n- [ ] Phase 7: Evidence\n');
+      fs.writeFileSync(path.join(d, '.planning', 'STATE.md'), '**Current Phase:** 07\n**Status:** In progress\n');
+      const dir = path.join(d, '.planning', 'phases', '07-evidence');
+      fs.writeFileSync(path.join(dir, '07-01-PLAN.md'), '---\nphase: "07"\nplan: "01"\ntype: execute\nfiles_modified: []\n---\n<tasks></tasks>\n');
+      fs.writeFileSync(path.join(dir, 'impl.js'), 'module.exports = {};\n');
+      git('add', '-A');
+      git('commit', '-q', '-m', 'feat(07-01): work');
+      const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: d, encoding: 'utf-8' }).trim();
+      const task = listed ? `## Task Commits\n\n- ${head}\n` : '## Task Commits\n\nnone\n';
+      fs.writeFileSync(path.join(dir, '07-01-SUMMARY.md'), `# Summary\n\n${task}\n## Self-Check: PASSED\n`);
+      migrateBeforeWriter(d, 'verify phase-gate 7');
+      try {
+        return JSON.parse(execFileSync('node', [TOOLS, 'verify', 'phase-gate', '7'], { cwd: d, encoding: 'utf-8', stdio: 'pipe' }));
+      } catch (err) {
+        return JSON.parse(err.stdout.toString());
+      }
+    };
+    const unlisted = build(false);
+    assert.ok(unlisted.form_errors.some((e) => e.check === 'summary_commits_mismatch'), JSON.stringify(unlisted.form_errors));
+    assert.ok(!unlisted.work_errors.some((e) => e.includes('summary_commits_mismatch')), JSON.stringify(unlisted.work_errors));
+    const listed = build(true);
+    assert.ok(!listed.form_errors.some((e) => e.check === 'summary_commits_mismatch'), JSON.stringify(listed.form_errors));
+  });
+});

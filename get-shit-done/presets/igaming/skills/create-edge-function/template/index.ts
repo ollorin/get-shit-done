@@ -24,9 +24,8 @@ import {
   getCorsHeaders,
   handleSecureRequest,
   PLAYER_JSON_MAX_BODY_BYTES,
-  parseRequestBody,
+  parseJsonBody,
   resultAsyncToResponse,
-  validateRequest,
 } from "@igaming/infrastructure";
 
 // Request schemas
@@ -113,10 +112,9 @@ const fetchAll = (
  * POST handler - validates input, calls business logic
  *
  * Key pattern:
- * 1. parseRequestBody() - Parse JSON with error handling
- * 2. validateRequest(schema, data) - Validate against Zod schema (schema FIRST)
- * 3. Business logic function - Process the validated data
- * 4. resultAsyncToResponse(resultAsync, headers, options?) - Convert to Response
+ * 1. parseJsonBody(request, schema, maxBytes) - Bounded JSON read + Zod validation
+ * 2. Business logic function - Process the validated data
+ * 3. resultAsyncToResponse(resultAsync, headers, options?) - Convert to Response
  */
 const handlePost = (
   supabase: SupabaseClient,
@@ -125,8 +123,7 @@ const handlePost = (
   corsHeaders: Record<string, string>,
 ): Promise<Response> =>
   resultAsyncToResponse(
-    parseRequestBody<unknown>(request, PLAYER_JSON_MAX_BODY_BYTES)
-      .andThen((body) => validateRequest(CreateSchema, body))
+    parseJsonBody(request, CreateSchema, PLAYER_JSON_MAX_BODY_BYTES)
       .andThen((input) => processCreate(input, supabase)),
     corsHeaders,
     { successStatus: 201 },
@@ -173,8 +170,7 @@ const handlePut = (
   }
 
   return resultAsyncToResponse(
-    parseRequestBody<unknown>(request, PLAYER_JSON_MAX_BODY_BYTES)
-      .andThen((body) => validateRequest(CreateSchema, body))
+    parseJsonBody(request, CreateSchema, PLAYER_JSON_MAX_BODY_BYTES)
       .andThen((input) =>
         ResultAsync.fromPromise(
           supabase.from("table").update(input).eq("id", id).select().single(),
