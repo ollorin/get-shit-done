@@ -342,6 +342,7 @@ Planner prompt:
 **Phase:** {phase_number}
 **Mode:** {standard | gap_closure}
 **Project mode:** {project_mode} (`mvp`: `mvp_pipeline` applies; follow the MVP section of `references/rigour.md`)
+**MVP carryover:** {mvp_carryover, only when init carries it} (follow the Switch bullet of the MVP section of `references/rigour.md`)
 
 <files_to_read>
 - {state_path} (Project State)
@@ -453,6 +454,7 @@ Checker prompt:
 </files_to_read>
 
 **Phase requirement IDs (MUST ALL be covered):** {phase_req_ids}
+**MVP carryover:** {mvp_carryover, only when init carries it} (follow the Switch bullet of the MVP section of `references/rigour.md`)
 
 **Project instructions:** Read ./CLAUDE.md if exists — verify plans honor project guidelines
 **Project skills:** Check .claude/skills/ or .agents/skills/ directory (if either exists) — verify plans account for project skill rules

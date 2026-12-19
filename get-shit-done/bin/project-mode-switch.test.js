@@ -170,3 +170,34 @@ describe('mvpCarryover', () => {
     assert.strictEqual(rigour.mvpCarryover([], '2', 'standard'), null);
   });
 });
+
+describe('shipped prose', () => {
+  const ROOT = path.join(__dirname, '..', '..');
+  const text = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  const section = (src, from, to) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from) + 1));
+  const PLAN_PHASE = 'get-shit-done/workflows/plan-phase.md';
+
+  test('the MVP section of rigour.md documents the switch and the carryover', () => {
+    const rigourMd = text('get-shit-done/references/rigour.md');
+    assert.match(rigourMd, /mvp_carryover/);
+    assert.match(rigourMd, /Carried-over MVP coverage/);
+    assert.match(rigourMd, /next phase start/);
+  });
+
+  test('the planner and checker prompts carry mvp_carryover; the shared parse line does not', () => {
+    const src = text(PLAN_PHASE);
+    assert.match(section(src, '## 8. Spawn gsd-planner', '## 8b.'), /mvp_carryover/);
+    assert.match(section(src, '## 10. Spawn gsd-plan-checker', '## 11.'), /mvp_carryover/);
+    const parse = src.split('\n').find((l) => l.startsWith('Parse JSON for'));
+    assert.strictEqual(parse.includes('mvp_carryover'), false);
+  });
+
+  test('the plan checker names the carryover dimension', () => {
+    assert.match(text('agents/gsd-plan-checker.md'), /dimension: carryover/);
+  });
+
+  test('the agnostic lint passes on the edited prose', () => {
+    const r = spawnSync('node', [path.join(ROOT, 'scripts', 'agnostic-lint.js'), 'check'], { cwd: ROOT, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  });
+});
