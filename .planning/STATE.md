@@ -3,19 +3,19 @@
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-17)
+See: .planning/PROJECT.md (updated 2026-12-19)
 
 **Core value:** Claude learns to make autonomous decisions based on the user's reasoning patterns, only stopping for actions that are irreversible, external, or cost money — dramatically reducing interaction overhead while preserving safety
-**Current focus:** v1.18.0 MVP Mode: Phase 70 (project mode and reduced MVP pipeline)
+**Current focus:** v1.18.0 MVP Mode shipped 2026-12-19 (PR #13); next milestone not started
 
 ## Current Position
 
-Phase: 73 of 70
-Plan: Not started
-Status: Milestone complete
+Phase: 73 of 73
+Plan: Complete
+Status: v1.18.0 milestone complete
 Last activity: 2026-12-19
 
-Progress: [░░░░░░░░░░] 0 of 4 phases complete (70-73)
+Progress: [██████████] 4 of 4 phases complete (70-73)
 
 ## Performance Metrics
 

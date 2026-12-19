@@ -13,7 +13,7 @@
 - ✅ **v1.15.0 Self-Improving Quality Loop** — Phases 54-61 (shipped 2026-07-06)
 - ✅ **v1.16.0 SQLite Project State** — Phases 63-66 (complete 2026-12-18)
 - ✅ **v1.17.0 Multi-User Project State** — Phases 67-69 (shipped 2026-12-18, PR #7)
-- 🚧 **v1.18.0 MVP Mode** — Phases 70-73 (in progress)
+- ✅ **v1.18.0 MVP Mode** — Phases 70-73 (shipped 2026-12-19, PR #13)
 
 Full details for shipped milestones archived under `.planning/milestones/`.
 
@@ -204,63 +204,17 @@ Full details: `.planning/milestones/v1.15.0-ROADMAP.md`
 **Plans:** 2/2 plans complete
 
 
-### 🚧 v1.18.0 MVP Mode (In Progress)
+<details>
+<summary>✅ v1.18.0 MVP Mode (Phases 70-73) — SHIPPED 2026-12-19</summary>
 
-**Milestone Goal:** One config value, `project.mode` (`standard` | `mvp`), makes GSD build a small product fast: a short interview yields a few MVP PRDs, the stack comes from our known stacks with our rules plus an MVP overlay, phases run a reduced pipeline with a fixed safety policy on auth, payments and personal data, and the run ends at a ready build. Switching to normal development is editing that value. Design: simple, elegant, no over-engineering; the mode selects existing steps, presets, packs and budgets; no new rigour level, no forked workflow, no new command where a config value works. Source PRD: `.planning/prds/pending/mvp-mode.md` (US-1..US-9). Decisions: D-i1467g, D-c9573e, D-h50ay3, D-d35hge, D-v3pmc7, D-a5ju4r, A-w5elep, A-n1v25v.
+- [x] Phase 70: Project mode and reduced MVP pipeline (2/2 plans) — completed 2026-12-19
+- [x] Phase 71: MVP rules per stack and switch to standard (2/2 plans) — completed 2026-12-19
+- [x] Phase 72: MVP interview, stack fit and PRDs (1/1 plans) — completed 2026-12-19
+- [x] Phase 73: Multi-PRD milestone and ready build (1/1 plans) — completed 2026-12-19
 
-- [x] Phase 70: Project mode and reduced MVP pipeline (completed 2026-12-19)
-- [x] Phase 71: MVP rules per stack and switch to standard (completed 2026-12-19)
-- [x] Phase 72: MVP interview, stack fit and PRDs (completed 2026-12-19)
-- [x] Phase 73: Multi-PRD milestone and ready build (completed 2026-12-19)
+Full details: `.planning/milestones/v1.18.0-ROADMAP.md`
 
-#### Phase 70: Project mode and reduced MVP pipeline
-**Goal:** A project whose config says `project.mode: mvp` runs every phase on the reduced pipeline with the fixed risk-flow safety policy, while a project without the key behaves exactly as today apart from one new init field.
-**Depends on:** Nothing (first phase of this milestone)
-**Requirements:** MILE-57, MILE-62, MILE-63
-**Risk domains:** none
-**Success Criteria** (what must be TRUE):
-1. `new-project` and `init-project` ask one question (Normal / MVP, one line each) and write `project.mode`; auto mode takes it from the idea document, `standard` when the document does not say. `project.mode` resolves next to `resolveRigour` (`standard` | `mvp`; absent reads `standard`, an unknown value reads `standard` with a notice naming it, never `mvp`); every init output that carries `rigour` carries `project_mode`; the plan-phase and execute-phase first line reads `Phase {N}: mode {mode}, rigour {rigour}, risk domains: {names | none}, budget {wall} min`; top-level `mode` (`interactive` | `yolo`) is untouched (A-w5elep, D-i1467g).
-2. In MVP mode a phase runs no discuss step, at most one research agent, one plan-check round, no test steward, no docs update, no demo script, no UX sweep and one final review pass (D-h50ay3); plans add tests only for acceptance rows on critical flows; budget defaults are 45 / 75 wall minutes, overridable by `workflow.budget`; the never-skipped list of rigour.md still holds (`phase complete` refuses without a passed VERIFICATION). Workflows branch on the init field only, never re-read config.
-3. An MVP phase with a risk flow (auth, payments, personal data) gets the D-c9573e policy: threat-model section in the plan, one real-stack integration test per risk flow (happy path, no token, other user's resource via the client path, bad-signature and replayed webhook for payments), a top-model final review with a security brief; no mutants, no second pass. A plan leaving the scope rules (custom auth, direct card handling) is flagged by plan-check and runs at standard rigour with full add-ons.
-4. Integration tests cover: config with `mvp`, `standard`, absent and misspelled values and the init field for each; mode taken from an idea document and defaulted when it is silent; `mode: yolo` with `project.mode: mvp` honoured independently; MVP init shows the reduced step list and budget; `phase complete` still refuses without VERIFICATION in MVP mode; standard-mode init output byte-identical except `project_mode`; a risk-flow plan without threat model fails plan-check; a risk flow without its integration test is a final-review finding; custom password hashing is flagged and switched to standard.
-**Plans:** 2/2 plans complete
-
-#### Phase 71: MVP rules per stack and switch to standard
-**Goal:** An MVP project gets our rules for its stack plus the MVP overlay, and editing `project.mode` to `standard` moves it to the full flow at the next phase start with no other step.
-**Depends on:** Phase 70
-**Requirements:** MILE-61, MILE-65
-**Risk domains:** none
-**Success Criteria** (what must be TRUE):
-1. Deploy gives every MVP the base preset with its capability-gated rules; a stack with Flutter adds a Flutter pack and one with Supabase a Supabase pack, both holding only the generic parts of the igaming rules and installed through the existing pack mechanism; Cloudflare uses the base preset alone; the igaming preset is never offered for an MVP (A-n1v25v).
-2. One MVP overlay rule is deployed when `project.mode` is `mvp` and removed by the next sync when it is not; it allows hard-coding and local storage of non-critical data (D-d35hge), states the D-c9573e scope rules and minimal tests, and never overrides a security rule; the project CLAUDE.md block names the mode in one line.
-3. Editing `project.mode` to `standard` takes effect at the next phase start; a running phase finishes in the mode it started in; completed MVP phases are not reopened; the first standard phase's plan lists the critical flows that have only MVP-level tests. No switch command exists (D-i1467g).
-4. Integration tests cover: deploy for each known stack lists the expected files; sync after a switch to `standard` removes the overlay and nothing else; the igaming preset is never offered for an MVP; switch between two phases; switch during a running phase.
-**Plans:** 2/2 plans complete
-
-#### Phase 72: MVP interview, stack fit and PRDs
-**Goal:** In MVP mode, project creation turns at most five answers into a product brief, a known-stack choice and 2-4 MVP PRDs without the owner writing a PRD.
-**Depends on:** Phase 71
-**Requirements:** MILE-58, MILE-60
-**Risk domains:** none
-**Success Criteria** (what must be TRUE):
-1. In MVP mode new-project's deep questioning becomes at most 5 questions (core function, target group, platforms, sign-in, money); the brief derives risk domains only from them (auth, payments, personal data); auto mode with no core function or target group stops before any write and names the missing input.
-2. One stack-fit research dispatch reads the stack catalogue and picks Cloudflare Workers/Pages, Next.js + Supabase + Redis, Flutter with Supabase, or a combination, written with one line of reasons to the stack profile; when none fits it records one proposed technology as an irreversible `A-` owner question, the stack-dependent steps wait, and auto mode stops there (D-v3pmc7). The summary shows risk domains and stack before PRDs are written.
-3. 2 to 4 PRDs are generated through prd-v2 (`--coordinated`, one commit at the end), each MVP Boundary holding only core-function stories, the rest in its Phase 2 list; a story outside the core function is reported, not silently kept.
-4. Integration tests cover: brief with derived risk domains for each sign-in/money/data combination; PRD count between 2 and 4; an off-core MVP story reported; web-only brief, mobile-with-payments brief, and an unsupported-capability brief that yields the owner question and no deploy.
-**Plans:** 1/1 plans complete
-
-#### Phase 73: Multi-PRD milestone and ready build
-**Goal:** After the owner's composition and roadmap approvals, an MVP is built from all its PRDs in one unattended run that ends at a web preview URL and mobile release artifacts with the remaining owner steps listed.
-**Depends on:** Phase 72
-**Requirements:** MILE-59, MILE-64
-**Risk domains:** none
-**Success Criteria** (what must be TRUE):
-1. In MVP mode `new-milestone` composes every pending, complete and approved PRD into one milestone, auto mode no longer stops on several PRDs, OG1 lists them by slug and names each left-out incomplete or unapproved PRD; standard mode keeps today's single-PRD selection and auto-mode stop.
-2. The milestone ends with a preview deploy URL (web) and iOS/Android release artifact paths (mobile) in the milestone record, plus one block of numbered owner steps with exact commands: uploads, store listings, review submission, production deploy, Play closed test (12 testers, 14 days), Play Data safety form, Apple in-app account deletion (D-a5ju4r).
-3. A build or preview deploy failure is reported with its log path and the milestone is not reported as delivered.
-4. Integration tests cover: 1, 3 and 0 eligible PRDs in MVP mode; one incomplete PRD among three; standard mode with three PRDs unchanged; record holds URL or artifact paths for each platform of the stack; a failed build leaves the record undelivered.
-**Plans:** 1/1 plans complete
-
+</details>
 
 ## Progress
 
