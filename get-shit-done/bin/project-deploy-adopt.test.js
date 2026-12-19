@@ -32,7 +32,7 @@ function igamingShapedRepo() {
   writeAt(root, CONFIG, JSON.stringify(config, null, 2));
   const rendered = renderPreset(path.join(PRESETS, 'igaming'), config);
   assert.strictEqual(rendered.ok, true);
-  assert.strictEqual(rendered.files.length, 49);
+  assert.strictEqual(rendered.files.length, 50);
   const edited = rendered.files.slice(0, LOCAL_COUNT).map((f) => f.dest);
   for (const f of rendered.files) {
     writeAt(root, f.dest, edited.includes(f.dest) ? Buffer.concat([f.content, Buffer.from('\nproject-local line\n')]) : f.content, f.mode);
@@ -64,7 +64,7 @@ describe('project adopt', () => {
     const before = projectFiles(root);
     const r = adopt(root, 'adopt-diff');
     assert.strictEqual(r.exitCode, 0);
-    assert.strictEqual(r.result.adopt.equal, 49 - LOCAL_COUNT);
+    assert.strictEqual(r.result.adopt.equal, 50 - LOCAL_COUNT);
     assert.deepStrictEqual([...r.result.adopt.local].sort(), [...edited].sort());
     assert.deepStrictEqual(r.result.adopt.missing, []);
     assert.deepStrictEqual(r.result.written, []);
@@ -79,9 +79,9 @@ describe('project adopt', () => {
     assert.strictEqual(r.exitCode, 0, JSON.stringify(r.result.errors));
     assert.deepStrictEqual(projectFiles(root), before, 'no project file changed');
     assert.ok(r.result.written.every((p) => p === MANIFEST || p.startsWith(`${BASE_DIR}/`)), r.result.written.join('\n'));
-    assert.strictEqual(r.result.written.length, 49 + 1);
+    assert.strictEqual(r.result.written.length, 50 + 1);
     const manifest = JSON.parse(fs.readFileSync(path.join(root, MANIFEST), 'utf8'));
-    assert.strictEqual(Object.keys(manifest.files).length, 49);
+    assert.strictEqual(Object.keys(manifest.files).length, 50);
     for (const f of rendered.files) {
       assert.ok(fs.readFileSync(path.join(root, BASE_DIR, f.dest)).equals(f.content), `mirror holds the preset copy: ${f.dest}`);
     }
