@@ -195,6 +195,21 @@ test('update-plan-progress changes only its own phase row, never 1 or 12 for pha
   assert.deepEqual(query(dir, 'SELECT id FROM plans ORDER BY id').map((p) => p.id), ['02-01', '02-02'])
 })
 
+test('phase insert adds the progress row under a ### Progress heading, and update-plan-progress then fills it', () => {
+  const dir = project('progress-h3', { phases: 3, migrate: false })
+  fs.writeFileSync(path.join(dir, '.planning', 'ROADMAP.md'), read(dir, 'ROADMAP.md').replace('## Progress', '### Progress'))
+  assert.equal(run(dir, 'state', 'migrate').status, 0)
+  const ins = run(dir, 'phase', 'insert', '2', 'Hot fix')
+  assert.equal(ins.status, 0, ins.stderr)
+  const row = () => read(dir, 'ROADMAP.md').split('\n').filter((l) => /^\| 0*2\.1\. /.test(l))
+  assert.equal(row().length, 1)
+  fs.writeFileSync(path.join(dir, ins.json.directory, '02.1-01-PLAN.md'), '---\nwave: 1\n---\n# p\n')
+  const r = run(dir, 'roadmap', 'update-plan-progress', '2.1')
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.json.table_updated, true)
+  assert.match(row()[0], /0\/1/)
+})
+
 test('milestone complete marks the milestones row completed and the STATE status', () => {
   const dir = project('milestone')
   const r = run(dir, 'milestone', 'complete', 'v1.0', '--name', 'Test')
