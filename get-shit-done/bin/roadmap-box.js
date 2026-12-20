@@ -64,7 +64,7 @@ function addPhase(content, { num, name, entry, prev, inline = false }) {
       ls[at] = parts.map((p, i) => (i === 0 ? p.replace(/\s+$/, '') : p.trim())).join(' → ');
     }
   }
-  const progress = ls.findIndex((l) => /^##[ \t]+Progress\b/i.test(l));
+  const progress = ls.findIndex((l) => /^#{2,4}[ \t]+Progress\b/i.test(l));
   const head = progress >= 0 ? ls.findIndex((l, i) => i > progress && /^\|/.test(l)) : -1;
   if (head >= 0) {
     const cells = (l) => l.split('|').slice(1, -1).map((c) => c.trim());
