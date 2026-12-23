@@ -106,6 +106,10 @@ function checkSource(presetDir, realRoot, rel) {
   return fs.realpathSync(abs).startsWith(realRoot + path.sep) ? null : `escapes preset directory: ${rel}`;
 }
 
+// A file's capability: one name, or a list of names of which any one switched on is enough.
+const isCapability = (c) => isNonEmptyString(c) || (Array.isArray(c) && c.length > 0 && c.every(isNonEmptyString));
+const capabilityOn = (capability, stackCaps) => capability === null || [capability].flat().some((c) => isPlainObject(ownValue(stackCaps, c)));
+
 function normalizeFile(entry, presetDir, realRoot) {
   if (!isPlainObject(entry)) return { entry: null, errors: ['file entry must be an object'] };
   const { src, dest, kind = 'whole', render = true, capability = null, guarded = false, mode = null } = entry;
@@ -115,7 +119,7 @@ function normalizeFile(entry, presetDir, realRoot) {
     ...[validateDest(dest)].filter(Boolean).map((r) => `invalid dest ${String(dest)}: ${r}`),
     ...(kind === 'whole' || kind === 'block' ? [] : [`invalid kind: ${String(kind)}`]),
     ...(typeof render === 'boolean' ? [] : [`render must be a boolean: ${String(src)}`]),
-    ...(capability === null || isNonEmptyString(capability) ? [] : [`invalid capability: ${String(capability)}`]),
+    ...(capability === null || isCapability(capability) ? [] : [`invalid capability: ${String(capability)}`]),
     ...(typeof guarded === 'boolean' ? [] : [`guarded must be a boolean: ${String(src)}`]),
     ...(mode === null || mode === 'mvp' ? [] : [`invalid mode: ${String(mode)}`]),
   ];
@@ -261,7 +265,7 @@ function renderPreset(presetDir, config) {
   const mode = projectModeOf(config);
   const cfg = { ...config, project: { ...ownValue(config, 'project'), mode } };
   const stackCaps = ownValue(ownValue(config, 'stack'), 'capabilities');
-  const included = preset.files.filter((f) => (f.capability === null || isPlainObject(ownValue(stackCaps, f.capability)))
+  const included = preset.files.filter((f) => capabilityOn(f.capability, stackCaps)
     && (f.mode === null || f.mode === mode));
   const fileResults = included.map((f) => renderFile(presetDir, f, cfg));
   const fragment = preset.settings_fragment === null
