@@ -210,6 +210,7 @@ appears unchanged, in full context, in the reference file.
 
 **e2e_flows requirement (task_breakdown):**
 > Every plan that creates or modifies UI components MUST populate `e2e_flows` with at least one user journey. These trigger UI QA E2E testing in the coordinator. Empty `e2e_flows: []` on a UI plan is a planning defect.
+> Where the project has `.claude/rules/ui-test-cost.md`, plan UI tests by it: a behaviour once in one width or device class, layout and accessibility in every class, a further class only with its reason, and the cheapest test level that proves the behaviour.
 
 > Also required when a backend plan changes an API response shape consumed by existing frontend — the existing UI must still work.
 

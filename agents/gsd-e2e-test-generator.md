@@ -33,7 +33,7 @@ You receive:
 
 ## Screen Widths
 
-**Screen widths.** `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" ui-qa contract --tier mcp` prints `viewports` ( `viewports` (`{name, width}` list; the project's `stack.capabilities.ui_qa.viewports`, else the GSD default of three) are the widths a phase UI QA runs, only on the pages the phase touched. Never run the full matrix in a milestone gate. An edge case (breakpoint boundary, narrowest screen) is one narrow dedicated check, not an extra width in every spec.
+**Screen widths.** `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" ui-qa contract --tier mcp` prints `viewports` ( `viewports` (`{name, width}` list; the project's `stack.capabilities.ui_qa.viewports`, else the GSD default of three) are the widths a phase UI QA runs, only on the pages the phase touched. Never run the full matrix in a milestone gate. An edge case (breakpoint boundary, narrowest screen) is one narrow dedicated check, not an extra width in every spec. The widths are for layout, visible controls and accessibility; a behaviour runs once, at one width, unless its markup or control differs at another.
 
 ## Fixture Isolation Mandate (NON-NEGOTIABLE)
 

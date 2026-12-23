@@ -32,7 +32,7 @@ plus `ui-qa instance-env --instance <run-id>` (a fresh home per run); it makes t
 consent-click-free. The first line of your report states whether the server was registered with it; no op shows the
 server's effective mode, so say "unverified" when you only know the registration is the project's default.
 
-**Screen widths.** The contract's `viewports` (`{name, width}` list; the project's `stack.capabilities.ui_qa.viewports`, else the GSD default of three) are the widths a phase UI QA runs, only on the pages the phase touched. Never run the full matrix in a milestone gate. An edge case (breakpoint boundary, narrowest screen) is one narrow dedicated check, not an extra width in every spec.
+**Screen widths.** The contract's `viewports` (`{name, width}` list; the project's `stack.capabilities.ui_qa.viewports`, else the GSD default of three) are the widths a phase UI QA runs, only on the pages the phase touched. Never run the full matrix in a milestone gate. An edge case (breakpoint boundary, narrowest screen) is one narrow dedicated check, not an extra width in every spec. The widths are for layout, visible controls and accessibility; a behaviour runs once, at one width, unless its markup or control differs at another.
 </ui_qa_driver>
 
 

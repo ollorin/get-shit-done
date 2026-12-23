@@ -421,6 +421,10 @@ For each `<automated>MISSING</automated>` reference:
 - Wave 0 plan must execute before dependent task
 - Missing match → **BLOCKING FAIL**
 
+### Check 9e — UI Test Cost
+
+Where the project has `.claude/rules/ui-test-cost.md`, a planned UI test that breaks its "Writing a test" list → **WARNING** `ui_test_cost` naming the item. Removing or merging a test of authentication, permissions, consent, erasure or another risk domain of the brief with no named test at least as strong → **BLOCKING FAIL**.
+
 ### Dimension 9 Output
 
 ```
