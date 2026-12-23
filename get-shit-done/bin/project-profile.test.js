@@ -685,6 +685,7 @@ describe('profile doctor (WP18)', () => {
     isolation: { port_base: 55000, lock_dir: '.tmp/stack.lock.d' },
     mutation: MUTATION,
     affected: { specs: { file_pattern: 'x' }, tests: { file_pattern: 'x' } },
+    ui_tests: { require_why: true },
     host: { worker_patterns: ['vitest'] },
     paths: { backend: 'src', migrations: 'db/migrations', frontends: ['web'] },
     gates: GATES,

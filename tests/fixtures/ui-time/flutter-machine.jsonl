@@ -1,0 +1,27 @@
+{"protocolVersion":"0.1.1","runnerVersion":null,"pid":1,"type":"start","time":0}
+{"suite":{"id":0,"platform":"vm","path":"/work/app/test/sub/conflict_test.dart"},"type":"suite","time":0}
+{"test":{"id":1,"name":"loading /work/app/test/sub/conflict_test.dart","suiteID":0,"groupIDs":[],"metadata":{"skip":false,"skipReason":null},"line":null,"column":null,"url":null},"type":"testStart","time":1}
+{"suite":{"id":2,"platform":"vm","path":"/work/app/test/save_test.dart"},"type":"suite","time":5}
+{"test":{"id":3,"name":"loading /work/app/test/save_test.dart","suiteID":2,"groupIDs":[],"metadata":{"skip":false,"skipReason":null},"line":null,"column":null,"url":null},"type":"testStart","time":5}
+{"count":2,"time":5,"type":"allSuites"}
+
+[{"event":"test.startedProcess","params":{"vmServiceUri":null}}]
+
+[{"event":"test.startedProcess","params":{"vmServiceUri":null}}]
+{"testID":1,"result":"success","skipped":false,"hidden":true,"type":"testDone","time":9626}
+{"group":{"id":4,"suiteID":0,"parentID":null,"name":"","metadata":{"skip":false,"skipReason":null},"testCount":1,"line":null,"column":null,"url":null},"type":"group","time":9630}
+{"test":{"id":5,"name":"conflict","suiteID":0,"groupIDs":[4],"metadata":{"skip":false,"skipReason":null},"line":3,"column":3,"url":"file:///work/app/test/sub/conflict_test.dart"},"type":"testStart","time":9630}
+{"testID":5,"error":"Expected: <2>\n  Actual: <1>\n","stackTrace":"package:matcher                                     expect\npackage:flutter_test/src/widget_tester.dart 473:18  expect\ntest/sub/conflict_test.dart 3:26                    main.<fn>\n","isFailure":true,"type":"error","time":9692}
+{"testID":5,"result":"failure","skipped":false,"hidden":false,"type":"testDone","time":9694}
+{"testID":3,"result":"success","skipped":false,"hidden":true,"type":"testDone","time":9863}
+{"group":{"id":6,"suiteID":2,"parentID":null,"name":"","metadata":{"skip":false,"skipReason":null},"testCount":2,"line":null,"column":null,"url":null},"type":"group","time":9865}
+{"test":{"id":7,"name":"(setUpAll)","suiteID":2,"groupIDs":[6],"metadata":{"skip":false,"skipReason":null},"line":4,"column":3,"url":"file:///work/app/test/save_test.dart"},"type":"testStart","time":9866}
+{"testID":7,"result":"success","skipped":false,"hidden":true,"type":"testDone","time":9885}
+{"group":{"id":8,"suiteID":2,"parentID":6,"name":"orders","metadata":{"skip":false,"skipReason":null},"testCount":2,"line":5,"column":3,"url":"file:///work/app/test/save_test.dart"},"type":"group","time":9886}
+{"test":{"id":9,"name":"orders saves \"a draft\"","suiteID":2,"groupIDs":[6,8],"metadata":{"skip":false,"skipReason":null},"line":174,"column":5,"url":"package:flutter_test/src/widget_tester.dart","root_line":6,"root_column":5,"root_url":"file:///work/app/test/save_test.dart"},"type":"testStart","time":9886}
+{"testID":9,"result":"success","skipped":false,"hidden":false,"type":"testDone","time":11682}
+{"test":{"id":10,"name":"orders later","suiteID":2,"groupIDs":[6,8],"metadata":{"skip":true,"skipReason":null},"line":174,"column":5,"url":"package:flutter_test/src/widget_tester.dart","root_line":11,"root_column":5,"root_url":"file:///work/app/test/save_test.dart"},"type":"testStart","time":11683}
+{"testID":10,"result":"success","skipped":true,"hidden":false,"type":"testDone","time":11684}
+{"test":{"id":11,"name":"(tearDownAll)","suiteID":2,"groupIDs":[6],"metadata":{"skip":false,"skipReason":null},"line":null,"column":null,"url":null},"type":"testStart","time":11684}
+{"testID":11,"result":"success","skipped":false,"hidden":true,"type":"testDone","time":11688}
+{"success":false,"type":"done","time":11702}

@@ -108,6 +108,7 @@ describe('base preset: CLAUDE.md methodology (agnostic-M-03 3.1)', () => {
       ['.claude/rules/data-integrity.md', 'whole', false],
       ['.claude/skills/vibe-security/SKILL.md', 'whole', false],
       ['.claude/rules/e2e-assertions.md', 'whole', false],
+      ['.claude/rules/ui-test-cost.md', 'whole', false],
       ['.claude/rules/frontend-testability.md', 'whole', false],
       ['.claude/rules/qa-exemptions.md', 'whole', false],
       ['.claude/rules/code-style.md', 'whole', false],
@@ -138,6 +139,8 @@ describe('base preset: CLAUDE.md methodology (agnostic-M-03 3.1)', () => {
       ['scripts/lib/hubs.mjs', 'whole', false],
       ['scripts/lib/budget.mjs', 'whole', false],
       ['scripts/lib/review-record.mjs', 'whole', false],
+      ['scripts/lib/why.mjs', 'whole', false],
+      ['scripts/lib/ui-time.mjs', 'whole', false],
       ['scripts/lib/cost.mjs', 'whole', false],
       ['scripts/lib/edge-kinds.mjs', 'whole', false],
       ['scripts/lib/selector-config.mjs', 'whole', false],
@@ -531,6 +534,8 @@ describe('base preset: regression guard for the base deployment (agnostic-M-03 3
     'scripts/lib/hubs.mjs',
     'scripts/lib/budget.mjs',
     'scripts/lib/review-record.mjs',
+    'scripts/lib/why.mjs',
+    'scripts/lib/ui-time.mjs',
     'scripts/lib/cost.mjs',
     'scripts/lib/edge-kinds.mjs',
     'scripts/lib/selector-config.mjs',
@@ -573,6 +578,7 @@ describe('base preset: regression guard for the base deployment (agnostic-M-03 3
     '.claude/rules/e2e-assertions.md',
     '.claude/rules/frontend-testability.md',
     '.claude/rules/qa-exemptions.md',
+    '.claude/rules/ui-test-cost.md',
     'scripts/validation/check-assertion-quality.mjs',
   ];
   const expectedFor = (c) => [
@@ -719,7 +725,7 @@ describe('base preset: regression guard for the base deployment (agnostic-M-03 3
   test('3.7 each base copy under .planning/.gsd-preset-base is byte-equal to its deployed file', () => {
     const root = initWith({});
     const mirrors = listTree(root).filter((f) => f.startsWith('.planning/.gsd-preset-base/'));
-    assert.strictEqual(mirrors.length, 115, 'one base copy per preset file (not the settings, gitignore or manifest)');
+    assert.strictEqual(mirrors.length, 118, 'one base copy per preset file (not the settings, gitignore or manifest)');
     for (const m of mirrors) {
       const dest = m.slice('.planning/.gsd-preset-base/'.length);
       assert.ok(fs.readFileSync(path.join(root, m)).equals(fs.readFileSync(path.join(root, dest))), dest);
@@ -991,7 +997,7 @@ describe('base preset: pilot, three throwaway projects (agnostic-M-07 7.2)', () 
     '.gitignore', '.planning/cleanup-keep.txt', '.planning/gsd-project-manifest.json', 'CLAUDE.md',
     'docs/gsd/agent-ops-lessons.md', 'docs/gsd/engineering-lessons.md', 'docs/gsd/file-claims-template.md',
     'docs/gsd/guard-estate.md', 'docs/gsd/host-ops.md', 'docs/gsd/mutation-testing.md', 'docs/gsd/session-supervisor.md',
-    'scripts/affected-specs.mjs', 'scripts/affected-tests.mjs', 'scripts/lib/affected.mjs', 'scripts/run-selected-specs.mjs', 'scripts/lib/result.mjs', 'scripts/lib/hubs.mjs', 'scripts/lib/budget.mjs', 'scripts/lib/review-record.mjs', 'scripts/lib/cost.mjs', 'scripts/lib/edge-kinds.mjs', 'scripts/lib/selector-config.mjs', 'scripts/lib/sql-edge.mjs', 'scripts/lib/missing.mjs', 'scripts/lib/sql-closure.mjs', 'scripts/lib/sql-comments.mjs', 'scripts/lib/http-edge.mjs', 'scripts/lib/groups.mjs', 'scripts/lib/saved-record.mjs', 'scripts/lib/selection-cli.mjs', 'scripts/lib/adapters/index.mjs', 'scripts/lib/adapters/aliases.mjs', 'scripts/lib/adapters/ts.mjs', 'scripts/lib/adapters/dart.mjs', 'scripts/lib/adapters/sql.mjs',
+    'scripts/affected-specs.mjs', 'scripts/affected-tests.mjs', 'scripts/lib/affected.mjs', 'scripts/run-selected-specs.mjs', 'scripts/lib/result.mjs', 'scripts/lib/hubs.mjs', 'scripts/lib/budget.mjs', 'scripts/lib/review-record.mjs', 'scripts/lib/why.mjs', 'scripts/lib/ui-time.mjs', 'scripts/lib/cost.mjs', 'scripts/lib/edge-kinds.mjs', 'scripts/lib/selector-config.mjs', 'scripts/lib/sql-edge.mjs', 'scripts/lib/missing.mjs', 'scripts/lib/sql-closure.mjs', 'scripts/lib/sql-comments.mjs', 'scripts/lib/http-edge.mjs', 'scripts/lib/groups.mjs', 'scripts/lib/saved-record.mjs', 'scripts/lib/selection-cli.mjs', 'scripts/lib/adapters/index.mjs', 'scripts/lib/adapters/aliases.mjs', 'scripts/lib/adapters/ts.mjs', 'scripts/lib/adapters/dart.mjs', 'scripts/lib/adapters/sql.mjs',
     'scripts/no-stack-gates.mjs', 'scripts/gate-capture.mjs',
     'scripts/ci-diagnose.mjs', 'scripts/container-disk-guard.sh', 'scripts/dependency-scan-gate.mjs', 'scripts/findings-register.mjs',
     'scripts/hooks-apply.sh', 'scripts/lib/findings-register/owner.mjs', 'scripts/lib/findings-register/parse.mjs',
@@ -1007,7 +1013,7 @@ describe('base preset: pilot, three throwaway projects (agnostic-M-07 7.2)', () 
     'scripts/validation/hook-canaries/canaries.jsonl', 'scripts/validation/hook-canaries/run-canaries.sh', 'scripts/validation/hook-patch-trailer-check.sh',
   ];
   const BACKEND = ['.claude/rules/data-integrity.md', '.claude/rules/handler-correctness.md', '.claude/skills/vibe-security/SKILL.md'];
-  const WEB_UI = ['.claude/rules/e2e-assertions.md', '.claude/rules/frontend-testability.md', '.claude/rules/qa-exemptions.md', 'scripts/validation/check-assertion-quality.mjs'];
+  const WEB_UI = ['.claude/rules/e2e-assertions.md', '.claude/rules/frontend-testability.md', '.claude/rules/qa-exemptions.md', '.claude/rules/ui-test-cost.md', 'scripts/validation/check-assertion-quality.mjs'];
   const MIRROR = '.planning/.gsd-preset-base/';
   const SETTINGS_REL = ['.claude', 'settings.json'].join('/');
   const templateBody = (name) => fs.readFileSync(path.join(REPO, 'get-shit-done', 'templates', name), 'utf8').match(/```markdown\n([\s\S]*?)\n```/)[1] + '\n';
