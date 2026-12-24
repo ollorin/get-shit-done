@@ -372,3 +372,5 @@ revision mode, and the complete execution_flow (every planning step) are
 documented in full, verbatim, on demand:
 
 @get-shit-done/references/planner-detail.md
+
+**UI test cost:** where the project has `.claude/rules/ui-test-cost.md`, plan UI tests by it: a behaviour once in one width or device class, layout and accessibility in every class, a further class only with its reason, and the cheapest test level that proves the behaviour.

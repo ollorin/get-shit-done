@@ -31,7 +31,7 @@ const isNotConfigured = (v) => v === null || v === 'none';
 const COMMAND_PLACEHOLDERS = Object.freeze(['{root}', '{file}', '{paths}', '{project}']);
 const KNOWN_PATH_KEYS = Object.freeze(['backend', 'migrations', 'api_globs', 'e2e_scenarios', 'frontends']);
 const ARRAY_PATH_KEYS = Object.freeze(['api_globs', 'frontends']);
-const KNOWN_CAPABILITY_KEYS = Object.freeze(['backend', 'web_ui', 'ui_qa']);
+const KNOWN_CAPABILITY_KEYS = Object.freeze(['backend', 'web_ui', 'native_ui', 'ui_qa']);
 const ISOLATION_KEYS = Object.freeze(['port_base', 'container_suffix', 'lock_dir', 'machine_locks']);
 const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
 const PLACEHOLDER_RE = /(?<!\$)\{[a-z_]+\}/g;
@@ -144,7 +144,7 @@ function servicesCheck(key, v) {
 
 function capabilitiesCheck(key, v) {
   if (!isObject(v)) return [problem(key, 'must be an object')];
-  const groups = ['backend', 'web_ui'].flatMap((name) => (v[name] === undefined || v[name] === false || isObject(v[name])
+  const groups = ['backend', 'web_ui', 'native_ui'].flatMap((name) => (v[name] === undefined || v[name] === false || isObject(v[name])
     ? []
     : [problem(`${key}.${name}`, 'must be an object, or false to turn the group off')]));
   if (v.ui_qa === undefined) return groups;

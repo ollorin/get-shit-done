@@ -36,7 +36,8 @@ If a key you need is missing, stop and report the key. Never substitute a defaul
 | `stack.test_command_shapes` | no | array of allowed test command shapes; `<file>` is a literal token shown to agents, never substituted |
 | `stack.gates` | no | array of `{id, run}`; ids unique |
 | `stack.services` | no | array of `{name, url, health?, health_cmd?, launch?, ready?}`; names unique. `health` is a URL or path (probed with curl, a path is appended to `url`); `health_cmd` is a shell command that prints the HTTP status, the only health field that is evaluated |
-| `stack.capabilities` | no | `ui_qa: {driver, agent, tool_prefix?, reset_patterns?, viewports?}` |
+| `stack.capabilities` | no | `backend`, `web_ui`, `native_ui` (iOS, Android, desktop or cross-platform app): `{}` on, `false` or absent off, except that `project init` fills an absent `backend` and `web_ui` with `{}`; `native_ui: {device_classes?}` deploys `ui-test-cost.md` without the web rules; `ui_qa: {driver, agent, tool_prefix?, reset_patterns?, viewports?}` |
+| `stack.ui_tests` | no | `require_why` (`true`: `scripts/run-selected-specs.mjs` refuses a `scope:` spec with no `why:` line; absent: a warning; `project init` writes `true` for a new project with a UI), `slow_test_seconds` (default 30 for a browser runner's `list` report, 60 for `--machine` event lines of a native test command) |
 | `stack.isolation` | no | `port_base` (1024-65535), `container_suffix`, `lock_dir`, `machine_locks` |
 
 Shared-stack opt-in: with `stack.isolation.lock_dir` set, `init execute-phase` only prints a notice when `.claude/rules/shared-stack.md` is absent; `workflow.stack_lock.enforce: true` in config turns that into an error and makes `gsd-tools stack require-lock` (called by a project's reset and test scripts) fail unless `STACK_LOCK_HELD=1`.

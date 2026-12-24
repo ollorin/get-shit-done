@@ -522,14 +522,15 @@ Use models from init: `researcher_model`, `synthesizer_model`, `roadmapper_model
 Ask in this order. Skip any question that detection already answers. Brownfield: propose each answer from `.planning/codebase/STACK.md` and `TESTING.md`, then confirm it.
 
 **MVP mode (`project.mode` is `mvp`), stack fit before question 1:** dispatch one `gsd-project-researcher` (`subagent_type: gsd-project-researcher`, model `researcher_model`) with `.planning/PRODUCT-BRIEF.md` and the output of `node "$T" mvp catalogue`. It reads no web page unless a need is a platform capability check. It returns `needs` (catalogue capability ids; a `web:` or `mobile:` prefix when one platform only), one reason line, and, when a need is in no stack, one proposed technology with its reason. Run `node "$T" mvp fit --answers '<json>' --needs <a,b> [--proposal <technology> --proposal-reason <reason>]`.
-- Exit 0: the stacks answer question 1 (a web stack → `web_ui: {}`, any stack → `backend: {}`); `names` is the chosen stack; step 4 adds the `## Stack Choice` section `<names>: <reason line>`.
+- Exit 0: the stacks answer question 1 (a web stack → `web_ui: {}`, a mobile stack → `native_ui: {}`, any stack → `backend: {}`); `names` is the chosen stack; step 4 adds the `## Stack Choice` section `<names>: <reason line>`.
 - Exit 1 (`deploy: false`): run `node "$HOME/.claude/get-shit-done/bin/decisions.js" add --kind assumption --source new-project --question "<owner_question.question>" --default "<owner_question.default>" --reversibility irreversible`. Then "Then" steps 3, 5, 6 and 7 wait for the owner's answer; auto mode stops here and names the id.
 
-1. **Preset.** One of `available_presets`, default `base`, written as `stack.preset`. The base deploys everything by default; there is nothing to opt into. Two questions decide the only gated groups:
+1. **Preset.** One of `available_presets`, default `base`, written as `stack.preset`. The base deploys everything by default; there is nothing to opt into. Three questions decide the only gated groups:
    - "Does the project have a backend (server-side code that handles requests or stores data)?"
    - "Does it have a web UI?"
+   - "Does it have a native app (iOS, Android, desktop or cross-platform)?"
 
-   Yes, unsure or undetected → `stack.capabilities.backend: {}` / `stack.capabilities.web_ui: {}`. A clear no → `false`. `stack.capabilities` is always written, even when both are `false`.
+   Yes, unsure or undetected → `stack.capabilities.backend: {}` / `stack.capabilities.web_ui: {}`. A clear no → `false`. A native app → `stack.capabilities.native_ui: {}`, only on a yes. `stack.capabilities` is always written, even when both are `false`.
 
 2. **Commands.** Ask for: run one test file (the value must contain `{file}`), run all tests, typecheck, lint, format, pre-PR gate, search, and the default branch.
    - `test_all`, `typecheck` and `lint` are always asked: the deployed gate script fails on an unset one. "There is none" is written as the literal `true`. A project with no code yet writes `none` (or `null`) for `test_file`, `test_all`, `typecheck` and `lint` instead: the context gate passes with a `not configured yet` warning, `STACK-PROFILE.md` records it as `not configured yet`, and the pre-PR gate skips the command with a visible warning and ends `PASSED, BUT NOT CONFIGURED`, never a silent pass. Replace each with a real command once code exists.

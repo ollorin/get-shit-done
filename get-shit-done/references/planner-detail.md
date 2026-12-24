@@ -133,7 +133,7 @@ A routing check names the receiving plan's task that makes the fix.
 
 **Auto-add rule:** After any task that creates or substantially modifies a web UI page, form, or interactive component, add a `checkpoint:ui-qa` task. This is the default for web projects — do not add `checkpoint:human-verify` for web UI.
 
-**Screen widths:** the task's `<test-flows>` name only the pages the phase touched; the QA agent runs the contract's `viewports` (project `stack.capabilities.ui_qa.viewports`, else GSD default of three) on them. Never plan the full matrix in a milestone gate. An edge case (breakpoint boundary, narrowest screen) is one narrow dedicated check, not an extra width in every spec.
+**Screen widths:** the task's `<test-flows>` name only the pages the phase touched; the QA agent runs the contract's `viewports` (project `stack.capabilities.ui_qa.viewports`, else GSD default of three) on them. Never plan the full matrix in a milestone gate. An edge case (breakpoint boundary, narrowest screen) is one narrow dedicated check, not an extra width in every spec. The widths are for layout, visible controls and accessibility; a behaviour runs once, at one width, unless its markup or control differs at another.
 
 **Triggers (always add checkpoint:ui-qa after):**
 - Creating a new page or route (`/dashboard`, `/players/[id]`, etc.)

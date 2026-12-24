@@ -18,7 +18,8 @@ Every E2E test must verify the **user-visible outcome**, not just that code ran.
 
 L0/L1 assertions are only **preconditions** for L2+. Every scenario has at least one L3 or L4
 assertion. The UI QA driver covers only what needs a browser; a contract an API integration test already
-asserts is not re-asserted here.
+asserts is not re-asserted here. A scenario covers every input mode the requirement names (pointer, touch, keyboard),
+each once, at a width where that control exists; which widths a scenario runs at is in `ui-test-cost.md`.
 
 ## Required Assertions by Test Type
 

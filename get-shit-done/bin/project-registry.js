@@ -154,6 +154,8 @@ function applyToConfig(config, { slug, port_base: portBase, root, hasScript }) {
   const neverTouch = Array.isArray(stack.deploy?.never_touch) ? stack.deploy.never_touch : [];
   const filled = fill(stack.capabilities, { backend: {}, web_ui: {} });
   const capabilities = isObject(filled) && isObject(filled.ui_qa) ? { ...filled, ui_qa: fillContract(filled.ui_qa) } : filled;
+  // A project no init has registered yet has no selection record an update could turn red.
+  const newUi = stack.isolation?.port_base === undefined && (isObject(capabilities?.web_ui) || isObject(capabilities?.native_ui));
   const commands = fill(stack.commands, { search: 'git grep -n', pre_pr_gate: 'scripts/pre-pr-gate.sh' });
   const withDefaults = withTableDefaults({
     ...stack,
@@ -161,6 +163,7 @@ function applyToConfig(config, { slug, port_base: portBase, root, hasScript }) {
     branch: fill(stack.branch, { default: 'main' }),
     commands,
     capabilities,
+    ...(newUi ? { ui_tests: fill(stack.ui_tests, { require_why: true }) } : {}),
     style: stack.style === undefined ? { ...DEFAULT_STYLE, rule_set: root === undefined ? DEFAULT_STYLE.rule_set : detectRuleSet(root) } : stack.style,
     deploy: { ...(isObject(stack.deploy) ? stack.deploy : {}), ...deploySlots(neverTouch) },
   });

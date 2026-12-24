@@ -117,6 +117,8 @@ reference file.
 > **Hard rule:** UI QA is required only when `verify phase-gate` reports `ui_qa_required: true` (UI files in the phase's commits). Then, if no UI QA session is recorded, mark the phase `gaps_found`; this is NEVER a warning. A phase without UI files (an API-only phase in a web project included) skips this step: write `ui_qa_ran: false  # no UI files`, no gap.
 > Record the outcome as `ui_qa_ran: true|false` in the VERIFICATION.md frontmatter (always present). `verify phase-gate` fails `missing_ui_qa` for UI phases unless it is `true` (the pre-rename code `missing_charlotte_qa` is emitted alongside it for one release).
 
+> **UI test cost:** where the project has `.claude/rules/ui-test-cost.md`, compare the selection record's `why:` lines with the diff, and read the `UI TIME` and `SLOW` lines of the capture: a false reason, or a slow test with no stated reason, is a finding.
+
 **Step 8c.5 (deferral language detection, QGATE-12):**
 > **Hard rule:** Any deferral of tests, QA, or verification to a future phase is a verification failure. This is NEVER a warning.
 

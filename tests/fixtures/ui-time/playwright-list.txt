@@ -1,0 +1,47 @@
+
+Running 7 tests using 2 workers
+
+  ✘  2 [phone] › e2e/sub/b.spec.js:2:1 › conflict (8ms)
+  ✘  3 [phone] › e2e/sub/b.spec.js:2:1 › conflict (retry #1) (9ms)
+  ✓  1 [phone] › e2e/a.spec.js:2:29 › orders › saves (draft) (1.2s)
+  ✓  5 [phone] › e2e/a.spec.js:3:1 › orders › refuses (0ms)
+  -  6 [phone] › e2e/a.spec.js:3:34 › orders › later
+  ✓  4 [desktop] › e2e/a.spec.js:2:29 › orders › saves (draft) (1.2s)
+  ✓  7 [desktop] › e2e/a.spec.js:3:1 › orders › refuses (5ms)
+  -  8 [desktop] › e2e/a.spec.js:3:34 › orders › later
+
+
+  1) [phone] › e2e/sub/b.spec.js:2:1 › conflict ────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+      1 | const {test,expect}=require('@playwright/test');
+    > 2 | test('conflict',async()=>{expect(1).toBe(2);});
+        |                                     ^
+      3 |
+        at /work/app/e2e/sub/b.spec.js:2:37
+
+    Error Context: test-results/sub-b-conflict-phone/error-context.md
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+      1 | const {test,expect}=require('@playwright/test');
+    > 2 | test('conflict',async()=>{expect(1).toBe(2);});
+        |                                     ^
+      3 |
+        at /work/app/e2e/sub/b.spec.js:2:37
+
+    Error Context: test-results/sub-b-conflict-phone-retry1/error-context.md
+
+  1 failed
+    [phone] › e2e/sub/b.spec.js:2:1 › conflict ─────────────────────────────────────────────────────
+  2 skipped
+  4 passed (3.1s)

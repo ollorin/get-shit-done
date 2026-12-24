@@ -450,7 +450,7 @@ describe('selector CLIs on a temp git repo', () => {
     const echo = ['node', '-e', 'process.stdout.write("ARGS" + JSON.stringify(process.argv.slice(1)))'];
     const r = run(dir, 'run-selected-specs.mjs', '.git/rec.txt', '--', ...echo);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.match(r.stdout, /ARGS\["e2e\/cart\.spec\.ts","e2e\/login\.spec\.ts","e2e\/smoke\.spec\.ts"\]$/);
+    assert.match(r.stdout, /ARGS\["e2e\/cart\.spec\.ts","e2e\/login\.spec\.ts","e2e\/smoke\.spec\.ts"\]$/m);
     assert.match(r.stdout, /NOT RUN 0 /);
     write(dir, '.git/bad.txt', 'base: HEAD\n');
     const bad = run(dir, 'run-selected-specs.mjs', '.git/bad.txt', '--', ...echo);
@@ -493,7 +493,7 @@ describe('selector CLIs on a temp git repo', () => {
     write(dir, '.git/rec.txt', 'base: HEAD\nreview: ok\nscope: e2e/log*.spec.ts # D-1\n');
     const r = run(dir, 'run-selected-specs.mjs', '.git/rec.txt', '--', ...echo);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.match(r.stdout, /ARGS\["e2e\/login\.spec\.ts"\]$/);
+    assert.match(r.stdout, /ARGS\["e2e\/login\.spec\.ts"\]$/m);
     assert.match(r.stdout, /^ {2}e2e\/cart\.spec\.ts # owner decision D-1$/m);
     write(dir, '.git/rec2.txt', 'base: HEAD\nreview: ok\nscope: e2e/log*.spec.ts # D-2\n');
     const bad = run(dir, 'run-selected-specs.mjs', '.git/rec2.txt', '--', ...echo);
@@ -501,7 +501,7 @@ describe('selector CLIs on a temp git repo', () => {
     assert.match(bad.stderr, /scope decision D-2 is not an active owner decision in the ledger/);
     assert.doesNotMatch(bad.stdout, /ARGS/);
     write(dir, '.git/rec3.txt', 'base: HEAD\nreview: ok\nscope: e2e/log*.spec.ts # D-3\n');
-    assert.match(run(dir, 'run-selected-specs.mjs', '.git/rec3.txt', '--', ...echo).stdout, /ARGS\["e2e\/login\.spec\.ts"\]$/, 'a source starting with project.owner_title is the owner');
+    assert.match(run(dir, 'run-selected-specs.mjs', '.git/rec3.txt', '--', ...echo).stdout, /ARGS\["e2e\/login\.spec\.ts"\]$/m, 'a source starting with project.owner_title is the owner');
   });
 
   test('run-selected-specs with nothing selected starts no UI command and exits 0', () => {

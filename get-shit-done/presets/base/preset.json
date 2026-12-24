@@ -401,6 +401,17 @@
       "capability": "web_ui"
     },
     {
+      "src": "rules/ui-test-cost.md",
+      "dest": ".claude/rules/ui-test-cost.md",
+      "kind": "whole",
+      "render": false,
+      "guarded": false,
+      "capability": [
+        "web_ui",
+        "native_ui"
+      ]
+    },
+    {
       "src": "rules/frontend-testability.md",
       "dest": ".claude/rules/frontend-testability.md",
       "kind": "whole",
@@ -609,6 +620,20 @@
     {
       "src": "scripts/lib/review-record.mjs",
       "dest": "scripts/lib/review-record.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
+      "src": "scripts/lib/why.mjs",
+      "dest": "scripts/lib/why.mjs",
+      "kind": "whole",
+      "render": false,
+      "guarded": false
+    },
+    {
+      "src": "scripts/lib/ui-time.mjs",
+      "dest": "scripts/lib/ui-time.mjs",
       "kind": "whole",
       "render": false,
       "guarded": false

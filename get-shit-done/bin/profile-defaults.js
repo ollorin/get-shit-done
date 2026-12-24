@@ -13,6 +13,7 @@ const GATE_PREFIX = 'stack.gates.';
 
 const entry = (fields) => Object.freeze(fields);
 const lockedOnly = (stack) => Array.isArray(stack.locked_commands) && stack.locked_commands.length > 0;
+const hasUi = (stack) => ['web_ui', 'native_ui'].some((name) => isObject(stack.capabilities?.[name]));
 // needs_stack:false is set only where the gate's script was read and uses no database, container or local service; an unmarked
 // gate counts as needing the stack (scripts/no-stack-gates.mjs skips it).
 const gate = (id, run, why, requires, stackFree = false) => entry({
@@ -22,6 +23,7 @@ const gate = (id, run, why, requires, stackFree = false) => entry({
 const STACK_DEFAULTS = Object.freeze({
   'stack.affected.specs': entry({ default: null, severity: 'info', scope: RUNNER, why: 'selector config of scripts/affected-specs.mjs and scripts/run-selected-specs.mjs: file_pattern, always_run, fallback, ignore, map (files and/or buckets), bucket_files, derive (import graph and page routes)' }),
   'stack.affected.tests': entry({ default: null, severity: 'info', scope: RUNNER, why: 'selector config of scripts/affected-tests.mjs: file_pattern, always_run, fallback, map (files and/or buckets)' }),
+  'stack.ui_tests.require_why': entry({ default: null, severity: 'info', scope: RUNNER, when: hasUi, why: 'true refuses a UI run whose scope line names a spec without a "why:" line; project init writes it for a new project, an existing one sets it itself' }),
   'stack.commands.test_file': entry({ default: null, severity: 'error', scope: RUNNER, why: 'runs one test file; must contain {file}' }),
   'stack.commands.test_all': entry({ default: null, severity: 'error', scope: RUNNER, why: 'the full suite the pre-PR gate runs once' }),
   'stack.commands.test_unit': entry({ default: null, severity: 'info', scope: RUNNER, why: 'optional hook-free unit lane for the selector and mutants' }),

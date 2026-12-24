@@ -168,7 +168,18 @@ function affectedShape(key, v) {
   });
 }
 
-const NEW_STACK_KEYS = Object.freeze(['locked_commands', 'flake_patterns', 'deploy', 'style', 'cve', 'host', 'mutation', 'affected']);
+function uiTestsShape(key, v) {
+  let parse;
+  try {
+    ({ parseUiTests: parse } = require('../presets/base/scripts/lib/why.mjs'));
+  } catch {
+    return [problem(key, NO_REQUIRE_ESM)];
+  }
+  const r = parse(v);
+  return r.ok ? [] : [problem(key, r.error)];
+}
+
+const NEW_STACK_KEYS = Object.freeze(['locked_commands', 'flake_patterns', 'deploy', 'style', 'cve', 'host', 'mutation', 'affected', 'ui_tests']);
 
 const NEW_SHAPE_CHECKS = Object.freeze([
   ['stack.branch', objectShape([])],
@@ -180,6 +191,7 @@ const NEW_SHAPE_CHECKS = Object.freeze([
   ['stack.host', objectShape(HOST_FIELDS)],
   ['stack.mutation', objectShape([], mutationExtra)],
   ['stack.affected', affectedShape],
+  ['stack.ui_tests', uiTestsShape],
 ]);
 
 module.exports = { NEW_STACK_KEYS, NEW_SHAPE_CHECKS, DEPLOY_SLOTS, RENDERED_TEXT_RE, RENDERED_TEXT_MAX, isRenderedText };

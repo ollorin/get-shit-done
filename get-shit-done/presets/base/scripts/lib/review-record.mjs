@@ -5,7 +5,8 @@ import { done, escapeRe, fail, isPlainObject, unique, unsafeAlways } from './res
 // The review record of a selection (scripts/run-selected-specs.mjs): one "base: <ref>" line, one "review: ok" or
 // "review: add" line, and with "add" one or more "add: <candidate> # <reason>" lines; any "keep: <spec> # <changed path>:
 // <behaviour>" lines (what a run above the budget needs, budget.mjs); at most one
-// "scope: <path or * glob>... # D-NN" line (an owner decision, checked by ownerDecision, replaces the derived set). Other
+// "scope: <path or * glob>... # D-NN" line (an owner decision, checked by ownerDecision, replaces the derived set). Its "why:" lines are
+// read by why.mjs. Other
 // lines are free text.
 export function parseSelectionRecord(text) {
   const lines = text.split('\n').map((l) => l.trim());
