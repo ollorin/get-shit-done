@@ -337,8 +337,7 @@ Phase planning complete when:
 - [ ] Dependency graph built (needs/creates for each task)
 - [ ] Tasks grouped into plans by wave, not by sequence
 - [ ] PLAN file(s) exist with XML structure
-- [ ] Each plan: depends_on, files_modified, autonomous, must_haves in frontmatter; with a migration also `db_objects` (planner-detail.md, Frontmatter Fields)
-- [ ] Each plan: user_setup declared if external services involved
+- [ ] Each plan's frontmatter: depends_on, files_modified, autonomous, must_haves; db_objects if it adds a migration; user_setup if external services involved
 - [ ] Each plan: Objective, context, tasks, verification, success criteria, output
 - [ ] Each plan: 2-3 implementation tasks plus their mandated companion tasks (~50% context)
 - [ ] Each task: Type, Files (if auto), Action, Verify, Done
