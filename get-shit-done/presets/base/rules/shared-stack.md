@@ -50,6 +50,7 @@ Applies only when `stack.isolation.lock_dir` is set. A live window is the time o
 
 - Two agents never edit the same file set at once. Before a replacement is dispatched for a dead or stalled agent, stop the original.
 - A phase runs at most two executors, only on file-disjoint plans (`gsd-tools plan overlap`), each in its own worktree and with its own `TASK-CHECKPOINT-{plan_id}.json`; `dispatch begin executor` refuses a second lease without `--plan` on both, a third, or an overlapping pair. Other parallel work is separate phases with disjoint file claims (`gsd-tools claims check`).
+- Two plans of one phase that both add migrations never run together. Two plans of different phases may when each lists its database objects in `db_objects` (schema-qualified, flat), the lists share no object and no migration version repeats. The list also names each table whose shape, triggers, policies or grants change, and each object a replaced body newly depends on that another open plan could change. This allows writing the plans side by side, not applying both on one shared database at once: applying migrations stays behind the stack lock, and the merged tree still gets its joint database run.
 - A spawner runs at most two of its own child agents at once.
 - Never send a message to a coordinator that has handed back or completed. It resumes and runs beside its replacement. Stop it, then brief a fresh agent.
 - An agent that hits a permission prompt while unattended stops and reports the exact command. It never waits on the prompt.

@@ -362,7 +362,7 @@ Planner prompt:
 
 <downstream_consumer>
 Output consumed by /gsd:execute-phase. Plans need:
-- Frontmatter (wave, depends_on, files_modified, autonomous)
+- Frontmatter (wave, depends_on, files_modified, autonomous; db_objects when the plan adds a migration)
 - Tasks in XML format
 - Verification criteria
 - must_haves for goal-backward verification

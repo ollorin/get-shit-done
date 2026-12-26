@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const matter = require('gray-matter');
+const { phaseOf, migrationReasons } = require('./plan-migrations.js');
 
 // Files any two plans may not both list: manifests, lockfiles, planning state and CI/root config are shared by every plan. One owner of this table.
 const SHARED_BASENAMES = new Set(['package.json', 'npm-shrinkwrap.json', 'cargo.toml', 'go.mod', 'go.sum', 'pyproject.toml', 'requirements.txt', 'gemfile', 'composer.json']);
@@ -31,25 +32,24 @@ function filesOf(v, root) {
   const bad = v.find((f) => GLOB_CHARS.test(f));
   return bad ? { error: `files_modified lists the glob ${bad}: list files or directories, not patterns` } : { files: v.map((f) => norm(f, root)) };
 }
-const isMigration = (f) => f.split('/').includes('migrations');
 const isUiSpec = (f) => /\.(spec|e2e)\.[cm]?[jt]sx?$/.test(f) || /(^|\/)e2e\//.test(f);
 const within = (a, b) => a === b || b.startsWith(`${a}/`);
 // A phase's captures/ directory holds per-plan evidence files: listing the directory is not a claim on its files.
 const isCapturesDir = (f) => /^\.planning\/phases\/[^/]+\/captures$/.test(f);
 
-// {id, files, depends_on} of one plan file's text. `id` is `phase-plan` (the form depends_on uses) when both are present.
+// {id, files, depends_on, phase, db_objects} of one plan file's text. `id` is `phase-plan` (the form depends_on uses) when both are present.
 // A plan whose files cannot be read as a flat list comes back as { error }: it never gets a verdict.
 function planInfo(text, fallbackId, root) {
   let fm = {};
   try { fm = matter(text).data || {}; } catch { /* malformed frontmatter reads as no files: refused below */ }
   const id = fm.phase !== undefined && fm.plan !== undefined ? `${String(fm.phase).split('-')[0].replace(/^0+(?=\d)/, '')}-${String(fm.plan).padStart(2, '0')}` : fallbackId;
   const f = filesOf(fm.files_modified, root);
-  return f.error ? { id, error: f.error } : { id, files: f.files, depends_on: asList(fm.depends_on) };
+  return f.error ? { id, error: f.error } : { id, files: f.files, depends_on: asList(fm.depends_on), phase: phaseOf(fm.phase, fallbackId), db_objects: fm.db_objects };
 }
 
 const idMatches = (dep, plan) => dep === plan.id || (plan.id && String(dep).replace(/^0+/, '') === String(plan.id).replace(/^0+/, ''));
 
-// Reasons plan `a` and plan `b` may not run together; an empty list means they are file-disjoint.
+// Reasons plan `a` and plan `b` may not run together; an empty list means they are disjoint in files and, across phases, in database objects.
 function overlap(a, b) {
   const out = [];
   for (const x of a.files) for (const y of b.files) {
@@ -59,7 +59,7 @@ function overlap(a, b) {
   }
   const sa = a.files.filter(isShared); const sb = b.files.filter(isShared);
   if (sa.length > 0 && sb.length > 0) out.push(`both plans touch shared files (${[...new Set([...sa, ...sb])].join(', ')})`);
-  if (a.files.some(isMigration) && b.files.some(isMigration)) out.push('both plans add migrations');
+  out.push(...migrationReasons(a, b));
   if (a.files.some(isUiSpec) && b.files.some(isUiSpec)) out.push('both plans touch UI specs');
   if (a.depends_on.some((d) => idMatches(d, b)) || b.depends_on.some((d) => idMatches(d, a))) out.push('one plan depends on the other');
   return [...new Set(out)];

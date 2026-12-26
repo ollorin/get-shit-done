@@ -19,6 +19,7 @@ type: execute
 wave: N                     # Execution wave (1, 2, 3...). Pre-computed at plan time.
 depends_on: []              # Plan IDs this plan requires (e.g., ["01-01"]).
 files_modified: []          # Files this plan modifies.
+db_objects: []              # Plans with a migration only: schema.name of every database object it changes (omit otherwise)
 autonomous: true            # false if plan has checkpoints requiring user interaction
 user_setup: []              # Human-required setup Claude cannot automate (see below)
 e2e_flows: []               # User journeys testable after this plan (REQUIRED non-empty for UI plans; [] only for backend-only plans)
@@ -131,6 +132,7 @@ After completion, create `.planning/phases/XX-name/{phase}-{plan}-SUMMARY.md`
 | `wave` | Yes | Execution wave number (1, 2, 3...). Pre-computed at plan time. |
 | `depends_on` | Yes | Array of plan IDs this plan requires. |
 | `files_modified` | Yes | Files this plan changes. A listed file the plan's commits do not touch warns `claimed_file_not_in_diff`: name read-only or conditionally changed files in the task text, not here. |
+| `db_objects` | Conditional | Only for a plan that adds a migration: flat list of the schema-qualified objects it creates, alters, replaces or drops, one per line (`- public.orders`). Rules: `references/planner-detail.md`, Frontmatter Fields. |
 | `autonomous` | Yes | `true` if no checkpoints, `false` if has checkpoints |
 | `user_setup` | No | Array of human-required setup items (external services) |
 | `e2e_flows` | Conditional | User journeys testable after this plan. Must not be empty when the plan creates or modifies UI components; `[]` only for backend-only plans. See `references/planner-detail.md`. |

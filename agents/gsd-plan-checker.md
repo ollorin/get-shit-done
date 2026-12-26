@@ -174,6 +174,7 @@ issue:
 - Wave assignment inconsistent with dependencies
 - A plan with `wave` > 1 and empty `depends_on` (only `depends_on` orders execution; the plan would start with wave 1). Not applied at `spike`.
 - Two plans in the same wave that fail `gsd-tools plan overlap` (warning)
+- A plan that adds a migration without `db_objects`, or whose list omits an object its tasks change (warning)
 
 **Dependency rules:**
 - `depends_on: []` = Wave 1 (can run parallel)
