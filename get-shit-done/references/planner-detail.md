@@ -421,6 +421,7 @@ type: execute
 wave: N                     # Execution wave (1, 2, 3...)
 depends_on: []              # Plan IDs this plan requires
 files_modified: []          # Files this plan touches
+db_objects: []              # Plans with a migration only: schema.name of every database object it changes (omit otherwise)
 plan_stamp: ""              # Copied from the dispatch; the stale-plan signal (references/rigour.md rule 9)
 autonomous: true            # false if plan has checkpoints
 user_setup: []              # Human-required setup (omit if empty)
@@ -503,6 +504,7 @@ Valid values (case-insensitive): `haiku`, `sonnet`; any other value fails `verif
 | `wave` | Yes | Execution wave number |
 | `depends_on` | Yes | Plan IDs this plan requires |
 | `files_modified` | Yes | Files this plan touches |
+| `db_objects` | **Conditional** | Only for a plan that adds a migration: flat list of the schema-qualified objects it creates, alters, replaces or drops, one per line (`- public.orders`). It also lists each table whose shape, triggers, policies or grants change, and each object a replaced body newly depends on that another open plan could change. A schema-wide change (create or drop schema, grants on all objects, default privileges) is written `"<schema>.*"`: `plan overlap` refuses that plan beside any other plan with migrations. Without the list it is refused too; with it, two plans of different phases may run together when they share no object and no migration version. |
 | `autonomous` | Yes | `true` if no checkpoints |
 | `user_setup` | No | Human-required setup items |
 | `requirements` | Yes | Requirement IDs this plan finishes. `requirements_partial` lists those it only advances; every ROADMAP id of the phase is in one of the two across the plans. |
@@ -1186,7 +1188,7 @@ Returns JSON: `{ valid, missing, present, schema }`
 **If `valid=false`:** Fix missing required fields before proceeding.
 
 Required plan frontmatter fields:
-- `phase`, `plan`, `type`, `wave`, `depends_on`, `files_modified`, `autonomous`, `requirements`, `must_haves`
+- `phase`, `plan`, `type`, `wave`, `depends_on`, `files_modified`, `autonomous`, `requirements`, `must_haves`; `db_objects` when the plan adds a migration
 
 **Requirements coverage check:** If phase has REQ-IDs (from Step 0), verify every REQ-ID appears in at least one plan's `requirements` or `requirements_partial` field. Missing coverage is a planning error — add the REQ-ID to the appropriate plan before committing.
 
