@@ -76,6 +76,93 @@ describe('plan overlap', () => {
       assert.match(second.stdout + second.stderr, /files_modified/);
     });
   });
+  describe('two plans that both add migrations', () => {
+    const mig = (rel, { phase, n = 1, file, objs, files = [], deps = '' }) => write(rel, `---\nphase: ${phase}\nplan: ${n}\ndepends_on: [${deps}]\nfiles_modified: [${[file, ...files].join(', ')}]\n${objs === undefined ? '' : `db_objects: ${objs}\n`}---\nbody\n`);
+    // Verdict of the pair in both orders; the reasons may name the plans in either order, so they are sorted.
+    const both = (a, b) => {
+      mig('a.md', { phase: 1, file: 'db/migrations/001_a.sql', objs: '[public.fn_a]', ...a });
+      mig('b.md', { phase: 2, file: 'db/migrations/002_b.sql', objs: '[public.fn_b]', ...b });
+      const [x, y] = [P.cmdOverlap(dir, 'a.md', 'b.md'), P.cmdOverlap(dir, 'b.md', 'a.md')];
+      assert.strictEqual(x.disjoint, y.disjoint);
+      assert.strictEqual(x.reasons.length, y.reasons.length);
+      return { disjoint: x.disjoint, text: x.reasons.join('\n'), reversed: y.reasons.join('\n') };
+    };
+    const refused = (a, b, re) => { const r = both(a, b); assert.strictEqual(r.disjoint, false); assert.match(r.text, re); assert.match(r.reversed, re); };
+
+    test('different phases with disjoint db_objects are allowed', () => assert.strictEqual(both({}, {}).disjoint, true));
+    test('the same phase stays refused, whatever db_objects says and however the phase is spelled', () => {
+      refused({}, { phase: 1, n: 2 }, /^both plans add migrations$/);
+      refused({ phase: '01-core' }, { phase: 1, n: 2 }, /^both plans add migrations$/);
+      refused({ phase: '418A-x' }, { phase: '418a-x', n: 2 }, /^both plans add migrations$/);
+    });
+    test('a plan whose phase cannot be read, or contradicts its file name, is refused', () => {
+      refused({ phase: '""' }, {}, /phase of plan .* cannot be read/);
+      refused({ phase: '1.10' }, {}, /phase of plan .* cannot be read/);
+      mig('3-01-PLAN.md', { phase: 1, file: 'db/migrations/001_a.sql', objs: '[public.fn_a]' });
+      assert.match(P.cmdOverlap(dir, '3-01-PLAN.md', 'b.md').reasons.join(), /phase of plan .* cannot be read/);
+    });
+    test('an unquoted phase 1.10 (a YAML number) takes the phase of its file name', () => {
+      mig('1.10-01-PLAN.md', { phase: '1.10', file: 'db/migrations/001_a.sql', objs: '[public.fn_a]' });
+      mig('1.1-01-PLAN.md', { phase: '1.1', file: 'db/migrations/002_b.sql', objs: '[public.fn_b]' });
+      assert.strictEqual(P.cmdOverlap(dir, '1.10-01-PLAN.md', '1.1-01-PLAN.md').disjoint, true);
+    });
+    for (const [name, objs, re] of [
+      ['missing', undefined, /plan 1-01 has no db_objects; add/],
+      ['empty', '[]', /plan 1-01 has no db_objects; add/],
+      ['null', '', /plan 1-01 has no db_objects; add/],
+      ['a plain string', 'public.fn_a', /plan 1-01: db_objects must be a flat list/],
+      ['a nested map', '\n  create:\n    - public.fn_a', /plan 1-01: db_objects must be a flat list/],
+      ['a non-string entry', '[public.fn_a, 7]', /plan 1-01: db_objects must be a flat list/],
+      ['a blank entry', '[public.fn_a, " "]', /plan 1-01: db_objects must be a flat list/],
+      ['unqualified', '[fn_a]', /plan 1-01: db_objects entry "fn_a" .*schema\.name/],
+      ['a bare schema name', '[public]', /plan 1-01: db_objects entry "public" .*schema\.name/],
+      ['three name parts', '[public.orders.my_trigger]', /my_trigger" .*schema\.name/],
+      ['prose', '["function public.fn_a"]', /function public\.fn_a" .*schema\.name/],
+      ['an empty name part', '["public."]', /"public\." .*schema\.name/],
+      ['an unquoted argument list split by YAML', '[public.fn_a(int, text)]', /public\.fn_a\(int" .*schema\.name/],
+      ['schema-wide', '["public.*"]', /plan 1-01: db_objects entry "public\.\*" .*schema-wide.*runs alone/],
+      ['a name wildcard', '["public.fn_%"]', /schema-wide/],
+    ]) test(`db_objects ${name} is refused and the plan is named`, () => refused({ objs }, {}, re));
+    test('both plans without db_objects are both named', () => {
+      const r = both({ objs: undefined }, { objs: undefined });
+      assert.match(r.text, /plan 1-01 has no db_objects/);
+      assert.match(r.text, /plan 2-01 has no db_objects/);
+    });
+    test('one shared object is a refusal that names it; case, quotes and the argument list do not hide it', () => {
+      for (const other of ['public.orders', 'PUBLIC.Orders', "'\"public\".\"Orders\"'", '"public.orders(integer, numeric(10,2))"', '"public.orders ()"', '"`public`.`orders`"']) {
+        refused({ objs: '[public.fn_a, public.orders]' }, { objs: `[public.fn_b, ${other}]` }, /^both plans change database object public\.orders$/);
+      }
+    });
+    test('the same name in two schemas is two objects', () => assert.strictEqual(both({ objs: '[app.orders]' }, { objs: '[audit.orders]' }).disjoint, true));
+    test('two migration files with one leading version are refused', () => {
+      for (const [x, y] of [
+        ['db/migrations/20250101_a.sql', 'db/migrations/20250101_b.sql'],
+        ['db/migrations/20250101_a.sql', 'db/migrations/ROLLBACK_20250101_b.sql'],
+        ['db/migrations/0007_a.sql', 'db/migrations/7_b.sql'],
+        ['db/migrations/V7__a.sql', 'db/migrations/v7__b.sql'],
+        ['prisma/migrations/20250101_a/migration.sql', 'prisma/migrations/20250101_b/migration.sql'],
+        ['db/migrations/2025_01_01_120000_a.php', 'db/migrations/2025_01_01_120000_b.php'],
+      ]) refused({ file: x }, { file: y }, /^both plans take migration version /);
+      assert.strictEqual(both({ file: 'db/migrations/2025_01_01_120000_a.php' }, { file: 'db/migrations/2025_01_01_120001_b.php' }).disjoint, true);
+      assert.strictEqual(both({ file: 'prisma/migrations/20250101_a/migration.sql' }, { file: 'prisma/migrations/20250102_b/migration.sql' }).disjoint, true);
+    });
+    test('a migrations directory instead of a file is refused: its versions cannot be compared', () => {
+      refused({ file: 'a/migrations' }, { file: 'b/migrations/002_b.sql' }, /plan 1-01 lists the directory a\/migrations/);
+      refused({ file: 'a/migrations/tenant' }, { file: 'b/migrations/002_b.sql' }, /plan 1-01 lists the directory a\/migrations\/tenant/);
+    });
+    test('the other reasons still apply to a pair with disjoint db_objects', () => {
+      refused({ files: ['src/a.js'] }, { files: ['src/a.js'] }, /^shared file src\/a\.js$/);
+      refused({ files: ['package.json'] }, { files: ['yarn.lock'] }, /^both plans touch shared files/);
+      refused({ files: ['e2e/a.ts'] }, { files: ['e2e/b.ts'] }, /^both plans touch UI specs$/);
+      refused({}, { deps: '"1-01"' }, /^one plan depends on the other$/);
+      refused({ file: 'db/migrations/002_b.sql' }, {}, /^shared file db\/migrations\/002_b\.sql$/);
+    });
+    test('db_objects is not asked for when only one plan adds a migration', () => assert.strictEqual(both({ objs: undefined }, { file: 'src/b.js', objs: undefined }).disjoint, true));
+    test('overlap() on plan objects without the new fields still refuses', () => {
+      const bare = (f) => ({ files: [f], depends_on: [] });
+      assert.strictEqual(P.overlap(bare('db/migrations/1_a.sql'), bare('db/migrations/2_b.sql')).length > 0, true);
+    });
+  });
   test('CLI exits 1 with the reasons on overlap, 0 when disjoint', () => {
     plan('a.md', { n: 1, files: ['x.js'] }); plan('b.md', { n: 2, files: ['x.js'] }); plan('c.md', { n: 3, files: ['y.js'] });
     const bad = run(['plan', 'overlap', 'a.md', 'b.md']);

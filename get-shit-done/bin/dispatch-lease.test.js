@@ -104,6 +104,28 @@ describe('dispatch leases', () => {
       assert.match(other('x', plan(2, 'src/a.js'), 1).error, /not file-disjoint \(shared file src\/a\.js\)/);
       assert.ok(other('y', plan(3, 'src/c.js'), 2).lease);
     });
+    test('migrations: another phase is allowed with disjoint db_objects only, the same phase never, and `plan overlap` agrees', () => {
+      const mig = (name, phase, n, objs) => { write(name, `---\nphase: ${phase}\nplan: ${n}\ndepends_on: []\nfiles_modified: [db/migrations/00${phase}${n}_x.sql]\n${objs ? `db_objects: [${objs}]\n` : ''}---\nbody\n`); return name; };
+      const open = mig('open.md', 1, 1, 'public.fn_a, public.orders');
+      const begin = (id, phase, p) => P.begin({ cwd: dir, phase, role: 'executor', id, plan: p, events: [], now: T0 });
+      const cases = [
+        [mig('same.md', 1, 2, 'public.fn_b'), '1', /both plans add migrations/],
+        [mig('none.md', 2, 1, ''), '2', /plan 2-01 has no db_objects/],
+        [mig('shared.md', 2, 2, 'public.fn_b, public.orders'), '2', /both plans change database object public\.orders/],
+        [mig('free.md', 2, 3, 'public.fn_b'), '2', null],
+      ];
+      cases.forEach(([p, phase, re], i) => {
+        for (const [first, second] of [[[open, '1'], [p, phase]], [[p, phase], [open, '1']]]) {
+          assert.ok(begin(`x${i}`, first[1], first[0]).lease);
+          const r = begin(`y${i}`, second[1], second[0]);
+          const cli = run(['plan', 'overlap', second[0], first[0]]);
+          if (re) { assert.match(r.error, re); assert.match(cli.stdout, re); } else assert.ok(r.lease);
+          assert.strictEqual(cli.status, re ? 1 : 0);
+          P.end({ cwd: dir, id: `x${i}`, events: [], now: T0 });
+          if (r.lease) P.end({ cwd: dir, id: `y${i}`, events: [], now: T0 });
+        }
+      });
+    });
     test('bare plan ids of decimal and lettered phases resolve to .planning/phases/<phase>-*/<id>-PLAN.md', () => {
       write('.planning/phases/413.1-seams/413.1-03-PLAN.md', '---\nphase: 413.1-seams\nplan: 03\nfiles_modified: [src/a.js]\n---\n');
       write('.planning/phases/418a-audit/418a-04-PLAN.md', '---\nphase: 418a-audit\nplan: 04\nfiles_modified: [src/b.js]\n---\n');
