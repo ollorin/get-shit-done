@@ -23,10 +23,11 @@ A class is a width on the web, and a device class, screen size, orientation, tex
 
 ## Choosing tests for a run
 
-1. A phase-end run holds the new tests, the changed tests and the tests that open a changed screen. A changed shared component adds the tests of the screens that show it.
-2. Every test a `scope:` line of the record names has a reason in the same record: `why: <spec> [<spec>...] # new | changed | opens <changed path>`. "Regression" is no reason. `scripts/run-selected-specs.mjs` checks the lines (`whyProblems`, `scripts/lib/why.mjs`): it refuses the run where `stack.ui_tests.require_why` is `true` and warns otherwise.
-3. After a fix, only the failed tests and those covering the fix run again.
-4. The whole suite runs once per milestone, on the final tree (`pre-pr-gates.md`).
+1. A phase-end run holds the new tests, the changed tests and the tests that check a changed screen. A changed shared component adds the tests of the screens that show it.
+2. Every phase runs this short set, always; the whole run belongs only to the checks before the PR. A test that only passes through a changed screen on its way to something else, a hub such as the home screen or the main list included (it opens, starts or lands there after a sign-in, and checks nothing the phase changed), waits for that whole run. A test that also checks something the phase changed stays; when in doubt, it stays. Decide by reading its assertions, not its file name. The record lists the waiting tests as not run. Because the selector picks such a test, it waits only through a `scope:` line on an active owner decision whose answer names the record (`ownerDecision`, `scripts/lib/review-record.mjs`): one standing project-wide decision serves every phase, and the roadmap runner adds each record's path to it before the run, never the phase itself. Without that decision the selection runs as it is.
+3. Every test a `scope:` line of the record names has a reason in the same record: `why: <spec> [<spec>...] # new | changed | opens <changed path>`. "Regression" is no reason. `scripts/run-selected-specs.mjs` checks the lines (`whyProblems`, `scripts/lib/why.mjs`): it refuses the run where `stack.ui_tests.require_why` is `true` and warns otherwise.
+4. After a fix, only the failed tests and those covering the fix run again.
+5. The whole suite runs once per milestone, on the final tree (`pre-pr-gates.md`).
 
 ## Time
 
