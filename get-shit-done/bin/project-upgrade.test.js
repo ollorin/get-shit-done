@@ -144,6 +144,38 @@ describe('project upgrade', () => {
     assert.deepStrictEqual([head(a.root), snapshot(a.root)], after);
   });
 
+  test('a committed hand edit of a view survives the upgrade and is named; a changed box or field alone is rendered from the store', () => {
+    const fx = fixture();
+    const [a, b] = fx.roots;
+    const roadmap = '# Roadmap\n\n## Milestones\n\n- **v1.0 Base** (in progress)\n\n## Phases\n\n- [ ] Phase 01: Start\n\n### Phase 01: Start\n\n**Goal:** begin\n';
+    for (const r of fx.roots) {
+      writeAt(r.root, '.planning/STATE.md', '# Project State\n\n## Current Position\n\nPhase: 01 of 01 (Start)\nStatus: executing\n\n## Notes\n\nold note\n');
+      writeAt(r.root, '.planning/ROADMAP.md', roadmap);
+      git(r.root, 'add', '-A');
+      git(r.root, 'commit', '-q', '-m', 'planning');
+    }
+    assert.strictEqual(run(fx).exitCode, 0);
+    const read = (r, f) => fs.readFileSync(path.join(r.root, '.planning', f), 'utf8');
+    const change = (r, f, from, to) => {
+      assert.ok(read(r, f).includes(from), `${f} has ${from}`);
+      writeAt(r.root, `.planning/${f}`, read(r, f).replace(from, to));
+    };
+    change(a, 'ROADMAP.md', '**Goal:** begin', '**Goal:** begin\n**Lane:** web');
+    change(a, 'STATE.md', 'old note', 'new note');
+    change(b, 'ROADMAP.md', '- [ ] Phase 01', '- [x] Phase 01');
+    change(b, 'STATE.md', 'Status: executing', 'Status: stale');
+    for (const r of fx.roots) git(r.root, 'commit', '-q', '-am', 'by hand');
+    const edited = ['ROADMAP.md', 'STATE.md'].map((f) => read(a, f));
+
+    const second = run(fx);
+    assert.strictEqual(second.exitCode, 0, second.lines.join('\n'));
+    assert.deepStrictEqual(['ROADMAP.md', 'STATE.md'].map((f) => read(a, f)), edited);
+    assert.match(second.lines.join('\n'), /alpha: kept \.planning\/STATE\.md, \.planning\/ROADMAP\.md/);
+    assert.doesNotMatch(second.lines.join('\n'), /beta: kept/);
+    assert.match(read(b, 'ROADMAP.md'), /- \[ \] Phase 01/);
+    assert.match(read(b, 'STATE.md'), /Status: executing/);
+  });
+
   test('a rerun after a failure past the adopt still commits the generated views; an uncommitted hand edit of a view refuses first', () => {
     const fx = fixture();
     const [a] = fx.roots;

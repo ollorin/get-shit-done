@@ -177,7 +177,7 @@ function applyProject({ name, root }, planned, ctx) {
   }
   const commit = commitPaths(root, paths, ctx.message, created);
   const gap = backupUntracked(root, STATE_BACKUP_PATHS, commitDocsOf(root));
-  return commit.error === undefined ? { commit, gap } : { error: problem(name, commit.error) };
+  return commit.error === undefined ? { commit, gap, kept: adopted.out.kept ?? [] } : { error: problem(name, commit.error) };
 }
 
 const refusal = (lines) => ({ exitCode: 1, lines, commits: [] });
@@ -232,6 +232,7 @@ function upgradeAll(opts = {}) {
   const lines = [
     ...results.map((r) => (r.error ? `FAILED ${r.error}` : `${r.project.name}: ${r.commit.committed ? `committed ${r.commit.sha}` : r.commit.note}`)),
     ...results.filter((r) => r.gap).map((r) => `${r.project.name}: backup_untracked ${r.gap.backup_untracked.join(', ')}: ${r.gap.fix}`),
+    ...results.filter((r) => r.kept?.length > 0).map((r) => `${r.project.name}: kept ${r.kept.map((v) => `.planning/${v}`).join(', ')}: text the GSD store does not know; \`gsd-tools state migrate\` in ${r.project.root} imports it`),
     ...checks.flatMap(doctorLines),
   ];
   const ok = results.every((r) => !r.error) && checks.every((c) => c.exitCode === 0);

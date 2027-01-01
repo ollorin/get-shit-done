@@ -3046,6 +3046,8 @@ function cmdStateMigrate(cwd, raw) {
   return output(answer.out, raw, undefined, answer.exitCode ?? 0);
 }
 
+const unview = (text) => (text !== null && text.startsWith(`${VIEW_MARKER}\n`) ? text.slice(VIEW_MARKER.length + 1) : text);
+
 // Imports STATE.md, ROADMAP.md, the decision ledger and the legacy state files; a refusal is a value, never an exit.
 function migrateState(cwd) {
   const decisions = require('./decisions.js');
@@ -3056,7 +3058,6 @@ function migrateState(cwd) {
     const p = path.join(planningDir, name);
     return fs.existsSync(p) ? fs.readFileSync(p, 'utf-8') : null;
   };
-  const unview = (text) => (text !== null && text.startsWith(`${VIEW_MARKER}\n`) ? text.slice(VIEW_MARKER.length + 1) : text);
   const refuse = (file, reason) => ({
     out: { error: `${file}: ${reason}`, hint: 'fix the file, then rerun gsd-tools state migrate' }, exitCode: 1,
   });
@@ -3219,14 +3220,39 @@ function cmdStateRender(cwd, raw) {
     : { out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } })));
 }
 
-// `project upgrade`: imports a pre-store project once (STATE.md present, no view:STATE.md in the store) and renders the views.
+// The view files whose text the store does not know: a render would drop it. Phase boxes, STATE fields and STATE lists belong
+// to the store and never count; a STATE.md the parser refuses counts.
+function editedViews(db, cwd) {
+  const disk = (name) => {
+    const file = path.join(cwd, '.planning', name);
+    return fs.existsSync(file) ? unview(fs.readFileSync(file, 'utf-8')) : null;
+  };
+  const unboxed = (text) => text.replace(/^- \[x\] (?=Phase \d)/gm, '- [ ] ');
+  const roadmapText = disk('ROADMAP.md');
+  const template = roadmapTemplate(db);
+  const stateText = disk('STATE.md');
+  const proseOf = (text) => (parseStateText(text).template ?? text).split('\n')
+    .filter((l) => l.trim() !== '' && !/^\{\{list:\w+\}\}$/.test(l) && !STATE_NONE_LINES.includes(l.trim()));
+  const known = new Set(stateText === null ? [] : proseOf(unview(stateFileText(db))));
+  return [
+    ...(stateText !== null && proseOf(stateText).some((l) => !known.has(l)) ? ['STATE.md'] : []),
+    ...(roadmapText !== null && template !== null && unboxed(roadmapText) !== unboxed(template) ? ['ROADMAP.md'] : []),
+  ];
+}
+
+// `project upgrade`: imports a pre-store project once (STATE.md present, no view:STATE.md in the store) and renders the views,
+// except those with edits the store does not know: they stay as they are and come back in `kept`.
 function adoptState(cwd) {
   const none = { out: { rendered: [] } };
   if (!fs.existsSync(path.join(cwd, '.planning', 'STATE.md'))) return none;
   const known = runStore(cwd, (db) => ({ out: stateTemplate(db) !== null }));
   if (known.exitCode) return known;
   const migrated = known.out ? known : migrateState(cwd);
-  return migrated.exitCode ? migrated : runStore(cwd, (db, store) => store.tx(db, () => ({ out: { rendered: renderViews(db, cwd, ['STATE.md', 'ROADMAP.md', 'DECISIONS.md']) } })));
+  return migrated.exitCode ? migrated : runStore(cwd, (db, store) => store.tx(db, () => {
+    const kept = editedViews(db, cwd);
+    const views = ['STATE.md', 'ROADMAP.md', 'DECISIONS.md'].filter((v) => !kept.includes(v));
+    return { out: { rendered: renderViews(db, cwd, views), kept } };
+  }));
 }
 
 function cmdStateSnapshot(cwd, raw) {
