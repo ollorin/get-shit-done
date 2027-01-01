@@ -26,9 +26,7 @@ paths:
 **WARNING:** If code depends on a table, RPC, or enum value, that object MUST be created by a
 committed migration in `apps/api/migrations/` — not a manual `psql`/Studio statement, a seed file,
 or something "already in the local DB". CI replays every migration from an empty volume; a local
-stack does not (`supabase start` reuses the existing volume and has drifted before — 333 of 356
-migrations applied — while hand-patched objects kept local tests green). Incidents:
-`.planning/audit/GRANTS-DIAGNOSIS.md`, `.planning/audit/CI-INTEGRATION-DIAGNOSIS.md`.
+stack does not: `supabase start` reuses the existing volume and drifts.
 
 **Before claiming a phase that adds/changes schema is done:**
 
@@ -39,8 +37,9 @@ migrations applied — while hand-patched objects kept local tests green). Incid
    run before a reset proves nothing.
 3. Any raw `psql`/Studio DDL run locally is captured in a migration in the same session, before
    the next test.
-4. Recreating a view or function (`DROP` + `CREATE`) re-adds every `GRANT` in the same migration —
-   recreation drops the ACL.
+4. Recreating a view or function (`DROP` + `CREATE`) drops its ACL. The same migration re-adds the
+   grants the live catalog shows before the drop (`aclexplode`), read after a fresh `db reset`, never
+   the GRANT text of a baseline or earlier migration: a later one may have revoked it.
 
 ## RLS (Row Level Security)
 
@@ -61,7 +60,7 @@ CREATE POLICY "service_role full access" ON my_schema.my_table
 to any role and a `BEFORE UPDATE OR DELETE` trigger that raises. Enforce it on the base table,
 never on one view over it.
 
-Ledger and balance tables get no INSERT/UPDATE/DELETE/TRUNCATE grant to any application role and no default privilege (writers are postgres-owned SECURITY DEFINER RPCs); a status column has an allow-listed transition trigger. No new migration grants TRUNCATE (or `ALL` on tables, default privileges included) to an application role (`findTruncateGrants`, `scripts/migration-security-gate.ts:816`; live ATK-L8-28, `attack/l8-db-plane/r2-privilege.ts`).
+Ledger and balance tables get no INSERT/UPDATE/DELETE/TRUNCATE grant to any application role and no default privilege (writers are postgres-owned SECURITY DEFINER RPCs); a status column has an allow-listed transition trigger. No new migration grants TRUNCATE (or `ALL` on tables, default privileges included) to an application role (`findTruncateGrants`, `scripts/migration-security-gate.ts:181`; live ATK-L8-28, `attack/l8-db-plane/r2-privilege.ts`).
 
 ## PostgreSQL Role Grant Policy (SECURITY CRITICAL)
 
@@ -127,7 +126,7 @@ a view.
 
 **Before `CREATE TABLE`, search for an existing table serving the same purpose**
 (`zg query "CREATE TABLE"` plus the keyword; audit/log/event/history tables are the usual
-duplicate) — a duplicate `public.config_audit_log` once shadowed `configuration_management.audit_log`.
+duplicate).
 
 ## New PostgreSQL Schema Checklist (MANDATORY — 42501 / 42883 if skipped)
 
@@ -154,11 +153,9 @@ with PGRST202.
 
 ## Seed Config Values
 
-**WARNING:** `seed/001_configurations.sql` (not applied by `db reset`: `apps/api/supabase/config.toml:70` `sql_paths` lists only 007 and `seed.sql`; applied separately per `docs/migrations/local-workflow.md`) must use real local values for
-`cache_invalidation_function_url`. No seed inserts a `service_role_key` configuration row since 404-09; the
-demo key exists only as the vault secret `SUPABASE_SERVICE_ROLE_KEY` in the local-only
-`seed/007_local_vault_secrets.sql`. The games_catalog cache-invalidation triggers no longer exist
-(dropped by `20261201040000_412_games_catalog_guc_trust_and_cache_trigger_drop.sql:104-107`).
+**WARNING:** `seed/001_configurations.sql` (not applied by `db reset`: `apps/api/supabase/config.toml:70` `sql_paths` lists 007, `seed.sql` and `seed/dev/*.sql`; applied separately per `docs/migrations/local-workflow.md`) must use real local values for
+`cache_invalidation_function_url`. No seed inserts a `service_role_key` configuration row; the
+demo key exists only as a vault secret in the local-only `seed/007_local_vault_secrets.sql`.
 
 ## Deleting a `configurations` row requires `set_rollback_mode()`
 
@@ -185,8 +182,8 @@ precondition and refuses on mismatch.
 
 ## RPC Function Parameters and Names (RECURRING BUG)
 
-**WARNING:** wrong parameter names fail silently with generic errors (once 100% of auth in
-production). Before calling an RPC, read its signature from the defining migration
+**WARNING:** wrong parameter names fail silently with generic errors. Before calling an
+RPC, read its signature from the defining migration
 (`zg query "CREATE OR REPLACE FUNCTION <name>"`; the LAST definition wins) or `\df`, and match
 every `p_*` name exactly. Column, enum and function names in TS service types, queries, seeds and
 fixtures are derived from migrations, never guessed — a name with no `CREATE` behind it is a
@@ -210,9 +207,18 @@ before the check; an idempotent-replay lookup happens under that lock, not befor
 or a state transition checks the affected-row count; zero rows is a refusal, never success. A
 state change and its audit row are one statement or one transaction.
 
+**An automatic write never loosens or re-labels an operator's rejection or hold,** whatever outcome the
+job, webhook or provider result carries (`kyc.substatus_write_refusal`); a stricter automatic result
+still applies over an operator approval.
+
+**A RAISE undoes its own evidence:** a marker, alert row, expiry or repair that must survive a refusal
+is never written in the transaction that then raises; return a refusal, or write it separately.
+
+**PostgREST truncates silently at `max_rows`** (`apps/api/supabase/config.toml`): a read that feeds
+a sum, count, exclusion set or export pages until an empty page, or aggregates in SQL.
+
 **Consistent lock ordering:** multi-row locks are taken in a deterministic order independent of
-caller input. Example (400-42): two-player settlement credits lock both `player_balances` rows in
-ascending `player_id` before the first leg (`apps/api/retired-migrations/20261023220000_400_pvp_settlement_lock_order_and_sweep_atomicity.sql:137-151`).
+caller input (two-player settlement locks both `player_balances` rows in ascending `player_id`).
 
 **Minimize lock hold time:** merge mutations to the same row into one statement.
 
@@ -257,8 +263,6 @@ DO $$ BEGIN
 END $$;
 ```
 
-Repo examples: `20260611001000_cron_guards_and_sql_fixes.sql:105`, `20260320000100:573-584`.
-
 pg_cron/pg_net callers use `monitoring.cron_service_post` / `cron_signed_post` (single-use ticket); never put a service key in headers or a `configurations` row (G13i, `privilege-surface-g1.integration.test.ts:1011`).
 
 **Set-based over row-by-row:** batch scans and cron jobs use set-based CTEs
@@ -281,13 +285,17 @@ finished.
 
 **INSERT idempotency:** `INSERT ... ON CONFLICT (key) DO NOTHING` (or `DO UPDATE`), never
 `IF NOT EXISTS (SELECT …) THEN INSERT`. A `unique_violation` handler applies the same binding checks
-as the main path.
+as the main path. The conflict target repeats the unique index's columns, expressions and `WHERE`
+exactly (else 42P10).
 
 **Index-friendly predicates:** never wrap an indexed column in a function in WHERE
 (`DATE(created_at)`, `LOWER(email)`) — use ranges or an expression index.
 
 **No `CONCURRENTLY` in migrations:** every migration runs inside a transaction, so
 `CREATE INDEX CONCURRENTLY` fails. Use `CREATE INDEX IF NOT EXISTS`.
+
+**Migrations deploy before the edge code that uses them:** never arm a cutover from apply-time
+`now()`; an operator action or the new code sets it once that code is live.
 
 ## Column/Function Removal Migrations
 
@@ -305,8 +313,8 @@ functions — and confirm the object exists in the current schema.
 5. Recreate the views without the column (`DROP` + `CREATE`, never `CREATE OR REPLACE VIEW` —
    Postgres refuses to drop view columns).
 6. Recreate the INSTEAD OF triggers.
-7. Restore exactly the grants the view had before, per the grant policy above —
-   no anon/authenticated grant the guard's `ALLOWLIST` lacks.
+7. Restore exactly the grants the live catalog showed before the drop (read after a fresh `db reset`),
+   per the grant policy above — no anon/authenticated grant the guard's `ALLOWLIST` lacks.
 
 **Also sweep application code:** RPC signatures, seed INSERTs, TS types and SELECTs, INSTEAD OF
 trigger bodies, and view definitions. One missed reference cascades across the whole

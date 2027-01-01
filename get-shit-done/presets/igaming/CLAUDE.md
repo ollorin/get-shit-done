@@ -3,8 +3,9 @@
 **Before asserting anything about how this code behaves, trace it to the actual source and cite
 `file:line`.** Applies to your own claims, to another agent's report, to a tool's error message,
 and to this repo's own docs — a document describing a behaviour is not evidence the behaviour
-exists. The same holds for the comments, docs and threat models you write: cite the enforcing
-`file:line` or symbol, and an edit that moves behaviour updates every sentence describing it.
+exists. The same holds for the comments, docs and threat models you write: name the enforcing symbol
+or test, not a line number (lines drift; `file:line` is for reports and evidence), and an edit that
+moves behaviour updates every sentence describing it.
 If you cannot trace it, say "unverified" and name the exact probe that would settle it.
 Never fill the gap with a plausible-sounding cause. State plainly when a trace disproves a claim,
 including one of your own.
@@ -116,30 +117,28 @@ the GitHub API). Full usage and CI Failure Digest / artifact details: `docs/deve
 
 Delegate substantial tasks to subagents. **Every spawn passes `model` explicitly** (alias only, never
 a model ID): agent definitions with no `model:` line (gsd-planner, gsd-plan-checker, gsd-debugger)
-run on the model you pass, never a default. Pick the cheapest tier that does the job correctly and escalate only for
+inherit the spawner's tier. Pick the cheapest tier that does the job correctly and escalate only for
 a stated reason; a batch where every agent is on the top model "to be safe" is a defect.
 
 | Tier | Use for |
 |---|---|
-| `haiku` | Default implementer (`gsd-executor`: features, multi-file changes, fixes, tests, migrations, edge handlers; the top-model plans are already decomposed, every task carries a full acceptance row, risk-domain tasks included). Test/lint/type-check/build/git/log runs via `subagent_type: "gsd2-runner"` (Bash+Read, no CLAUDE.md load, ~4k-token start vs ~25k). File/config lookups, SUMMARY.md, STATE.md, changelog. |
+| `haiku` | Default implementer (`gsd-executor`, `gsd-test-writer`: features, multi-file changes, fixes, tests, migrations, edge handlers; the top-model plans are already decomposed, every task carries a full acceptance row, risk-domain tasks included). Test/lint/type-check/build/git/log runs via `subagent_type: "gsd2-runner"` (Bash+Read, no CLAUDE.md load, ~4k-token start vs ~25k). File/config lookups, SUMMARY.md, STATE.md, changelog. |
 | `sonnet` | ALL coordinators (roadmap / phase / death-resume; the top model only when the CEO asks); they orchestrate, the top-model work runs in separate dispatches. The test steward (once per phase), the docs-updater (once per phase, before the mechanical gates) and the fix re-check. `gsd-plan-checker`. Implementation only when the task tag says `sonnet` with the reason the spec cannot be complete, or after Haiku failed the same task twice. |
 | top model | Config `models.top` (init fields `ruling_model`, `ruling_model_fallback`; an alias the CEO sets, `fable` or `opus`; one spawn rejected for availability retries once on `models.top_fallback` and says so). The planner (every plan); round-1 plan-checks for risk-domain plans; architecture and API contract changes; DB schema design; cross-subsystem root-cause analysis (one debugger after a sonnet task failed twice); the final phase review merged with verification (`gsd-verifier`); the milestone audit; rulings. |
 
-**High-stakes domains:** auth, money movement / payments, fraud/AML, KYC gates, RNG/fairness, game
-configs, complex game logic, game UI/UX; the ROADMAP phase line `**Risk domains:**` names them as
-tokens of `project.risk_domains` (or `none`), and every unfinished high-stakes phase carries one.
-Plan, implementation and review are separate dispatches, never one agent reviewing its own work: a
-top-model plan, a Haiku implementer (escalated per the table), then the final top-model review of
-the diff against the plan.
+**Top model:** the Fable allowance is exhausted; every top-model dispatch (planner, final review, phase verifier, audit, rulings) uses `model: "opus"` (`.planning/config.json` `models.top`). Sonnet/Haiku tiers are unchanged; the parallelism ceiling and the no-all-high-tier-batch rule still apply.
 
-**Review:** one independent final pass on the top model, merged with verification, recorded in
-`{N}-REVIEW.md` (`passes`, `open_critical_high`, `ruled_by`). Risk-domain phases: pass 1, ONE fix
-dispatch, a fresh independent pass 2 on the fixed tree, one more fix, ONE Sonnet re-check of the fix
-commits, ONE top-model ruling for what stays open at CRITICAL/HIGH (`get-shit-done/references/rigour.md`
-rules 11, 12). Every severity is fixed; defer only what the ruling marks "no business value". The
-executor writes test and code in one dispatch and runs only its task's and touched modules' tests;
-the full suite runs once per phase in the gates; readers and neighbours of changed behaviour are
-fixed in the same task.
+**High-stakes domains:** auth, money movement / payments, fraud/AML, KYC gates, RNG/fairness, game
+configs, complex game logic, game UI/UX. Plan, implementation and review are separate dispatches,
+never one agent reviewing its own work: a top-model plan (RNG/money/authz plans carry an adversary-view
+section: what an anonymous or authenticated caller can read mid-round), a Haiku implementer
+(escalated per the table), then the final top-model review of the diff against the plan.
+
+**Review:** the phase's one independent review is the final pass on the top model, merged with
+verification (risk-domain work: a second independent top-model pass on the fixed tree after the first
+fix). Then ONE fix dispatch, ONE Sonnet re-check of the last fix commits, and ONE top-model ruling for
+what stays open at CRITICAL/HIGH (`get-shit-done/references/rigour.md` rules 10-12). Plan-check takes at most 2
+rounds. The final pass also applies the path-targeted rules in `.claude/rules/` that match the touched files (see the Domain Rules table).
 
 **The top model runs at:** (1) every plan; (2) the final review pass(es) and the phase-end
 `gsd-verifier` (one dispatch); (3) rulings; (4) the milestone audit.
@@ -235,6 +234,7 @@ Path-targeted rules auto-load from `.claude/rules/`:
 | `module-structure.md` | apps/api/libs, apps/api/functions | 500-LOC ceiling, cohesion-over-line-count, decomposition patterns |
 | `bonus-system.md` | `apps/api/functions/bonus/**`, `apps/api/migrations/*bonus*.sql`, `apps/{player,operator}-web/src/components/bonus/**` | Bonus system rules |
 | `pre-pr-quality-gates.md` | `scripts/preflight.sh`, coverage gate files, `.github/workflows/**` | Pre-PR gate rules (preflight, coverage) |
+| `ui-test-cost.md` | `apps/e2e-charlotte/**`, `mobile/**`, `.planning/phases/**` | Cost of UI tests: what to write, which to run per phase |
 | `qa-exemptions.md` | `.planning/**` | UI QA exemption rules for infrastructure-only phases |
 | `shared-stack.md` | `scripts/stack-lock.*`, `scripts/run-integration-tests.sh`, `scripts/preflight.sh`, `supabase/**` | Shared local stack lock protocol |
 | `guard-authoring.md` | `scripts/validation/**`, `.github/workflows/**`, `apps/e2e-charlotte/runner/reset.ts` | Comment-stripped extraction, parse-or-fail telemetry, canary corpus + demonstrated-failure requirement for every new guard |

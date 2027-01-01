@@ -98,5 +98,3 @@ existing characterization test suite as the proof that the split changed nothing
 - Gate implementation: `scripts/fp-gate.ts` (`countOversizeFiles`, `oversizeFiles` rule)
 - Gate config: `scripts/fp-gate-config.json` (`locThreshold`, `scanRoots`, `rules`)
 - Gate baseline: `scripts/fp-violation-baseline.json` (per-domain grandfathered counts)
-- Split precedent: `.planning/phases/286-wave-c-god-module-decomposition/286-S07-SUMMARY.md`,
-  `.planning/phases/286-wave-c-god-module-decomposition/286-S09-SUMMARY.md`

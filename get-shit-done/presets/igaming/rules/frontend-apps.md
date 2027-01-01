@@ -19,18 +19,18 @@ UI E2E lives in `apps/e2e-charlotte` (`cd apps/e2e-charlotte && deno task test`)
 
 ## Shared Patterns
 
-Both player-web and operator-web share:
-- Next.js framework
-- Common testing approach
-- Similar directory structure
 - **Money display: render through `formatMoney(value, currency, minorUnit)` with the row's currency and the API's registry minor unit; no literal currency symbol, no hard-coded decimals, never a total across currencies.**
 
 ## Runtime Boundaries
 
 - Validate realtime and API payloads at runtime before use — a TypeScript cast is not a check.
+- Each client request and response schema has a test against the handler's real output or parser: field
+  names, sparse and empty rows, and every success status (a 202 included).
 - Every fetch has a timeout; every timer, subscription and notifier is disposed on unmount.
 - Effects key on change identity, not value truthiness; form coercion (`z.coerce`) never turns an untouched field into `0`, and unparseable JSON is an error, never `{}`.
 - An idempotency key is generated once per logical submit and reused on retry, never per click.
+  No HTTP answer or a 5xx keeps the key; a pending 4xx whose same-key retry is safe is listed by name in
+  `RETAIN_CODES` (`idempotency-key.ts`); there is no suffix rule (`SPIN_OUTCOME_PENDING` clears).
 - Hidden state that changes an action's outcome (pending erasure, active hold) is shown before the action.
 
 ## Testability Contract
@@ -41,9 +41,6 @@ Every UI component that represents an **application state** (loading, success, e
 
 **Status transitions:** Use `data-{name}={value}` attributes for Playwright assertions instead of relying on text content:
 ```jsx
-// ❌ BAD: No testid, hard to target in E2E
-<div className="error">Transaction failed</div>
-
 // ✅ GOOD: Testid + data attribute
 <div data-testid="transaction-status-error" data-status="failed">
   Transaction failed

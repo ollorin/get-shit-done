@@ -14,7 +14,7 @@ const { mergeSettings } = require('./project-deploy-settings.js');
 
 const PRESET = path.join(__dirname, '..', 'presets', 'igaming');
 const IGAMING_ROOT = '/Users/ollorin/igaming-platform';
-const PIN_SHA = 'bf568e3fae28317f8df4537cf50a88a19868c075';
+const PIN_SHA = '9b61cb454071b13bf729fad991124ebdc61384dd';
 const GOLDEN_REPO = process.env.GSD_IGAMING_REPO || IGAMING_ROOT;
 const pinnedGit = (root, args) => execFileSync('git', ['-C', root, ...args], { maxBuffer: 1 << 26 });
 
@@ -57,8 +57,8 @@ function hashLines(file) {
   return m;
 }
 
-// golden.sha256: the pinned igaming bytes. overrides.sha256: the deployed bytes of the files the preset
-// changes on purpose (the models.top design); every other entry must equal the pin.
+// golden.sha256: the pinned igaming bytes. overrides.sha256: the deployed bytes of the one file the preset
+// changes on purpose (the settings file); every other entry must equal the pin.
 const golden = () => hashLines('golden.sha256');
 const overrides = () => hashLines('overrides.sha256');
 const deployedSha = (dest) => overrides().get(dest) ?? golden().get(dest) ?? (SHARED.includes(dest) ? sha(fs.readFileSync(path.join(BASE, dest))) : undefined);
@@ -91,7 +91,7 @@ describe('igaming preset snapshot (agnostic-C1)', () => {
       assert.strictEqual(f.capability, null);
     }
     const readme = fs.readFileSync(path.join(PRESET, 'README.md'), 'utf8');
-    assert.ok(readme.includes('bf568e3fae28317f8df4537cf50a88a19868c075'), 'README must name the full pinned SHA');
+    assert.ok(readme.includes('9b61cb454071b13bf729fad991124ebdc61384dd'), 'README must name the full pinned SHA');
     assert.ok(!readme.includes('## Redactions') && !readme.includes('<redacted:'), 'README must not describe redactions');
   });
 
@@ -205,8 +205,8 @@ describe('igaming preset snapshot (agnostic-C1)', () => {
     }
   });
 
-  test('G8 overrides are exactly CLAUDE.md and the settings file, each a known golden entry', () => {
-    assert.deepStrictEqual([...overrides().keys()].sort(), [SETTINGS_DEST, 'CLAUDE.md']);
+  test('G8 the only override is the settings file, a known golden entry', () => {
+    assert.deepStrictEqual([...overrides().keys()].sort(), [SETTINGS_DEST]);
     for (const d of overrides().keys()) assert.ok(golden().has(d), `override without golden entry: ${d}`);
   });
 
@@ -223,13 +223,7 @@ describe('igaming preset snapshot (agnostic-C1)', () => {
     }
   });
 
-  test('G9 the deployed CLAUDE.md and settings carry the models.top design and none of the removed concepts', () => {
-    const claude = fs.readFileSync(path.join(PRESET, 'CLAUDE.md'), 'utf8');
-    assert.match(claude, /`models\.top`/);
-    for (const gone of [/Fable allowance/, /inherit the spawner's tier/, /adversary-view/, /batched diff review/, /gsd-test-writer`: features/, /`gsd-planner` \/ `gsd-plan-checker` outside/]) {
-      assert.doesNotMatch(claude, gone, String(gone));
-    }
-    assert.match(claude, /\*\*Risk domains:\*\*/);
+  test('G9 the deployed settings carry none of the removed model-profile concept', () => {
     for (const f of ['settings.fragment.json', 'settings.snapshot.json']) {
       assert.ok(!fs.readFileSync(path.join(PRESET, f), 'utf8').includes('MODEL_PROFILE'), f);
     }

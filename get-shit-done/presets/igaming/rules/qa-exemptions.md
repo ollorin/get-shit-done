@@ -18,7 +18,6 @@ UI QA is exempt for phases that:
 3. Have no impact on frontend rendering, navigation, state, or UX
 
 ### Examples (UI QA exempt):
-- Phase 235 (Parallel Runner): Creates scripts/run-integration-tests.sh, updates .github/workflows/pr-validation.yml, creates docs and registries
 - Testing infrastructure improvements: New test runners, CI configurations, test utilities
 - Backend build optimization: Bundler configs, transpiler improvements, no UI impact
 
@@ -46,7 +45,3 @@ ui_qa_ran: false  # Infrastructure phase — no .tsx/.jsx files produced
 ```
 
 This signals to the verifier that the exemption rule was applied, not forgotten.
-
----
-
-*Exemption rule established: Phase 235 Gap Closure*

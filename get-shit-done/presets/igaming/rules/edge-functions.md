@@ -34,14 +34,8 @@ Never use relative paths to libs. Always use `@igaming/*` bare specifiers.
 }
 ```
 
-Also create `functions/your-new-function/deno.json`:
-```json
-{
-  "importMap": "../import_map.json"
-}
-```
-
-Both steps are required. Missing either causes silent CI failures.
+Also create the function's own `deno.json` (see "Per-Function deno.json" below). Missing either
+step causes silent CI failures.
 
 ## CI Import Map — ONE Source of Truth (generated, never hand-edited)
 
@@ -63,7 +57,8 @@ Both steps are required. Missing either causes silent CI failures.
 - `.github/workflows/deploy-staging.yml` (deploy-functions job) — "Check import-map freshness"
 - `scripts/preflight.sh` (`run_backend_checks`) — before any Docker/Supabase stack starts
 
-**No more hand-copied heredocs:** CI workflows no longer write their own `import_map.json`. The Docker edge runtime needs paths relative to `supabase/functions/` (where files are copied), and the committed `apps/api/functions/import_map.json` already has exactly those `../libs/...` paths — the workflows' `cp -r functions supabase/functions` step carries the generated file verbatim. Unit-test the transform via `scripts/gen-import-map.test.ts`.
+Workflows copy the generated file verbatim; never write an `import_map.json` inside a workflow. The
+transform is unit-tested in `scripts/gen-import-map.test.ts`.
 
 ## Middleware Pattern
 
@@ -151,34 +146,24 @@ await supabase.schema('kyc' as never).rpc('kyc_get_player_status', { p_player_id
 
 The `as never` cast is required because the Supabase TypeScript client types only include the `public` schema in their generics. It is not a type error workaround — it is the correct usage for non-public schemas.
 
-This applies to all three call types:
-- `.rpc('fn_name', params)` — RPCs in non-public schemas
-- `.from('table_name').select()` — tables directly exposed in non-public schemas (rare; prefer public views)
+The same qualifier applies to `.from('table_name')` on a table exposed in a non-public schema (rare; prefer public views).
 
 **Cross-reference:** Before using schema-qualified calls, also ensure the schema is registered in `config.toml` and has `GRANT USAGE` — see the "New PostgreSQL Schema Checklist" in `database.md`.
 
 ## Operator Auth in Edge Functions
 
-Operator endpoints use `handleOperatorSecureRequest()` from `middleware.ts`, NOT the player `handleSecureRequest()`.
+Operator endpoints use `handleOperatorSecureRequest()` from `@igaming/infrastructure`, NOT the player `handleSecureRequest()`.
 
 ```typescript
-// ✅ CORRECT: Operator endpoint with role-based access
-import { handleOperatorSecureRequest } from '@igaming/infrastructure'
+// ✅ CORRECT: `cs` is the function's ClientSourceConfig, then endpoint group, access level, handler
+handleOperatorSecureRequest(req, cs, 'payments', 'write', handler) // mutation
+handleOperatorSecureRequest(req, cs, 'payments', 'read', handler)  // GET
 
-// In the serve() router:
-if (method === 'POST') {
-  return handleOperatorSecureRequest(req, 'payment-operations', 'write', handler)
-}
-if (method === 'GET') {
-  return handleOperatorSecureRequest(req, 'payment-operations', 'read', handler)
-}
-
-// ❌ WRONG: Using player auth for operator endpoints (returns 401 for operator tokens)
-return handleSecureRequest(req, handler, AuthMode.ADMIN_REQUIRED)
+// ❌ WRONG: player auth on an operator endpoint (returns 401 for operator tokens)
+handleSecureRequest(req, handler, AuthMode.ADMIN_REQUIRED)
 ```
 
-**Endpoint groups** (must match `EndpointGroup` type in `role-permissions.ts`):
-`operator-management`, `games-crud`, `configurations`, `payment-operations`, `payment-processors`, `wallet-management`, `kyc`, `responsible-gaming`, `player-management`, `audit-log`, `rg-risk-alerts`
+**Endpoint groups** are the members of the `EndpointGroup` type in `role-permissions.ts`; read them there, never from a copy.
 
 **Access levels**: `'write'` (full CRUD) or `'read'` (read-only). The `ROLE_PERMISSION_MAP` in `role-permissions.ts` is the single source of truth.
 
@@ -202,12 +187,26 @@ The realtime system has two distinct token types. Using the wrong one returns 40
 **Security completeness:** A handler with partial security gates is effectively unsecured — a missing gate bypasses all subsequent ones. Every verification mechanism (auth, signature, field validation, rate limit) must be present before any handler ships, and every new route ships a no-token refusal test.
 
 **Gates fail closed:** every security- or money-gating read treats a returned `error`, an absent value, NULL, an unknown status or a literal default as DENY. Status gates are allow-lists, never deny-lists (a new status must not pass by default). A config whose absence changes a security property refuses at boot outside an explicit test-env set. A query result is never destructured without its `error`: `const { data } = await <query>` turns a read fault into a miss.
+Plain Redis client methods swallow a fault into a miss (`null`, `false`, `0`): a safety read or a
+one-time-code burn uses the `*Checked` variant and denies on its error.
 
 **Outage is not an answer:** a dependency fault or timeout and a domain refusal are distinct typed outcomes. An outage maps to 503 — never to "expired", "not configured", "no 2FA", `allowed: true`, or a zeroed 200.
 
 **Outcome-unknown is possibly-committed:** every network call has a deadline. After a timeout or ambiguous write/dispatch, no refund, reserve release, fallback processor, or auto-expiry runs until a definitive outcome is recorded; a retry reuses the persisted idempotency key.
+supabase-js returns a transport failure as `{ error }` with an empty `code` instead of rejecting: a
+returned error without an SQLSTATE is outcome-unknown, never "not committed" (`writeOutcome`,
+`functions/shared/db-fault-response.ts`).
 
 **One auth gate, every path:** account-status and second-factor checks live in one shared module called by every session-minting path (password, 2FA, phone, social, magic link, refresh). Credential proof precedes any account-state disclosure; send and verify share one account-level attempt cap; a status that forbids login revokes live sessions. A step-up grant reads the session epoch, so terminate-all revokes it (g23 S2). Unauthenticated routes throttle per source resolved from trusted proxy hops — never a client-writable header or one global bucket.
+
+**A revoked session is never servable again:** a session cache write that follows a DB read re-reads
+the row after the write, and deletes the entry unless the row is still live (`serveIfStillLive`,
+`session-validate.ts`). A logout or revoke answers success only when every step landed, and a repeat
+redoes every step instead of stopping at "already ended".
+
+**Same-kind money paths carry the same gates:** every route and RPC that stakes, grants, withdraws or
+redeems applies each account-status, RG and KYC gate that others of its kind apply, and a test
+enumerates those sites so a new one without the gate fails.
 
 **One owner per primitive:** an allowlist, predicate, codec, cache-key builder, or pinned constant has one module; other layers import it, and a TS/SQL twin shares a parity test. Validators, service types, and client unions derive from the DB enum (`z.enum` ⊆ PG enum: g23 S3).
 
@@ -218,6 +217,10 @@ The realtime system has two distinct token types. Using the wrong one returns 40
 **Third-party shapes are traced, not invented:** a webhook/vendor payload parser and its fixtures are built from the vendor's documented example; every `rpc()` name resolves to a migration `CREATE`.
 
 **Every money event has a consumer:** a durable money-state event names its consumer; a critical alert goes through the alert transport and a test asserts it leaves the process (`console.error` is not an alert).
+An alert's dedup key names every dimension of its subject (currency, player, account). Where the payload
+accepts `dedup_ttl_seconds` (`TechnicalAlertPayload`), a scheduled job sets it to at least its period
+(default 300 s, `alerting-dedup.ts`). A scheduled check's result has a named reader; a result nobody
+reads is not a control.
 
 **Manual money movement is four-eyes:** an operator credit or debit is filed by one operator and applied by another (`SELF_APPROVAL_FORBIDDEN`), authority is re-derived at apply time, and the policy that bounds it is a money-config key (`is_money_config_key` and its TS mirror), never a plain RBAC write flag.
 
@@ -240,8 +243,11 @@ The realtime system has two distinct token types. Using the wrong one returns 40
 **Shared resources as singletons:** Expensive-to-create clients (DB connections, HTTP clients) must be module-level singletons, not per-request instances.
 
 **Multi-step side-effect atomicity:** When a handler produces side effects in two systems (external storage + database, charge + ledger record, send + mark-sent), both must commit or neither should be visible. If the second write fails, undo or clean up the first before returning an error. A handler that reports success after only one side of a two-phase write has committed leaves the systems in permanently inconsistent state.
+Compensation retires every row that would block a new attempt (terminal status or reversal, never a
+ledger delete), and a test proves an unassisted retry succeeds. A unique violation is not proof that nothing committed.
 
 **Handler boundary validation completeness:** Every entry point in a handler file must validate its inputs — path params, query params, body fields — for type, length and the storing column's range, before any database or external call; invalid input is a 400, never a 500; a NUL/surrogate/length/scale check added at one site goes to every sibling handler and service (record the sweep query). The unit of enforcement is the file, not the function: one unvalidated entry point in a file where every other entry point validates is effectively ungated. Apply whatever validation pattern already exists in the file; don't introduce a gap. An unknown body key is a 400, never a silent drop (ATK-L6-65 over every PUT/PATCH route, `attack/l6-operator/b-class-write-body.ts:18`).
+A caller-supplied field or metadata key never lowers a flag, risk tier or gate; the server derives it.
 
 **Data export sanitization:** Any serialization path that produces user-ingestible data formats (CSV, TSV, spreadsheet) must neutralize formula-injection characters before writing cell values. A raw database value in a spreadsheet cell is a potential code-execution vector for whoever opens the file. Adapters HTML-escape interpolated values.
 
@@ -258,8 +264,6 @@ The realtime system has two distinct token types. Using the wrong one returns 40
 Cron routes authenticate through `authorizeCronRequest` (`apps/api/libs/infrastructure/src/lib/security/service-role-bearer.ts:93`), a decision table over the bearer and a single-use cron ticket verified by `public.verify_cron_request` (404-08 migration `20261108050000`). A new cron route needs a `monitoring.cron_route_allowed` entry and CS5 coverage in `cron-service-post.integration.test.ts`. Rollback runs the `ROLLBACK_20261108050000` migration before any edge revert.
 
 **Service-role-only endpoints MUST validate the service role key before any business logic:**
-
-Internal endpoints (e.g., cron workers, crash-recovery jobs) that should only be callable by the server must authenticate the caller before doing any work:
 
 **Never hand-roll a constant-time comparison.** Import the ONE shared helper — this is the
 defect class's propagation mechanism, so a second inline copy re-creates the bug:
@@ -300,9 +304,6 @@ export function authorize(req: Request) {
     ? { authorized: true }
     : { authorized: false, status: 401, code: 'Unauthorized' };
 }
-
-// ❌ WRONG — no auth check, any caller can trigger internal jobs
-// ... business logic directly ...
 
 // ❌ WRONG — `?? ''` on the expected key with no guard above. Empty-vs-empty matches.
 const expectedKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';

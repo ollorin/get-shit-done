@@ -73,9 +73,15 @@ skippable only with a stated justification.
 
 ## Driver-Specific Guidance
 
+A scenario with `play` runs on Playwright by default; without it, or for the second pass of `visualPass: true`, on the UI QA driver
+(`executorsFor`, `runner/arg-parse.ts`). A run with Playwright scenarios has at most 2 workers (`cappedParallelCount`).
+Declare every global row or live room a scenario reads or writes, `prepare()` included, in `sharedResources`: that is all the scheduler knows.
+
 The UI QA driver (Bladebro or Charlotte, from `.planning/config.json` `stack.capabilities.ui_qa`) is an LLM reading screenshots/DOM and has no assertion layer of its own; the runner's result contract is the assertion layer: vague assertions ("a formatted value is visible") are
 satisfied by any text. Write every assertion as a specific positive or negative criterion
 ("matches `/^[£$€₦]\s*\d/`", "does NOT contain NaN").
+
+The driver's request log keeps one entry per method and path: count requests with `scenarios/_request-count.ts`.
 
 ---
 
@@ -118,10 +124,7 @@ returns zero rows, not an error). SQL is correct for Tier 0 only.
 
 ### Deterministic naming — no hand-typed literals
 
-Every account identifier comes from `provisionAccount()` (`runner/fixtures.ts`):
-`charlotte-{module}-{scenarioId}[-w{bucketIndex}]@test.local`. Hand-typed account emails are
-forbidden; `crypto.randomUUID()`, `Date.now()` or any random suffix is banned — a failing run must
-be replayable against the same identifier. `provisionAccount()` may append a deterministic re-attempt ordinal `-r{n}` when the base account holds a retained wallet footprint; scenarios read `account.email`, never re-derive it.
+Every account identifier comes from `provisionAccount()` or `provisionOperatorAccount()`: `charlotte-{module}-{scenarioId}[-w{bucketIndex}][-x{runTag}][-r{n}]@test.local`. `runTag` is computed only by `runTagFrom(CHARLOTTE_RUN_ID)` (`runner/seed-scope.ts`), so the identifiers of a failing run can be rebuilt from the run id in its report. Hand-typed account e-mails, `crypto.randomUUID()`, `Date.now()` and any other clock or random value in a scenario are banned. Other unique fields (name, code, key) carry the scenario id **and** `seed.runTag`. `-r{n}` is added when the base account holds a retained wallet footprint. Scenarios read `account.email` and never rebuild it.
 
 ### teardown() is mandatory
 

@@ -15,10 +15,6 @@ Applies to: all PRs, all branches, no exceptions
 
 ---
 
-## Why This Rule Exists
-
-Skipping integration tests and the UI QA regression ships untested migrations that fail on `supabase db reset`. No PR goes out without these gates.
-
 ## The Rule
 
 **Before opening ANY PR or claiming work is complete, run the local CI preflight:**
@@ -42,14 +38,14 @@ This single script mirrors `.github/workflows/pr-validation.yml` exactly. It:
 - Runs every check as a **ledger gate** (`scripts/lib/gate-ledger.sh`): each gate's result is remembered per key, and
   a rerun runs only red gates plus gates whose inputs changed. The test stages (test-file type-check, unit +
   coverage `test:ci`, frontend `nx test`, the atomic scrubbed integration block) key on the whole tree without HEAD
-  (`--inputs .`) because their tests read files outside `apps/api`; every other gate keys on command + tree + HEAD.
+  because their tests read files outside `apps/api`, minus closure records (`.planning`: `*.md`, `state`, `phases`, `codebase-review/FINDINGS.tsv`, `codebase-review/reverify`; `run_check_in` in `scripts/preflight.sh`, reads pinned by `scripts/preflight-ledger-reads.test.ts`); every other gate keys on command + tree + HEAD.
   Migration completeness always runs, and so do the gates that read outside the tree (`fresh_cmd` in `scripts/preflight.sh`: `git fetch`, repo-root script tests, CVE scan, G11 contract guard, hook canaries). Integration carry-over keys on files only, not on DB or edge state. There is no second run and no between-runs `supabase db reset`. A test file that fails and
   then passes on the same inputs is a FLAKE-SUSPECT in the ledger, a second suspect on the branch is red
   (`scripts/lib/failed-files.mjs` reads the log; a gate whose failed files are not certain from the repo root reruns whole, and no preflight gate is wired with `--suite`, so each runs whole). Delete
   `$(git rev-parse --absolute-git-dir)/.pre-pr-ledger` to force a full run.
 - Bounds the unit stage (`test:ci`) at `PREFLIGHT_UNIT_TIMEOUT_S`
-  (default 1200 s; CI's Backend Unit Tests job is capped at 10 min, `pr-validation.yml:159`,
-  and a unit stage over 600 s prints a WARN line). A red unit stage, including a timeout, stops
+  (default 1200 s; CI's Backend Unit Tests job is capped at 20 min, `pr-validation.yml:164`,
+  and a unit stage over 1200 s prints a WARN line). A red unit stage, including a timeout, stops
   before frontend tests, migration completeness and integration, so the stack lock is not taken on that path.
 - Writes `.preflight-passed` marker that unblocks `git push` — written ONLY by `ledger_final`, when every gate of the
   run holds a green valid for the final tree, whether the greens came from one full-scope run or from several. A gate's key is its id (`gate_id` in `scripts/preflight.sh`; `scripts/lib/gate-ledger.sh:15`), not its position, so a `--stack-only` run's greens carry into a full run.
@@ -70,7 +66,7 @@ The "before claiming done" checklist (check/lint/fmt/fp-gate/typecheck/p0-tier-d
 
 ### Test cost: one full run per milestone, named sets in phases
 
-The PR-time requirement above applies in full at the milestone PR (Phase 422 pre-PR): preflight with every gate green on the final tree (the whole-suite
+The PR-time requirement above applies in full at the milestone PR: preflight with every gate green on the final tree (the whole-suite
 backstop of `scripts/lib/gate-ledger.sh` applies to `--suite` gates; preflight's test gates always run whole),
 Stage A, push marker; that is the milestone's one full run. Within a phase, cost is bounded:
 
@@ -103,9 +99,7 @@ Stage A, push marker; that is the milestone's one full run. Within a phase, cost
    (`scripts/run-integration-tests.sh --bucket=...`) once, while the lock is held for the window.
    Plans are not batched to phase end; a plan that cannot land alone is split first.
 
-Why: each full preflight is 25+ min under the shared `.tmp/local-stack.lock`; five in one phase
-starved a parallel phase for ~60 min. Phase 403's window (12.7 h) lost 4.65 h to reds that needed
-no stack (`.planning/fable-review/FABLE-WINDOW-SPEEDUP.md`).
+Why: each full preflight holds the shared `.tmp/local-stack.lock` for 25+ min.
 
 ### Additional gates (not in preflight — run manually when applicable)
 
@@ -114,7 +108,7 @@ no stack (`.planning/fable-review/FABLE-WINDOW-SPEEDUP.md`).
 cd apps/api && npx supabase db reset
 ```
 
-**UI QA E2E Regression Tests** (`apps/e2e-charlotte`, driver from config; if any UI or API changes):
+**UI QA E2E Regression Tests** (`apps/e2e-charlotte`; if any UI or API changes):
 ```bash
 cd apps/e2e-charlotte && deno task test:regression
 ```
@@ -157,27 +151,18 @@ fixed at the source.
 **Branch-axis baseline regressions are informational only.** A
 below-baseline branch measurement is still computed, still surfaced (`branchRegressed` on the
 evaluation, an explicit reason line, and `info` in the printed `Regressed` column) — it just does
-not set `blocking`. Reason: `deno coverage`'s cross-isolate BRANCH merge is defective and produces
-mathematically impossible aggregates (e.g. `auth-schemas.ts` measured
-`Branch 0.0% / Line 82.8%` simultaneously). Lines-axis merging is a plain per-line union
-and is unaffected, so that axis carries the whole regression guarantee. **This changes only the
-baseline check — a block-mode domain that falls below its configured BRANCH target in
-`coverage-targets.json` still fails CI exactly as before.** Full rationale, the revert recipe, and
-the CEO veto invitation: `docs/testing/coverage-glide-path.md` → "Assumed decisions (CEO to veto)".
+not set `blocking` (pinned by `apps/api/scripts/coverage-gate.test.ts:212`). Reason: `deno coverage`'s
+cross-isolate BRANCH merge is defective; the lines axis carries the regression guarantee. **This
+changes only the baseline check: a block-mode domain below its configured BRANCH target in
+`coverage-targets.json` still fails CI.** Rationale and revert recipe:
+`docs/testing/coverage-glide-path.md` → "Assumed decisions (CEO to veto)".
 
-`libs/infrastructure` and `functions` carry a dated `glide_path` array (checkpoints toward
-eventual block-mode eligibility, with dates through 2027-01-15) — the full narrative, the
-"structurally harder" rationale, and the required "Assumed decisions (CEO to veto)" record for
-those dates live in `docs/testing/coverage-glide-path.md`. Reaching a domain's final checkpoint
-makes it *eligible* for a future phase to flip to block mode — it does not auto-flip it.
+`libs/infrastructure` and `functions` carry a dated `glide_path` array; narrative and decisions:
+`docs/testing/coverage-glide-path.md`. Reaching the final checkpoint makes a domain *eligible* for
+block mode; it does not auto-flip it.
 
 **Baseline lifecycle (LOCAL, a PR-committed artifact):**
-`coverage-baseline.json` is the ratchet-up-only regression floor. It is **no longer updated by a
-CI bot** — the old `update-coverage-baseline` job in `deploy-staging.yml` (which committed a
-ratchet back to `main` as `github-actions[bot]`) has been **removed**. That bot-push-to-main was
-fragile (needed a write token; 403'd on the repo's read-only default), coupled coverage
-bookkeeping to deploying, re-ran the whole suite a third time, and could lock in a fluke-high
-measurement.
+`coverage-baseline.json` is the ratchet-up-only regression floor; no CI bot writes it (why: `.github/workflows/deploy-staging.yml:195`).
 
 The floor now moves **only when a human commits it in a PR**:
 - The PR-blocking **regression check**: `deno task coverage:gate` runs inside
@@ -200,9 +185,6 @@ deno task coverage:gate        # Check thresholds (per-domain block/warn) + base
 deno task coverage:update      # Ratchet coverage-baseline.json up-only; review the diff, commit it IN YOUR PR
 deno task coverage:report      # Generate full HTML report
 ```
-
-For the hardening plan, see `.planning/phases/270-coverage-gate-hardening/` and
-`docs/testing/coverage-glide-path.md`.
 
 ## Enforcement
 

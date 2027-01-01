@@ -6,25 +6,24 @@ paths:
 # Flutter Rules (apps/mobile)
 
 The rulebook for every Dart file you write or edit. `fp.md` does not cover Dart; this file is its Dart
-equivalent. Product rules come from `.planning/prds/pending/pvp-arena-mobile-client.md` (C1, M1, M9).
+equivalent. Product rules come from `.planning/prds/done/pvp-arena-spain-web-mobile.md` (C1, M1, M9).
 
 ## Target vs legacy
 
-Most of `lib/` predates these rules (dartz, `StateNotifier`, three `Failure` bases, client RNG). Rules
-apply in full to **strict zones**: `lib/src/core/{result,config,api,realtime,money,l10n}/` and
-`lib/src/features/{arena,p2p,auth}/`, plus every new feature folder. Outside them, edit with the
-legacy file's own style, but never add a new legacy pattern. Where they disagree, the rule is the target:
+The old demo app was removed in Phase 427 (its code: git tag `mobile-demo-before-427`). All of `lib/` is a
+**strict zone**: every rule applies in full. Code brought back from the old app is changed to the target
+first; its patterns never return:
 
 | Legacy (do not copy) | Target |
 |---|---|
-| `dartz` `Either` (`core/use_cases/use_case.dart:1`, 130 importers) | `Result` from `core/result/result.dart` |
-| `StateNotifier`/`StateNotifierProvider` (`features/auth/presentation/providers/auth_state_notifier.dart:45`, 70 files) | `Notifier` / `AsyncNotifier` |
-| 3 `Failure` bases (`core/domain/failures.dart:8`, `core/error/failures.dart:4`, `core/errors/failures.dart:5`), 2 `UseCase` bases | one sealed failure per feature; no `UseCase` base class |
-| `data/` (auth) beside `infrastructure/` (crash, core) | `infrastructure/` only |
-| `.env` + `flutter_dotenv` (`lib/main.dart:70-72`) | `--dart-define-from-file`, read in `core/config/` only |
-| client crash-point RNG (`features/crash/infrastructure/services/crash_point_generator_service.dart:7`) | outcomes come from the server only |
-| `double` money (`features/animations/domain/entities/game_event.dart:61`) | `Money` with `Decimal` |
-| `mockito` (12 test files) | `mocktail` |
+| `dartz` `Either` | `Result` from `core/result/result.dart` |
+| `StateNotifier`/`StateNotifierProvider` | `Notifier` / `AsyncNotifier` |
+| shared `Failure` and `UseCase` base classes | one sealed failure per feature; no `UseCase` base class |
+| a `data/` layer | `infrastructure/` only |
+| `.env` + `flutter_dotenv` | `--dart-define-from-file`, read in `core/config/` only |
+| client crash-point RNG | outcomes come from the server only |
+| `double` money | `Money` with `Decimal` |
+| `mockito` | `mocktail` |
 
 ## Layers and dependency direction
 
@@ -104,8 +103,9 @@ final class Err<T, F> extends Result<T, F> { const Err(this.failure); final F fa
 - Bootstrap values only (API base URL, realtime URL, anon key): `String.fromEnvironment` in
   `core/config/app_config.dart`, supplied by `--dart-define-from-file=config/<env>.json` (gitignored;
   `config/example.json` holds placeholders). No other file calls `String.fromEnvironment`.
-- **Money is never `double`.** `Money(Decimal amount, String currency)` in `core/money/`. Parse from the
-  wire string with `Decimal.parse`; a read that sends money as a JSON float is a contract gap: report it.
+- **Money is never `double`.** `Money(Decimal amount, String currency)` in `core/money/`. Amounts
+  become `Decimal` in the DTO, at the first touch, through `core/money/money_parser.dart`, whether the server
+  sends a string or a JSON number; no `double` goes past the DTO. A malformed amount is a failure, never zero.
   One formatter (`core/money/money_format.dart`) formats with UI locale + currency + `minor_unit` from
   config; it is the only place a display conversion may happen. No money math in the client: totals,
   payouts, rake and outcomes come from the server (PRD constraint "no client outcome or money math").
@@ -151,7 +151,7 @@ features/arena/
   domain/arena_failure.dart           sealed ArenaFailure; final variants ArenaNetwork, ArenaRejected(code), ArenaUnexpected
   domain/arena_repository.dart        abstract interface class ArenaRepository {
                                         Future<Result<List<ArenaTier>, ArenaFailure>> ladder(); }
-  infrastructure/arena_tier_dto.dart  fromJson(Map) + toDomain(); Decimal.parse on money strings
+  infrastructure/arena_tier_dto.dart  fromJson(Map) + toDomain(); parseAmount on money
   infrastructure/http_arena_repository.dart  Dio GET /games/pvp-arena/ladder; catch -> Err
   application/ladder_notifier.dart    AsyncNotifier<Result<List<ArenaTier>, ArenaFailure>>; build() => repo.ladder()
   presentation/lobby_screen.dart      ConsumerWidget, switch below

@@ -3,33 +3,36 @@ paths:
   - "scripts/validation/**"
   - "apps/e2e-charlotte/runner/reset.ts"
   - ".github/workflows/**"
+  - "scripts/check-*.ts"
+  - "scripts/*-gate.ts"
+  - "scripts/lib/findings-register/**"
 ---
 
 # Guard Authoring Rules
-
-Applies to: `scripts/validation/**`, `apps/e2e-charlotte/runner/reset.ts`, and any new guard added
-to `GUARD_REGISTRY`
 
 ---
 
 ## 1. Comment-stripped, AST-adjacent extraction only
 
 Never first-match on raw source. Every extraction pass reads a comment-stripped view FIRST:
-`stripComments()` (`scripts/validation/e2e-fixture-guards.ts:222`) for TypeScript,
-`stripSqlComments()` (`scripts/validation/e2e-seed-diff-guard.ts:139`) for SQL.
+`stripComments()` (`scripts/validation/e2e-fixture-guards.ts`) for TypeScript,
+the views of `scripts/lib/sql-views.ts` (`sqlScanText`, `statementView`, `structureView`) for SQL.
+In guards that already use it, the imported (never copied) `stripSqlComments()` is this mandatory pass
+and may stay. A new SQL guard, or one whose SQL parsing changes, finds statement ends, bodies and strings
+on the views, never with `lastIndexOf(";")`, `stripSqlComments()` or a regex over raw SQL: quotes, dollar
+tags, nested comments and `E''` strings each defeat them. `lexIssues` output is a FAIL.
 
 Two failure directions:
 
 - A guard that reads raw source is fooled by a doc comment that mentions the compliant shape
-  while the real violation sits below it (commit `f6cfeed4`, see
-  `docs/testing/contract-guard-spec.md`'s canary-corpus-list item 2).
+  while the real violation sits below it (commit `f6cfeed4`).
 - A guard that only matches string LITERALS goes blind the moment the house style moves to a
-  `const` built by a helper. `resolveAccountArray()`'s own comment
-  (`scripts/validation/e2e-fixture-guards.ts:482-485`) records that `extractQuotedStrings()` alone
+  `const` built by a helper. A comment in `parseScenarioSource()`
+  (`scripts/validation/e2e-fixture-guards.ts`) records that `extractQuotedStrings()` alone
   silently blinded G1/G2/G3 to 23 of 24 real declarations.
 
 **Positive rule:** resolve identifiers to their bindings where the binding is statically decidable
-— `resolveAccountBindings()` (`scripts/validation/e2e-fixture-guards.ts:1079`) is the reference
+— `resolveAccountBindings()` (`scripts/validation/e2e-fixture-guards.ts`) is the reference
 implementation. Where a binding is not statically decidable, surface the failure (an
 `unresolvedItems` entry) rather than guessing or silently dropping it.
 
@@ -80,10 +83,11 @@ A guard PR is incomplete without all four:
 
 **Machine backstop:** `canary-gate.ts` reconciles corpus coverage against `GUARD_REGISTRY`
 (`scripts/validation/guard-registry.ts`) and fails the build on a registry id with no corpus
-(`uncoveredGuards`) or fewer than three fixtures (`undersizedCorpora`) — so requirements 1 and 3
-cannot be skipped silently. Requirements 2 and 4 are enforced by review — `gsd-verifier`'s
-existing test-content rule (which rejects trivial or absent test content) now has a concrete,
-named target for guard PRs. That is SC-5.
+(`uncoveredGuards`), and on any corpus with fewer than three fixtures or fewer than its count in
+`DECLARED_FIXTURE_COUNTS` (`undersizedCorpora`) — so requirements 1 and 3 cannot be skipped
+silently. Adding a fixture means raising that count: `canary-gate-counts.test.ts` pins equality.
+Requirements 2 and 4 are enforced by review — `gsd-verifier`'s
+test-content rule rejects trivial or absent content.
 
 ## 4. New-guard checklist
 
@@ -105,16 +109,10 @@ named target for guard PRs. That is SC-5.
 in `pr-validation.yml`. **Never in a standalone script, never in a new CI job.** Cover helper logic
 by adding test CASES, not by adding scripts.
 
-Rationale: a corpus or proof that no runner executes is a comment. 53 test files under the repo-root
-`scripts/` folder — including `check-env-manifest-parity.test.ts` and every guard self-test — ran in
-neither CI nor preflight until this pass, and their first execution immediately found two real
-under-detection bugs in the api-contract registry generators.
+A corpus or proof that no runner executes is a comment.
 
 ## 6. Known scope limits, stated honestly
 
-- The guards' own `*.test.ts` files under `scripts/validation/` and the rest of the repo-root
-  `scripts/` folder ARE run, by `deno task test:repo-scripts` in both `scripts/preflight.sh` and
-  `.github/workflows/pr-validation.yml`.
 - G8 (`apps/e2e-charlotte/runner/reset.ts`) is not preflight-wired at all — its only caller is the
   Charlotte runner, which is LOCAL ONLY per `.claude/rules/testing.md`. Its build-blocking coverage
   comes solely from `canary-gate.ts`.
