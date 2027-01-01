@@ -34,7 +34,8 @@ Contract: @~/.claude/get-shit-done/references/decisions-protocol.md (`decisions`
      ```
    - Wait for the user's reply. The slug comes from that reply, not from any examples or assumptions.
    - Validate: lowercase, hyphens only, no spaces — if invalid, output the correction request and STOP again
-   - If `.planning/prds/pending/{slug}.md` already exists, warn user and append `-2` or ask to confirm overwrite (STOP and wait for reply)
+   - When `.planning/prds/pending/` has product folders, every `.planning/prds/pending/{slug}.md` below means `.planning/prds/pending/<product>/{slug}.md`; take the product from the concept, else ask with the slug
+   - If the slug already exists in `pending/` or one of its folders, warn user and append `-2` or ask to confirm overwrite (STOP and wait for reply)
 
 3. Create directory structure:
 ```bash

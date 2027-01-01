@@ -6,6 +6,7 @@ Turn a concept, a draft file or a URL into a PRD at `.planning/prds/pending/{slu
 Parse `$ARGUMENTS`:
 - `--brief <file>`, `--siblings <dir> [<dir> ...]`, `--slug <slug>`: optional flags.
 - `--index <file>`: a prebuilt context index (the scout's output format). When given, Step 0.4 reads it and spawns no scout.
+- `--product <folder>`: the product folder under `.planning/prds/pending/` for this PRD.
 - `--coordinated`: a coordinator runs several PRDs at once. Do not run `git`, `decisions render` or `decisions digest`; write only this PRD and ledger records (`decisions add`); the coordinator renders, digests and commits.
 
 All paths are relative to the project root (the directory that holds `.planning/`).
@@ -48,16 +49,18 @@ Unattended (`GSD_AUTONOMOUS=1`): never stop; Step 5 approval is `assumed`.
 
 2. Slug: `--slug`, else the draft's own slug, else derive one from the concept (lowercase, hyphens, 2 to 5 words, named after the capability). If `.planning/prds/pending/{slug}.md` exists with a stage marker, resume (see `<resume_support>`); if it exists without one, or the slug exists in `prds/done/`, append `-2`. Do not ask.
 
+   **Folder:** below, `.planning/prds/pending/{slug}.md` means `.planning/prds/pending/<product>/{slug}.md` when `pending/` has product folders. Product: `--product`, else the folder of the product the concept names, else the folder for what several products share; no folders → directly in `pending/`. A slug is unique across all of them.
+
 3. `mkdir -p .planning/prds/pending .planning/prds/done`. If `~/.claude/get-shit-done/templates/prd-v2.md` is missing, print the path and stop: the installation is incomplete.
 
-4. **Context scout.** With `--index`, read that file and `ls .planning/prds/pending`, then skip to item 5. Otherwise one Haiku agent (`general-purpose`, `model: "haiku"`), so sibling files never load into this context:
+4. **Context scout.** With `--index`, read that file and `find .planning/prds/pending -maxdepth 2 -name '*.md'`, then skip to item 5. Otherwise one Haiku agent (`general-purpose`, `model: "haiku"`), so sibling files never load into this context:
 
    ```
    Goal: build the context index for a PRD about: {concept, first 300 chars}.
    Brief: {--brief path, or "not given: find it"}. Sibling folders: {--siblings paths, or "not given: find them"}.
    Finding: look in the working directory, `.planning/`, and the folder that holds the concept file and its parent.
    A brief is a file named like PRODUCT-BRIEF, PROJECT, VISION or BRIEF (`.md`), or a root README that describes the product.
-   Sibling folders are `.planning/prds/pending`, `.planning/prds/done`, and any folder named like `prd-drafts`, `prds` or `drafts`. Skip the concept file itself.
+   Sibling folders are `.planning/prds/pending` with its product folders, `.planning/prds/done`, and any folder named like `prd-drafts`, `prds` or `drafts`. Skip the concept file itself.
    Return, in at most 120 lines:
    BRIEF: path, plus which of these it contains: vision, audience, target markets, monetisation, tech baseline, non-functional baseline, compliance position, product-level decisions.
    BASELINE: whether `.planning/prds/BASELINE.md` exists and its section headings.

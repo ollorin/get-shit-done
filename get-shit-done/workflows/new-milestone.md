@@ -55,16 +55,17 @@ Applies when `.planning/PROJECT.md` or `.planning/STATE.md` is absent while `.pl
 
 ## 1.5. Check for Pending PRDs
 
-Before gathering milestone goals, check for existing pending PRDs in `.planning/prds/pending/`:
+Before gathering milestone goals, check for existing pending PRDs in `.planning/prds/pending/` and its product folders (`.planning/prds/pending/<product>/`, one level, optional):
 
 ```bash
-PENDING_PRDS=$(ls .planning/prds/pending/*.md 2>/dev/null)
+PENDING_PRDS=$(find .planning/prds/pending -maxdepth 2 -name '*.md' 2>/dev/null | sort)
 ```
 
 **If PENDING_PRDS is non-empty (PRDs found):**
 
 For each file in PENDING_PRDS, extract:
-- `SLUG` — filename without `.md` extension (e.g., `auth-system` from `auth-system.md`)
+- `SLUG` — filename without `.md` extension (e.g., `auth-system` from `auth-system.md`); unique across product folders. Two files with the same slug: stop and name both
+- `PRODUCT` — the product folder, empty for a file directly in `pending/`; shown before the slug as `{product}/`
 - `CONCEPT_SUMMARY` — the line starting with `**Concept:**` in the file (e.g., `Auth system for multi-tenant SaaS`)
 - `STAGE` — the stage marker at the top of the file (`<!-- stage: complete -->`, `<!-- stage: pm -->`, etc.)
 - `STATUS_LABEL` — if STAGE is `<!-- stage: complete -->`: empty string; otherwise: ` (in progress)`
@@ -78,14 +79,14 @@ Display a selection prompt using AskUserQuestion:
 header: "Pending PRDs"
 question: "Found {N} pending PRD(s). Select one as the milestone foundation, or enter a goal manually:"
 options:
-  - "[1] {slug1} — {concept_summary1}{status_label1}"
-  - "[2] {slug2} — {concept_summary2}{status_label2}"
+  - "[1] {product1/}{slug1} — {concept_summary1}{status_label1}"
+  - "[2] {product2/}{slug2} — {concept_summary2}{status_label2}"
   - ... (one per PRD, numbered sequentially)
   - "Enter milestone goal manually"
 ```
 
 **If user selects a PRD option (selects option 1 through N):**
-- Set `SELECTED_PRD_PATH = .planning/prds/pending/{selected_slug}.md`
+- Set `SELECTED_PRD_PATH` to that PRD's path from `PENDING_PRDS`, product folder included
 - Set `SELECTED_PRD_SLUG = {selected_slug}`
 
 **If STAGE of the selected PRD is NOT `<!-- stage: complete -->`:**
@@ -421,7 +422,7 @@ Agent(prompt="
 </prd_source>
 {END IF}
 
-MVP mode (`project_mode` mvp in INIT0): `<prd_slug>` holds the comma list of `SELECTED_PRD_SLUGS`, and `<prd_content>` holds the text of each `.planning/prds/pending/<slug>.md` of `SELECTED_PRD_SLUGS` (in place of `SELECTED_PRD_PATH`) under its own `### PRD: <slug>` heading. Instruction 4 applies to each PRD: map its own MVP Boundary stories.
+MVP mode (`project_mode` mvp in INIT0): `<prd_slug>` holds the comma list of `SELECTED_PRD_SLUGS`, and `<prd_content>` holds the text of each selected PRD at its path in `PENDING_PRDS` (in place of `SELECTED_PRD_PATH`) under its own `### PRD: <slug>` heading. Instruction 4 applies to each PRD: map its own MVP Boundary stories.
 
 <instructions>
 {IF PRD_DRIVEN=true:}
@@ -532,16 +533,16 @@ commit — re-spawn the roadmapper or surface the gap to the user.
 **If PRD_DRIVEN=true:**
 ```bash
 mkdir -p .planning/prds/done
-if [ -f .planning/prds/done/{SELECTED_PRD_SLUG}.md ] && [ ! -f .planning/prds/pending/{SELECTED_PRD_SLUG}.md ]; then
+if [ -f .planning/prds/done/{SELECTED_PRD_SLUG}.md ] && [ ! -f {SELECTED_PRD_PATH} ]; then
   echo "PRD already moved to done/ (resuming after an interrupted commit) — skipping move."
-elif ! mv .planning/prds/pending/{SELECTED_PRD_SLUG}.md .planning/prds/done/{SELECTED_PRD_SLUG}.md; then
+elif ! mv {SELECTED_PRD_PATH} .planning/prds/done/{SELECTED_PRD_SLUG}.md; then
   echo "ERROR: Could not move PRD to done/ — stopping. Resolve manually:"
-  echo "  mv .planning/prds/pending/{SELECTED_PRD_SLUG}.md .planning/prds/done/{SELECTED_PRD_SLUG}.md"
+  echo "  mv {SELECTED_PRD_PATH} .planning/prds/done/{SELECTED_PRD_SLUG}.md"
   echo "Then re-run the commit step once the file is in place."
   exit 1
 fi
 node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" state migrate
-node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create milestone v[X.Y] roadmap — {SELECTED_PRD_SLUG} PRD promoted" --files .planning/ROADMAP.md .planning/STATE.md .planning/REQUIREMENTS.md .planning/DECISIONS.md .planning/prds/pending/{SELECTED_PRD_SLUG}.md .planning/prds/done/{SELECTED_PRD_SLUG}.md
+node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create milestone v[X.Y] roadmap — {SELECTED_PRD_SLUG} PRD promoted" --files .planning/ROADMAP.md .planning/STATE.md .planning/REQUIREMENTS.md .planning/DECISIONS.md {SELECTED_PRD_PATH} .planning/prds/done/{SELECTED_PRD_SLUG}.md
 ```
 
 Print after commit:
@@ -550,7 +551,7 @@ Requirements traceability: REQUIREMENTS.md updated with MILE-XX → Phase mappin
 PRD promoted: .planning/prds/done/{SELECTED_PRD_SLUG}.md
 ```
 
-MVP mode (`project_mode` mvp in INIT0): run the move block above once per slug of `SELECTED_PRD_SLUGS`, then make one commit: `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create milestone v[X.Y] roadmap — PRDs promoted: <slugs>" --files .planning/ROADMAP.md .planning/STATE.md .planning/REQUIREMENTS.md .planning/DECISIONS.md` with every `.planning/prds/pending/<slug>.md` and `.planning/prds/done/<slug>.md` of the selected PRDs.
+MVP mode (`project_mode` mvp in INIT0): run the move block above once per slug of `SELECTED_PRD_SLUGS`, then make one commit: `node "$HOME/.claude/get-shit-done/bin/gsd-tools.js" commit "docs: create milestone v[X.Y] roadmap — PRDs promoted: <slugs>" --files .planning/ROADMAP.md .planning/STATE.md .planning/REQUIREMENTS.md .planning/DECISIONS.md` with every selected PRD's path in `PENDING_PRDS` and `.planning/prds/done/<slug>.md` of the selected PRDs.
 
 **If PRD_DRIVEN=false:**
 ```bash

@@ -1,7 +1,7 @@
 ---
 name: gsd:prd-v2
 description: Turn a concept or draft into a PRD without Q&A rounds - decides on its own, reads the product brief and sibling PRDs, asks the product owner only critical questions
-argument-hint: "<concept | file | URL> [--brief <file>] [--siblings <dir> ...] [--index <file>] [--slug <slug>] [--coordinated]"
+argument-hint: "<concept | file | URL> [--brief <file>] [--siblings <dir> ...] [--index <file>] [--slug <slug>] [--product <folder>] [--coordinated]"
 allowed-tools:
   - Read
   - Write
@@ -28,6 +28,7 @@ Differences from `/gsd:prd`:
 - `--siblings <dir> ...`: folders holding other PRDs or drafts of the same product. Optional; found by a Haiku search when absent.
 - `--index <file>`: prebuilt sibling index; no scout is spawned.
 - `--slug <slug>`: optional override.
+- `--product <folder>`: product folder under `prds/pending/`, when the project sorts PRDs by product.
 - `--coordinated`: run under a coordinator that renders the ledger and commits.
 </objective>
 
